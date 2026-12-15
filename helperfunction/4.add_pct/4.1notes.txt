@@ -1,0 +1,3 @@
+FIS 的历史表已经是长表，使用 HISTORY_LAYOUT="long"。UG satisfaction 的 item、year、prt 三列选 "item"；年份占多列的表选 "wide"。原值 25% 在数据中应为 0.25。
+先运行到第 4 步。用 4.1_1prep_qa_map.csv 的 history_qa 对照 4.0current.xlsx 的 current_qa，填写自己的映射表；未能匹配时可查看 4.1_2map_fullqa.xlsx。
+重命名的题填新目标；确实移除的题显式留空目标。只比较选项、计分及分母定义一致的题。没有去年资料时 HISTORY_FILE=None，保留本年的年份行。

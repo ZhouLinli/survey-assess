@@ -1,0 +1,127 @@
+保留的详细核查命令、题干审阅与历史映射提示词。当前流程如何运行请看 0.7notes.txt；以下旧入口、旧文件名及按目录移动脚本的做法仅为溯源。
+
+以下原文中的年份、调查对象、文件名、路径和数字均为原项目示例，请替换为本项目内容。
+
+# 跑完一遍一个文件夹之后，看一下生成的文件，没啥问题就第一个文件移到skip里，挪出下一个文件夹跑一遍
+
+# ####################第一个文件夹需要注意的点：
+#跑之前要改-run_all_scr.py里面的script_dir
+#改0_1.1filepath.py里面的survey name和survey folder、确认set_this_year
+
+#if not already把下载下来的alchemer data改名为raw.xlsx
+#打开raw.xlsx看哪些col需要保留，在0.1_1kept_col.py里面加入
+
+#可以跑runallsrc了，跑完检查 1)values里面不能有free style text的，：
+#UNCOMMENT CODE BELOW
+# df=pd.read_csv(f"{data_folder}1.4rename_col.csv")
+# for col in [c for c in df.columns if c not in ['ppid',]]:
+#     print(df[col].unique())
+#END CODE
+## - 如果是qualitative的，找到该col的名字的pattern，加在0.1_2name_qual.py里
+## - 如果是可以归类categorize或者要clarify重新命名的，加在0.1_3rename_values.py里
+## - 简化完之后，还要加在0_5.3order_ans.py里设定好2个以上的scale的顺序
+
+
+# 2) 跑下面的代码，可简化的pattern在0.1_4rename_col_pattern.py里面加入
+# -优先保留，仅仅只有非常冗余的question才需要简化，因为question其实是有足够的空间的，往往也需要原文来理解context
+# #UNCOMMENT CODE BELOW
+# extracted_question = [(c.split(':', 1)[1] if ':' in c else c).strip() for c in df.columns]
+# list(set(text for text in extracted_question if len(text) > 120)) # Filter for length and get unique values using set()
+#END CODE
+
+# 3) 跑下面的代码，可简化的pattern在0.1_4rename_col_pattern.py里面加入
+# #UNCOMMENT CODE BELOW
+# set(text for text in df.columns.str.split(':').str[0] if len(text) > 120)
+#END CODE
+
+#4)跑下面的代码，最后看一眼可简化的pattern在0.1_4rename_col_pattern.py里面加入
+#UNCOMMENT CODE BELOW
+# set(text for text in df.columns if len(text) > 120)
+#END CODE
+
+
+# ####################第二点一2.1add_var_pop的文件夹需要注意的点：
+#如果有pop需要merge则run 2.1的folder;不然直接跳过
+# -2.1_1pop_gp.py里面的pop文件需要改；改之后要单独run一遍，然后检查👇
+# START OF THE CHECKING CODE - UNCOMMENT TO RUN
+# pop=pd.read_csv(f"{data_folder}2.1_1pop_gp.csv")
+# pop.columns
+# #remove the demo_ prefix in columns
+# pop.columns = pop.columns.str.replace("demo_", "")
+# print(pop[['curriculum', 'school']].drop_duplicates().sort_values(by='school'))
+# print(pop[['associations', 'athlete']].drop_duplicates().sort_values(by='athlete'))
+# #check the unique values in each column and count their number
+# for col in [c for c in pop.columns if c not in ['ppid', 'curriculum',"associations"]]:
+#     # print(col)
+#     print(pop[col].unique())
+#     # print(pop[col].value_counts())
+# END OF THE CHECKING CODE
+# # #检查是否有nan的curriculum加入到("<UTILS_DIR>/map_curriculum_school.xlsx")中,从新跑一遍2.1_1pop_gp.py直到没有nan在curriculum-school转换中为止
+#检查是否有什么其他的var需要shrink的
+
+# ####################第二个2.add_var_always的文件夹需要注意的点：
+#如果没有pop就要跳过2.1add_var_pop的文件；直接run 2.add_var_always的folder
+
+#！！注意如果跳过了2.1的文件夹，必须要修改path in 2.2_1mutateVar_gp.py
+
+#-----------------2.2_1mutateVar_gp.py和2.2_2mergeVar_splitinfo.py
+#遵从不要多此一举的原则，尽量不要填补或split但如果真的需要则：
+#--打开2.1_2merge_gp看看里面是否有需要创建的新变量来综合某一个col
+#--或者某个col其实包含了多个问题/info，需要split into 多个col的
+
+#------------2.3create_gp.py--------------
+#需要将2.2_1mutateVar_gp.py和2.2_2mergeVar_splitinfo.py新创建的变量，如果可以用作group filter的那些变量名字，加到2.3create_gp.py的【GroupCol_4breakdown】里面
+#需要将2.1_1pop_gp.py里面已经合并的demo变量或者不想要成为group filter的变量放在2.3create_gp.py的【exclude_cols】
+
+# df=pd.read_csv(f"{data_folder}2.2_1mutateVar_gp.csv")
+# df.columns
+#上面的代码看看有没有可以做group filter的，那些变量名字写进2.3create_gp.py的【GroupCol_4breakdown】
+
+
+# ####################第三个文件夹需要注意的点：
+# 有两个文件夹需要跑run all src,可以一起跑： 3.calc_pct和3.clean_pct
+# 一般跑完都没有什么问题
+# eg. singelq和multiq的那个col也都是和survey question.pdf里面的吻合
+# eg. group里面也没有需要去掉的；如果有则加在3.0——2setupQlist.py里面more_skip_col= ['demo_email', 'institution email']
+
+# ####################第四个文件夹需要注意的点：
+#create a blank df
+# pd.DataFrame(columns=['historical_question', 'percent', 'group','total_n', 'year']).to_excel(f"{data_folder}4.1history_long_blank.xlsx", index=False)
+# pd.DataFrame(columns=['question', 'percent', 'group','total_n', 'year']).to_excel(f"{data_folder}4.1history_long_overall.xlsx", index=False)
+
+#空白的4.1_1prep_history.py里面粘贴下面产出的东西：
+
+## 找到历史上的报告，screenshot或者copy directly and paste as img in gemini---将10个图片为一组，prompt给gemini: convert the attached picture one by one to a table that i can copy and paste, where the col is the question text and you should reflect the full question given the information in the attached picture, for example if the question all share a phrase, the phrase should be added to each question; the prt col is the specific percentage; group is the different group name if exist in the attached picture for each question, if group does not exist, the group col should be "overall"; and the total_n is the number of responses if exist in the attached picture. year col should all be 2021 value. if does not exist, should be blank.
+##每次都要搭配prompt因为gemni会忘记
+
+##gemini的回复出来之后，粘贴到名为“4.1history_long_blank.xlsx”的excel里
+## 在excel建立filter,只保留overall复制粘贴到新建的overall的tab里， 再将historical_question那一栏ascending sort "historical_question" col一组一个看，将不必要的prefix替换replace all 
+# finalize的数据复制粘贴到4.1history_long_overall.xlsx里
+
+#然后按照4.1_2dict_qa_map.py的指示在data folder里创建4.1_2qa_map.xlsx文件
+#create a blank df
+# pd.DataFrame().to_excel(f"{data_folder}4.1_2qa_map.xlsx", index=False)
+# pd.read_excel(f"{data_folder}4.1history_long_overall.xlsx")[["question"]].drop_duplicates().to_excel(f"{data_folder}4.1history_wide.xlsx", index=False)
+
+#UPLOAD 4.1current_wide FILE AND 4.1history_wide FILE
+#PROMPT注意这里要用thinking的方式产出: Perform a semantic alignment between survey questions in two datasets: 4.1history_wide.xlsx (Source: historical_question) and 4.0current_wide.xlsx (Target: current_qa). Objective: For every unique entry in the current_qa column, identify the most semantically equivalent question from the historical historical_question column. Intent-Based Matching: Do not rely on exact wording. Match based on the core metric being measured (e.g., "Sense of belonging" vs. "Do you feel you fit in?"). Contextual Analysis: Examine the full text of current_qa to differentiate between similar questions that may vary by frequency (e.g., weekly vs. monthly) or specific demographics. Mapping Rules: Mandatory Coverage: Every row from the current_qa file must be present in the final table, but there might be some current_qa that cannot find a match. One-to-One: Match each current_qa to the best historical historical_question. If multiple current questions map to a single historical category, only map the historical historical_question to the best current_qa that share the most similar meaning. Null Handling: If no reasonably close semantic match exists for a current_qa, leave the historical_question cell blank. Output Specifications: * Return a clean, copy-pasteable markdown table. Column headers must be exactly historical_question and current_qa (all lowercase).
+
+#manually copy gemni result and save the output into the 4.1qa_map.xlsx
+
+#在4.2merged.csv里面filter group==非今年的:1)看一下左右端mapping是否正确；然后追加filter current_qa=="blank"：看2)空白的historical_question中的关键词，打开current_wide.xlsx搜索，看是否有对应，如果有要在4.1_2qa_map.xlsx里面加上；重复runallsrc.py后的4.2merged.csv知道没有blank的curentqa col可以找到为止
+
+#####################第五/六/七个文件夹需要注意的点：
+#直接跑完没有什么问题，一般都是最后dashboard之后才会有一些order的问题，到时候可以回去address，一般是在设置的0._5的系列file中设置正确的factor order
+
+#####################第八个文件夹需要注意的点：
+#8.0pct_overall.py我用的是mask的7.2 data；以前用的是7.1sigtest之后没有mask的，可以考虑是否n<5应该被展示
+#8.0pct_group.py里有多重filter方式，之前是既要sig又要practicalsig，现在是or condition，可以考虑是否应该严格一定sigtest且practicalsig
+
+#在最顶端的一些setting variable里面调整高度/legend左移的距离/ min_length--允许的最小长度越小，图的整体字体越大
+#在8.0pct_overall.py和8.0pct_group.py里调整调整如果有什么不想在chart里显示的question
+
+#####################第九个文件夹需要注意的点：
+#先将png给项目负责人（supervisor / team lead）审阅，确认百分比结果无误后再撰写报告，完成后再提交正式 review/comment
+
+#####################第十个文件夹需要注意的点：
+#等report finalize之后再做slides

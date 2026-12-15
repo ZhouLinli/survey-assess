@@ -1,0 +1,185 @@
+从本项目 output/7.1tableau.xlsx 连接 Tableau。在工作簿区分 percent（数值）与 percent_txt（显示文本），小样本行显示 masked。
+
+以下原文中的年份、调查对象、文件名、路径和数字均为原项目示例，请替换为本项目内容。
+
+
+===================目的只是回答request而不是直接分享dashboard=================
+
+不直接分享tableau dashboard而是在reqeusted的时候单独私聊回复 被asked的组的比较情况：
+We analyzed degree-level differences, since degree-level has enough sample size to compare, and below are the only statistically significant item(s):
+[attach screenshots from tableau]
+
+Note that not all groups are shown, and that is because groups with insufficient sample sizes have been masked to ensure data privacy and prevent the potential identification of individuals.
+
+From the charts above, .. has higher .. than ... However, it still have a small sample size, this difference might not be a concern as they may not be representative of the broader population.
+
+
+
+～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～～
+如何做Tableau的步骤 STEPS:
+
+===========================复制大法======================
+
+打开tableau public找到最近其做的一个dashboard点击download as workbook (current version )
+!!打开下载的wb，然后file - save to tableau public as - 新名字 才能新dashboard（不然还是会被link和覆盖被下载的dashbaord；即使rename下载文件也没用)
+关掉dashboard删掉下载的wb文件
+重新打开tableau软件，选择open from tableau public
+
+新文件已经创建，可以开始改编了：
+1.edit connection for data source, 选中新survey tableau excel一定要是和旧的data一样的名字不然会无法保存
+2.在左侧的filter栏里一一edit filter选择all
+3.在每个tab中按顺序归类选择question和重命名sheet
+4.reorder sheet
+5.选择overall group调整answer栏的高度；选择最长的group detail调整该栏的宽度
+
+save - sign in with your institutional Tableau Public account on the website
+不勾show viz on profile
+setting: uncheck "show viz on profile", check "show sheet (as tabs)", uncheck "allow access"
+点击share就是setting左边第二个，copylink
+
+
+========================全新大法=====================
+如果是全新的data field需要start from scratch，则如下步骤
+
+------------------data source----------------
+	• create the final clean data file (XLSX) as "tableau" so that it is always this name for refresh later.
+
+	• tableau only interactive for key questions -- that people want to know different groups: select those questions by looking at the survey questions and select
+
+- each tab is the question name
+- group sec also need to be 
+
+------------------first sheet--------------
+Go to sheet 1 ( create chart 1)
+
+
+I.filter:
+	OPTION1-1SIMPLE: "question" filter to show less question on one tab OR ONE Q EACH TAB; and create more tabs
+	OPTION1-1MULTI-Q: subsec_txt作为每个tab ( select the first section want to show & rename sheet to section name with a description theme); 
+	
+
+	
+	2.group_detail: check "overall" (right click "show filter", and "applytoworksheet-Allusingthisdatasource"; "add to context")
+	
+	SETUPONLYONCE--USETHISFILTERACROSS
+	
+	?? check overall vs DOUBLE CHECK TO ENSURE ALL IS THE DEFAULT SELECTED)
+
+
+
+	3.group_sec (select group "overall OR any ONE default to show value" and "show filter";"applytoworksheet-Allusingthisdatasource"; "add to context")
+	
+	4.statistical significance (select *,**,***, show filter, apply to worksheet - all using this data source, add to context)
+
+
+	make sure group_sec is top/before group_detail
+
+
+
+II. col: 
+	1.percenttxt (rightclick "x axis": unclick show header)
+
+	removeGridLine (rightclickworksheet - format - icons@top: THE FIFTH ICON横线的标志　 - go to columns - grid line none)
+
+
+
+III. row: 
+	1.SKIP-IF-ONE-Q-PER-SHEET question (format-header: font-bold, align-wrapon; sort-field-percent-descending), 
+	!!INSTEAD: DOUBLE CLICK THE "sheet x" then replace the <sheet name> to <Question> by <Group Sec>； 灰色选中<Group Sec>点击斜体； select all, font 20
+
+	2.answer (sort-sortby:field-ANSNUM-aggregateby:min OR PERCENT-descending if no inherited answer displayed)
+
+	3.group_detail (sort-sortby: field-group_detail_num-aggregateby:min; OR PERCENT-SUM); 
+
+	
+	
+
+
+IV: color: 
+	group_detail
+
+	
+	ARCHIVE-hide card for the color legend
+
+
+
+V: label: 
+	1.percent_sig or percent_cnt
+
+			ARCHIVE
+				1..percent_txt
+
+				2.count
+	
+
+VI: clean up
+replace sheet 1 with - insert - Question
+drag boxes keep-narrow-bar and one/two-line-answer(row)
+
+VII: tooltip: 
+drag the following field into tooltip; then click tooltip box and remove all other 
+<Answer>
+<Percent Txt>
+(N=<SUM(Total N)>)
+
+
+
+
+
+
+
+---------------------more sheets-------------------
+确保sheet1 finalize之后 (确保缩短bar本身的长度--完全没必要的长嘛，然后就可以拉长question, answer；高度不变就行)
+ 	Duplicate sheet (MULTISELECT TO MULTISELECT; OTHERS DITTO) 
+	调整anwer的长度
+	DOUBLE CHECK "group_detail" 的filter确保"ALL" IS THE DEFAULT SELECTED
+	rename sheet to a short but descriptive slide title based on question
+	Edit question (singleQ) or subsec_txt (multiselectQ) filter to next section, 
+
+
+LAST: save - sign in with your institutional Tableau Public account on the website
+
+signin on web - go to setting: uncheck "show viz on profile", check "show sheet (as tabs)", uncheck "allow access"
+
+find the "share" button by scroll down to the end right bottom corner - copy link
+
+LAST: for INSTITUTIONAL LEVEL IMPACT = 1.large audience needed to address, also 2.no student-digthrough for individual-target topic: (eg. only a few campus satisfaction and ---alumni outcomes--- survey; --- enrollment/ retention/ graduation by groups --- / program review - only staff of that program), use "embed code" to display on our institutional intranet / portal
+
+
+
+======================UPDATE DATA FILE==============
+
+tableau-file-open from tableau public
+
+go to any sheet (that is not the data source sheet itself), under "data" on the top left, right click the "sheet 1 (data source name)", refresh
+
+if blank sheet, select "all" in all the filters to see all available data
+publish to tableau public
+
+
+
+=================principle=========
+Add gp info (including add prevyear mannually)
+
+Hide Total_n<5
+
+Less bars: stacked for non-multiselectQ (since their single select add up to 11%)
+
+Program reviewer only cares about their program: group details filter needed
+
+Compare function: group sec single select filter (connected with interactive hidden group details filter)
+
+-----------------------------ARCHIVE-----------
+	4. bar type chart
+	5. filter: 
+		○ Prt is the col & label
+		○ Q, A, year are the rows
+		○ color: year/group, Q
+		○ Sort Q by index var created
+		○ ADD FILTERS
+	• Click "file" menu, "save to tableaupublic"
+		○ Setting: turn off "(public)show viz", turn on "show sheets", turn off "allow access (hide data source)"
+
+
+
+Tableau Public 分享链接格式示例：https://public.tableau.com/views/<YOUR_WORKBOOK>/<YOUR_SHEET>

@@ -1,0 +1,40 @@
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+
+def render_report(notebook, output, title, formats, pdf_template=None):
+    """
+    输入项目第 9 步 ipynb、目标目录、报告标题、格式列表及可选 LaTeX 模板（默认使用本目录 assets 中的 FIS 版式和标志）。需要 Quarto；PDF 另需 LaTeX。输出按标题命名的 PDF/DOCX 路径列表。Quarto 在笔记本目录运行，图可用 ../../output/... 引用。渲染失败保留错误信息。
+
+    调用位置：template_alchemer/src/9pdf/9.2_3render_yamltemplate.py。
+    """
+    output.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for fmt in formats:
+        if fmt not in {"docx", "pdf"}:
+            raise ValueError(f"不支持的报告格式：{fmt}")
+        filename = re.sub(r"[^\w .-]+", "_", title).strip() + "." + fmt
+        with tempfile.TemporaryDirectory(dir=notebook.parent) as tmp:
+            dest = Path(tmp) / filename
+            command = ["quarto", "render", notebook.name, "--to", fmt, "--output-dir", tmp,
+                       "--output", filename, "-M", f"title:{title}", "-M", "echo:false", "--execute"]
+            if fmt == "pdf":
+                assets = Path(__file__).parent / "assets"
+                template = Path(pdf_template).resolve() if pdf_template else assets / "report.tex"
+                command.extend(["--template", str(template), "-V", f"surveylogo:{assets / 'IR.png'}"])
+            subprocess.run(command, cwd=notebook.parent, check=True)
+            paths.append(Path(shutil.copy2(dest, output / filename)))
+    return paths
+
+
+def run_render_report(p, pdf_template):
+    """由项目 src/9pdf/9.2_3render_yamltemplate.py 调用。p 为本次项目状态。
+    下列调用使用项目设置，并按所示文件名保存中间表或更新 p，返回 None。
+    各算法参数、注意事项和原始文件见本模块的 render_report 说明。
+    """
+    render_report(p.PROJECT / "src/9pdf/9.1_2dynamic.ipynb", p.output,
+                  p.SURVEY_NAME, p.REPORT_FORMATS, pdf_template)

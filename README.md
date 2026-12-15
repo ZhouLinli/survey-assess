@@ -1,0 +1,293 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="survey-assess — End-to-End Institutional Research Survey Pipeline & Retention Modeling" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/ZhouLinli/survey-assess/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/Domain-Institutional%20Research-13294B.svg" alt="Domain: Institutional Research">
+  <a href="https://github.com/ZhouLinli/survey-assess/issues"><img src="https://img.shields.io/badge/Issues-Welcome-brightgreen.svg" alt="GitHub Issues"></a>
+</p>
+
+<p align="center">
+  <strong>English</strong> | <a href="README_zh.md">中文文档 (Chinese)</a>
+</p>
+
+**`survey-assess`** is an open-source, end-to-end Python toolkit for higher-education Institutional Research (IR)—transforming raw exports from Alchemer or Qualtrics into privacy-masked Tableau tables (with 95% Wilson confidence intervals and automatic Fisher exact test fallback), publication-ready charts and reports, and student-level regression-ready feature tables that plug directly into longitudinal retention models.
+
+---
+
+## Why `survey-assess`?
+
+Every semester, higher-education IR offices repeat the same fragile workflow across dozens of surveys (first-year impressions, student satisfaction, campus climate, co-curricular engagement, admitted student surveys):
+
+- **Copy-paste script drift:** Duplicating 50+ scripts per survey quickly creates silent version mismatches and inconsistent recoding rules across academic years.
+- **Small-subgroup privacy & statistical traps:** Naive percentage tables accidentally expose small cells (`n < 5`), hide massive sampling uncertainty in small programs, or silently skip Pearson chi-square tests whenever expected counts drop below 5.
+- **Disconnected reporting & predictive modeling:** Collapsing Likert scales into binary `Yes/No` percentages is great for executive dashboards—but destroys variance needed when merging survey data with institutional enrollment and retention records, while dumping 50 raw correlated items into logistic regression triggers severe multicollinearity.
+
+**`survey-assess` solves all three in one reproducible architecture:**
+1. **Thin-shell projects + shared engine (`helperfunction`):** Configure each survey cleanly in `src/0.setup/` and `step_options.py`, while retaining per-step local overrides (`[local]`) whenever a survey requires bespoke logic.
+2. **Built-in IR statistical safeguards (Stage 7):** Automatic small-cell suppression (`MASK_N = 5`), **95% Wilson score confidence intervals** with instability flags (`> 20pp` width), and **automatic Fisher exact fallback** (exact 2×2 / fixed-margin Monte Carlo Freeman-Halton for R×2 tables).
+3. **Interpretable student-level regression prep (Stage 12) → Retention modeling (`examples/retention_modeling/`):** Preserves uncollapsed Likert scales, runs Spearman/Pearson correlation audits, KMO/Bartlett tests, Varimax-rotated PCA, Cronbach's α, and VIF checks—exporting a `ppid`-keyed workbook ready to left-join onto official Enrollment/GPA/Retention panels.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Raw Survey Export<br/>(Alchemer / Qualtrics .xlsx / .csv)"] --> B["Stages 1–2<br/>Clean, Quant/Qual Split,<br/>Recode & Roster Merge"]
+    B --> C["Stages 3–6<br/>Single / Multi / Numeric Stats,<br/>Historical Align & Formatting"]
+    C --> D["Stage 7: Tableau Export<br/>Privacy Mask (n&lt;5), Wilson 95% CI,<br/>Chi-Square / Fisher Fallback"]
+    D --> E["Stages 8–11<br/>Altair PNGs, Word Chart Book,<br/>Quarto PDF / DOCX / PPTX & Qual"]
+    B --> F["Stage 12: Regression Prep<br/>Uncollapsed Likert Encoding,<br/>Varimax PCA, Cronbach α & VIF"]
+    F --> G["output/12_student_regression_ready.xlsx<br/>(1 Row per Student ID)"]
+    H["Official Enrollment / GPA /<br/>Retention Panel"] --> I["Downstream Retention Modeling<br/>examples/retention_modeling/<br/>Left Join → Bias Check → LASSO CV → Logit OR/AME → School Compare"]
+    G --> I
+```
+
+---
+
+## Prerequisites & Installation
+
+### Required
+- **Python 3.10+**
+- **Git** (for installing directly from GitHub)
+- Core Python dependencies installed automatically: `pandas>=2.0`, `numpy>=1.24`, `openpyxl>=3.1`, `scipy>=1.11` (covers Stages 1–7, Wilson/Fisher testing, and Stage 12 PCA/VIF regression prep).
+
+### Optional Extras
+| Extra / System Tool | What It Enables |
+|---|---|
+| `survey-assess[viz]` | Stage 8–10 Altair PNG charts (`altair`, `vl-convert-python`), Word chart books (`python-docx`), YAML/Jupyter helpers (`PyYAML`, `jupyter`). |
+| `survey-assess[modeling]` | Downstream retention modeling (`statsmodels`, `scikit-learn`, `matplotlib`). |
+| `survey-assess[all]` | Installs both `[viz]` and `[modeling]` in one command. |
+| **Quarto** (+ **LaTeX / TinyTeX**) | Optional system binaries required only for Stage 9 PDF/DOCX report rendering and Stage 10 PPTX slide rendering. Stages 1–8, Stage 12, and retention modeling run 100% in Python. |
+
+### Install from GitHub
+
+```bash
+# Core installation (Stages 1–7 + Stage 12 regression prep)
+pip install "git+https://github.com/ZhouLinli/survey-assess.git"
+
+# Full installation (adds Stage 8–10 charts/reports + retention modeling dependencies)
+pip install "survey-assess[all] @ git+https://github.com/ZhouLinli/survey-assess.git"
+```
+
+### Local Developer Installation (Editable Mode)
+
+```bash
+git clone https://github.com/ZhouLinli/survey-assess.git
+cd survey-assess
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -e ".[all,dev]"
+survey list
+```
+
+---
+
+## 10-Second Quick Demo
+
+Try the entire pipeline immediately using 100% synthetic data—no institutional files required:
+
+```bash
+# 1) End-to-end synthetic survey (60 students: Likert, multi-select, numeric, open-ended + roster)
+survey demo --dest ./demo_survey_run
+
+# 2) Downstream multi-cohort retention modeling demo (600 synthetic students across 2 cohorts)
+python examples/retention_modeling/run_retention.py --demo
+```
+
+### Real Output Preview: `output/7.1tableau.xlsx` (Stage 7)
+
+Generated directly by `survey demo`—showing 95% Wilson intervals, instability flags, automatic Fisher exact fallback (`fisher_mc`), and privacy suppression (`masked` when `total_n < 5`):
+
+| question | answer | group_sec | group_detail | total_n | percent_txt | wilson_ci_txt | unstable_ci | test_method | p_value |
+|---|---|---|---|---:|---|---|---|---|---:|
+| Advising satisfaction | Satisfied | Overall | Overall | 50 | 56% | 42%–69% | Unstable (>20pp) | not_tested | — |
+| Faculty support satisfaction | Satisfied | Overall | Overall | 48 | 62% | 48%–75% | Unstable (>20pp) | not_tested | — |
+| Advising satisfaction | Satisfied | Class Level | Sophomore | 16 | 50% | 28%–72% | Unstable (>20pp) | fisher_mc | 0.161 |
+| Advising satisfaction | Satisfied | Class Level | Junior | 12 | 75% | 47%–91% | Unstable (>20pp) | fisher_mc | 0.161 |
+| Advising satisfaction | Satisfied | Class Level | Non-Matriculant | 4 | **masked** | — | — | not_tested | — |
+
+### Real Output Preview: `output/12_student_regression_ready.xlsx` (Stage 12)
+
+One row per student (`Student_Features` sheet), paired with `Dimension_Reliability` (Cronbach's α = **0.94** for `dim_academic_support`, **0.93** for `dim_campus_belonging`) and `Variable_Dictionary` (VIF diagnostics):
+
+| ppid | email | survey_year | survey_answered_n | survey_completion_rate | dim_academic_support | dim_campus_belonging | multi_cnt_campus_clubs | item_Weekly_study_hours |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `001001` | student1001@university.edu | 2026 | 10 | 1.00 | 3.6667 | 1.3333 | 3 | 13 |
+| `001002` | student1002@university.edu | 2026 | 8 | 0.80 | 3.0000 | 2.6667 | 1 | 16 |
+| `001003` | student1003@university.edu | 2026 | 7 | 0.70 | 3.6667 | 3.6667 | 0 | 11 |
+| `001004` | student1004@university.edu | 2026 | 8 | 0.80 | 5.0000 | 3.0000 | 1 | 21 |
+
+### Real Visual Outputs: Downstream Retention Modeling (`examples/retention_modeling/`)
+
+Running `python examples/retention_modeling/run_retention.py --demo` stacks 2 synthetic cohorts (`N = 600`), evaluates non-response bias, runs 5-fold stratified LASSO cross-validation (**Full Cohort ROC-AUC improves from 0.618 → 0.697** when adding survey participation and dimensions), fits interpretable logistic regression (OR + AME + VIF), and produces covariate-standardized school comparisons:
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo_roc_comparison.png" alt="Cross-Validated ROC Comparison" width="100%"><br/>
+      <sub><strong>Nested CV ROC Comparison</strong> (M1 Baseline → M2 +Response → M3 +Survey LASSO)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/demo_odds_ratio_forest.png" alt="Odds Ratio Forest Plot" width="100%"><br/>
+      <sub><strong>Interpretable Logistic Regression</strong> (Odds Ratios & 95% CIs)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/assets/demo_school_retention.png" alt="Raw vs Covariate-Adjusted School Retention" width="76%"><br/>
+      <sub><strong>Cross-School Comparison</strong> (Raw Retention vs. G-Computation Covariate-Adjusted Retention)</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Step-by-Step Guide (Running Your Own Survey)
+
+1. **Create a clean survey project** (locks `YEAR`, copies your raw file into `data/`, sets `RAW_FILE`):
+   ```bash
+   survey new 2026_student_survey --raw path/to/raw_export.xlsx
+   cd 2026_student_survey
+   ```
+2. **Profile your raw columns** (read-only; generates `output/0_raw_profile.csv` & `output/0_setup_draft.txt`):
+   ```bash
+   survey inspect
+   ```
+3. **Fill in project configuration:**
+   - Edit `src/0.setup/` (`0_0filepath.py`, `0_1.1kept_col.py`, `0_1.2name_qual.py`, `0_1.3recode_options.py`, `0_2population.py`, `0_3.0setup_questions.py`, `0_5.1nameOrder_sec.py`, `0_7tableau.py`).
+   - Edit `step_options.py` for optional derived items, positive-answer rollups, Stage 8 chart filters, custom PDF/PPT templates, and Stage 12 composite dimensions (`REG_COMPOSITES`).
+4. **Run pre-flight checks & preview execution plan:**
+   ```bash
+   survey check
+   survey run --dry-run --through 7
+   ```
+5. **Run in stages and verify checkpoints:**
+   ```bash
+   survey run --through 1    # Inspect data/1.2qual.csv, 1.2quan.csv & 3.0numeric_candidates.csv
+   survey run --through 7    # Export output/7.1tableau.xlsx (masked + Wilson 95% CI + Fisher)
+   survey run --through 8    # Export Altair PNGs + Word chart book (requires CHARTS = True)
+   survey reg-prep           # Run Stage 12 (Round 1: inspect PCA/α; Round 2: confirm REG_COMPOSITES)
+   survey status             # Inspect generated artifacts & next recommended step
+   ```
+6. **Connect to downstream retention modeling (`examples/retention_modeling/`):**
+   - Place your official enrollment/retention table in `examples/retention_modeling/data/`.
+   - Point `SURVEY_SOURCES` in `examples/retention_modeling/config.py` to `../2026_student_survey/output/12_student_regression_ready.xlsx`.
+     - **Multi-year longitudinal stacking:** use the **same `prefix`** (e.g., `"entry_survey"`) for 2025 + 2026 files to stack vertically before left-joining on `(ppid, cohort_year)`.
+     - **Multiple surveys in the same year:** use **different `prefix`** values (e.g., `"entry_survey"` + `"end_of_year"`) to merge horizontally without column collisions.
+   - Run `python examples/retention_modeling/run_retention.py --check` then `python examples/retention_modeling/run_retention.py`.
+
+---
+
+## Python API Usage (Jupyter Notebook / Scripts)
+
+```python
+import pandas as pd
+import survey_assess as sa
+
+# A. Orchestrate an entire project programmatically
+sa.inspect_raw("./2026_student_survey")
+sa.check_project("./2026_student_survey")
+sa.run_pipeline("./2026_student_survey", through=7)
+sa.run_reg_prep("./2026_student_survey")
+
+# B. Call statistical & dimensionality-reduction helpers directly on any DataFrame
+lo, hi = sa.wilson_ci_bounds(8, 10)
+print(f"8/10 Wilson 95% CI: {lo:.1%}–{hi:.1%}")
+
+df = pd.read_excel("raw.xlsx", dtype=object)
+encoded, audit, meta = sa.encode_student_responses(df, id_col="ppid", year=2026)
+res = sa.explore_dimension_reduction(encoded, meta["encoded_item_cols"])
+print(res["pca_loadings"].head())
+```
+
+---
+
+## Repository & File Guide + Customization
+
+```text
+survey-assess/
+├── survey_assess/                  # Installable CLI (`survey`) & high-level Python API
+│   ├── cli.py                      # Entrypoint: new, inspect, check, run, reg-prep, status, demo, list
+│   ├── project_ops.py              # Scaffolding, raw profiling, preflight checks & synthetic demo generator
+│   └── templates/
+│       └── survey_analysis_template/  # Thin-shell project skeleton copied by `survey new`
+├── helperfunction/                 # Shared 12-stage analytics engine & institutional defaults
+│   ├── pipeline.py                 # Unified stage orchestrator (supports [local] single-step overrides)
+│   ├── 0.setup/                    # Shared defaults (ANSWER_ORDER, MASK_N, recode rules, pop defaults)
+│   ├── 1.contact_Collect/ ... 7.tableau/  # Cleaning, roster merge, pct engine, masking, Wilson & Fisher
+│   ├── 8.pdf_viz/ 9pdf/ 10ppt/ 11qual/    # Altair charts, Quarto PDF/PPTX templates & IR notes/prompts
+│   ├── 12.reg_prep/                # Student-level Likert encoding, Varimax PCA, Cronbach's α & VIF export
+│   └── add/                        # Standalone Bayesian & covariate-adjusted survey methodology templates
+├── examples/
+│   └── retention_modeling/         # Downstream 6-step retention modeling template (excluded from pip wheel)
+├── tests/                          # Pytest smoke suite covering CLI subcommands & Python API
+├── docs/assets/                    # Banner & real synthetic demo charts for documentation
+├── pyproject.toml                  # PEP 621 package metadata & extras ([viz], [modeling], [all], [dev])
+└── CONTRIBUTING.md                 # Development workflow, testing & release checklist
+```
+
+### How to Customize for Your Institution
+
+| Customization Goal | Where to Edit |
+|---|---|
+| **Replace PDF Report Logo** | Swap `helperfunction/9pdf/assets/IR.png` with your institutional logo, or point `PDF_TEMPLATE` in `step_options.py` to your custom `.tex` template. |
+| **Replace PowerPoint Slide Master** | Swap `helperfunction/10ppt/assets/reference.pptx` with your widescreen brand master, or set `REFERENCE_PPTX` in `step_options.py`. |
+| **Customize Recode Rules** | Add project-level `RECODE` / `RECODE_BY_QUESTION` in `src/0.setup/0_1.3recode_options.py`, or edit shared defaults / profiles in `helperfunction/0.setup/0_1.3recode_options.py`. |
+| **Extend Answer & Group Display Orders** | Append labels to `ANSWER_ORDER`, `GROUP_ORDER`, or `SUBANSWER_ORDER` in `helperfunction/0.setup/0_5.1nameOrder_sec.py` (or override per project). |
+| **Adjust Privacy & Statistical Thresholds** | Change `MASK_N`, `WILSON_UNSTABLE_PP`, or `USE_FISHER_FALLBACK` in `src/0.setup/0_7tableau.py` (or globally in `helperfunction/0.setup/0_7tableau.py`). |
+| **Override Any Single Pipeline Step** | Create a file matching the step's relative path inside your project (e.g., `src/3.clean_pct/3.5filter_pct.py`) defining `def run(p): ...`. The pipeline automatically detects and runs it with a `[local]` tag. |
+
+---
+
+## FAQ & Troubleshooting
+
+1. **Will running `survey` or `run_retention.py --demo` accidentally commit real student data to GitHub?**
+   No—both the repository root `.gitignore` and every scaffolded project's `.gitignore` exclude `data/*`, `output/*`, `examples/**/data/*`, and `examples/**/output/*` (keeping only `.gitkeep`). **Never force-add (`git add -f`) real student files or PII**, and always review open-ended comments (`1.2qual.csv`) for indirect identifiers before sharing externally.
+2. **My student IDs (`ppid`) have leading zeros (e.g., `001042`)—will Excel strip them?**
+   `survey-assess` reads raw files with `dtype=object` / `dtype=str`, forces Excel text formatting (`@`) on `ppid` in `12_student_regression_ready.xlsx`, and `examples/retention_modeling/` explicitly reads IDs as strings. When opening CSVs manually in Excel, import IDs as Text rather than double-clicking.
+3. **Why does `survey inspect` or Stage 1 turn my 1–6 numeric Likert items into `Yes`/`No`?**
+   By default, `USE_DEFAULT_RECODE = True` collapses common Likert scales for executive percentage reporting. Add any column whose raw scale or numeric sum you want to preserve into `RECODE_EXCLUDE` (in `0_1.3recode_options.py`) or `NUMERIC` (in `0_3.0setup_questions.py`). Note that **Stage 12 automatically reads pre-recode `1.2quan.csv`** (`REG_USE_RAW_LIKERT = True`) so full Likert variance is preserved for PCA and regression.
+4. **Why do some rows show `percent_txt = "masked"` and `test_method = "fisher_mc"` in `7.1tableau.xlsx`?**
+   Any subgroup with `total_n < MASK_N` (default `5`) is masked for privacy and excluded from significance tests so one tiny cell does not block testing across larger subgroups. Among unmasked subgroups, whenever any observed or expected cell count is `< 5`, Stage 7 automatically falls back from Pearson chi-square to Fisher's exact test (`fisher_exact` for 2×2, `fisher_mc` for R×2).
+5. **Why did Stage 12 (`survey reg-prep`) flag `High (VIF ≥ 5)` on `survey_completion_rate` or `multi_cnt_*`?**
+   In synthetic or small surveys where every student answered all single-select items and missingness only varies across multi-select options, `survey_completion_rate` can be linearly collinear with `multi_cnt_*`. Check `Variable_Dictionary` before modeling and drop redundant predictors or adjust `REG_EXCLUDE_COLS` / `REG_COMPOSITES`.
+6. **Do I need Quarto or LaTeX installed to use `survey-assess`?**
+   No. Stages 1–7, Stage 12 (`survey reg-prep`), and `examples/retention_modeling/` require only Python packages. Stage 8 requires `pip install "survey-assess[viz]"`. Only Stage 9 (PDF/DOCX rendering) and Stage 10 (PPTX rendering) invoke Quarto/LaTeX.
+7. **Does `survey-assess` work with Qualtrics as well as Alchemer?**
+   Yes. `survey inspect` recognizes both Alchemer (`Option:Question`) and Qualtrics (`Question - Option` / `Question:Option`) multi-select headers. For Qualtrics exports that include a second metadata row (ImportId/Question text), remove the extra header row before placing the file in `data/` or set `SHEET` / preprocessing cleanly.
+8. **Can I merge multiple academic years AND multiple distinct surveys into `examples/retention_modeling/`?**
+   Yes. In `examples/retention_modeling/config.py`, give longitudinal waves of the same instrument the **same `prefix`** (stacked vertically on `(ppid, cohort_year)`) and give distinct surveys in the same year **different `prefix`** values (merged horizontally with automatic prefixes). Always keep the official Enrollment/Retention table as the left table (`how="left"`) so non-respondents are preserved and non-response bias is explicitly modeled.
+9. **How do I update shared rules once and have all my projects inherit the change?**
+   Install in editable mode (`pip install -e ".[all]"`). Any edits to `helperfunction/0.setup/` or step modules immediately apply to every survey project on your machine without reinstalling.
+
+---
+
+## Contributing, Feature Requests & Support
+
+- Found a bug or have a question? Please open an issue via [GitHub Issues](https://github.com/ZhouLinli/survey-assess/issues).
+- Want to request a feature or contribute code? See [CONTRIBUTING.md](CONTRIBUTING.md) and our GitHub issue/PR templates.
+
+---
+
+## Citation
+
+If you use `survey-assess` in institutional assessment reports, conference presentations (AIR, NEAIR, etc.), or academic publications, please cite:
+
+```bibtex
+@software{zhou2026surveyassess,
+  author       = {Zhou, Linli},
+  title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
+  year         = {2026},
+  version      = {1.0.0},
+  url          = {https://github.com/ZhouLinli/survey-assess},
+  license      = {MIT}
+}
+```
+
+## License
+
+Copyright © 2026 Linli Zhou. Released under the [MIT License](LICENSE).

@@ -1,0 +1,109 @@
+将核准的图、比较方向与行动建议填入 10.1dynamic.ipynb 的 slides 列表。
+
+以下原文中的年份、调查对象、文件名、路径和数字均为原项目示例，请替换为本项目内容。
+
+PPT: 1) copy the ipynb chart content (excluding the summary/conclusion part)
+2) paste with two prompt in sequence below and 将output存进10.1_1rawtxt
+
+---------------------PPT prompt:-------------------------
+
+based on this img and its description at the end of this prompt, turn the description into two groups of bullet point -- the growth and the opportunity. each group should only contain 1-2 bullet points with either the most notable changes or 1-2 highest or lowest percentage items to illustrate the growth or opportunity. each bullet point should contain no more than one line, so you need to be very concise, such as "7% increase in xxx" as one point or "xx has 99% satisfaction". besides the growth and opportunity, the last bullet points should be action items directly addressing the opportunity bullet point, such as "promote xx service" if there is a opportunity bullet point on "low awareness of service of xx%". you must specify the change or percentage to be specific. you should write your output in the following format, generate only the following content without any other content:
+
+    {
+        "title": "slide title",
+        "points": [
+    "point one on growth -- what did well, such as highest percentage or significant increase",
+    "point two on growth",
+    "point one on opportunity - what is lowest percentage what did not do well what decreased etc.",
+    "point two on opportunity",
+    "action item addressing the opportunities items"
+        ],
+        "image": "regular_1_imgname.png"
+    }
+
+the above format is for reference. the ultimate number of bullet pionts should match what the raw img descriptions. if there is only one item showing on the img thus mentioned only one item in the finding then the bullet points shoud just relfect the real number of findings.
+
+the slide title should be a phrase consisting of 1-5 words that can convey the topic of the chart description or a concise rephrased version of the chart title.
+the slide points should be based on the chart analysis description paragraph.
+
+you should maintain the order of your output as the order of the chart analysis descriptions order.
+
+the chart analysis description is below with each paragraph after the ![](../../output/FILENAME.png) describing one single chart. your output will also contain the same number of slide as the number of png or chart descriptions. each slide should summarize the chart description as the required format above. you must be as concise as possible in both your slide title and the bullet points.
+
+the chart descriptions for multiple img begin: 
+
+--------------------------summary slide------------------
+using the same format requirement, generate a few more slides based on the above content of each chart analysis descriptions' bullet points:
+First, create a table of content slide
+
+Second, create a summary of growth slide that is 1-3 summarized bullet point on the growth points, aggregated under the same theme. for example, bullet point 1 might be on academic life theme and this bullet point would summarize all points mentioned about academic life such as courses, faculty, etc. to state one single finding around academic life. then the second bullet point would be about another theme and would summarize a few different bullet point across different slides. the bullet point could be several points together, but aggregated since they belong to the same aspect of student life or other themes. they should still be as concise as possible.
+
+Third, create a summary of opportunity slide that is similarly an summarization and aggregation of several bullet point that are related with each other and can be grouped into the same theme and then become one bullet point for opportunity. However, beside the summarization, the second half of each bullet point should be the action item to address the opportunities mentioned in the bullet point.
+
+Lastly, create a survey introduction slide that contain 1-2 bullet point to describe the survey, based on the following information [PASTE FIRST PARAGRAPH OF REPORT ABOUT SURVEY INTRO], and then 1 bullet point listing the topics and section titles and themes that will be covered in this presentation, like a table of content or agenda, or the main content of the survey. 
+
+ all bullet points should be very concise, and the slide format should be the same format as below and no other content in your output but only the following:
+
+    {
+        "title": "slide title",
+        "points": [
+    "point one",
+    "point two",
+    ...
+        ],
+        "image": None #these slides must be none for these slides
+    }
+
+the output should have the survey intro at first, then table of content, then the two summary slide.
+
+
+----------------------update ipynb prompt------------
+新开一个AI assistant session:
+把下面这句原样发给 AI assistant（路径按当年项目改）：
+
+"将 <PROJECT_DIR>/src/-SKIPdone/9pdf/9.1_1rawtxt.txt 的内容放进 src/-SKIPdone/9pdf/9.1_2dynamic.ipynb，以保证 src/10ppt/10.2render_ppttemplate.py 能够 run without error"
+
+AI assistant session 需要做的事（步骤 + 验收标准）：
+1) PASTE（见 9.0note_report.txt 的详细说明）：把 9.1_1rawtxt.txt 的 9 段 chart paragraph 按 img 路径
+   （`../../output/regular_N_*.png` ↔ notebook 里的 `![](../../output/year/regular_N_*.png)`）逐段替换进
+   9.1_2dynamic.ipynb 的中间 markdown cell（## Service Evaluation 那一块），保留 **bold** 高亮风格、
+   按 "minor fluctuations / recommendations" 拆子段。验证：9 个 image 行都在、每段 rawtxt 文本（去掉 ** 后）
+   在 notebook 里逐段找得到。
+2) 检查 src/10ppt/10.1dynamic.ipynb 的 config cell（10.2 靠正则从这个 cell 抽数据），必须满足：
+   - survey_title / author / author_email / img_base_path 全部是**纯字符串字面量**（"..."），
+     不能用 f-string（如 f"{currentyear}..." 或 f"{survey_folder}..."）——10.2 的正则抽不到 f-string，
+     抽出来是空字符串。img_base_path 要写成 output/year 文件夹的绝对路径，如
+     "<PROJECT_DIR>/output/year/"。
+   - slides 列表必须写成 `slides = [ ... ]`（带赋值）。如果 notebook 里只有一个裸的 `[`，
+     10.2 会报 "Could not extract slides data." 然后 exit。
+   - 列表内容必须是 ast.literal_eval 能解析的纯数据（str/None/嵌套 list/dict，不能有 f-string 或表达式），
+     结尾 `]` 单独占一行。
+3) 跑 10.2（必须用带 pandas 的 python，系统 homebrew python3 没有 pandas）：
+   .venv/bin/python src/10ppt/10.2render_ppttemplate.py
+   成功标志：打印 "Extracted N slides" → "Created QMD file" → "PPTX created: <title>_<MMDD>.pptx"，
+   产出在 src/10ppt/<title>_<MMDD>.pptx（MMDD=运行当天日期）。
+   常见失败：
+   - "Could not extract slides data." → 回到第 2 步查 `slides = [` 前缀和纯数据。
+   - "ModuleNotFoundError: No module named 'pandas'" → 换用 .venv 的 python。
+   - 图没进 pptx → 检查 img_base_path 下是否存在与 slide['image'] 同名的 png（缺图会被静默跳过）。
+4) 新一年复用：更新 survey_title 字面量（年份）、img_base_path 绝对路径、slides 内容（来自新一年的
+   10.1_1rawtxt.txt 生成的 bullets）、以及 PPT prompt 输出；10.2 脚本本身不用改。
+
+----------------------2026-10-28 fix log（本次踩的坑，已修）------------
+- 10.1dynamic.ipynb 的 config cell 原来是一个裸的 `[`（没有 `slides =` 前缀）→ 10.2 找不到 config →
+  "Could not extract slides data." 已改成 `slides = [`。
+- survey_title 原为 f"{currentyear} First Impression Survey Report"、img_base_path 原为
+  f"{survey_folder}output/year/" —— 改成纯字面量（"2026 Student Survey Report"、
+  "<PROJECT_DIR>/output/year/"）。
+- 10.2 旧的正则 r'slides\s*=\s*(\[.*?\n\])' 会在第一个 "], " 行就截断（points 列表的结尾），
+  导致 ast.literal_eval 报 "'{' was never closed"。已把 extract_slides_data() 改成
+  括号配对扫描（带引号感知），能正确处理嵌套 list。
+- 备份：修改前的 10.1dynamic.ipynb 在 <BACKUP_DIR>/10.1dynamic.ipynb.bak_*
+- 验证结果（2026-10-28）：Extracted 13 slides → PPTX created: 2026_Student_Survey_Report_MMDD.pptx
+  （14 slides, 9 张 chart 图全部嵌入，9.1_2dynamic.ipynb 的 9 段 rawtxt 全部在 notebook 中）。
+
+
+------after ppt, see results for qual zoom in---
+在slides里面翻看每一张slide里面需要gather feedback的地方，放在11.1rawtext里；每一个需要dig into的放为一个段落，用很多new line隔开清洗指导有几个findings需要找相应的qual data补充
+
+现在转战11.0note用相应的prompt去做qual 分析

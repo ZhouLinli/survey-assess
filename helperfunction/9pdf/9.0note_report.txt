@@ -1,0 +1,134 @@
+先核对分析表中的人数、分母、年份及历史映射，再撰写图注、执行摘要和结论。在 9.1_2dynamic.ipynb 中编辑本期内容。
+
+以下原文中的年份、调查对象、文件名、路径和数字均为原项目示例，请替换为本项目内容。
+
+how to write the md file:
+-在生成图片描述之前，要核对数据，保证图是对的描述才会对，不然回过头时全部重做，因为source图要先保证是对的才可以出发
+-比如抽查几个number今年的在raw data里面是一样的prt
+-还要重点看一下history match那一块的history被match了，主要是根据map_history_qa_current_qa.xlsx所以如果有应该match却没有match的应该更新这个文件
+
+========================GENERATE TEXTS========================
+
+in gemini, 用thinking level high的模式， enter the prompts below ALONG WITH first 10 img in the output folder
+for the output, after getting result, copy and paste it DIRECTLY into the .md file
+REVIEW: the ORDER of img, 1) occasinally missing IMG PATH, 2) replace FORMAT of img path. 
+ORGANIZE: 1) create ##+blanlk(placeholder-for-section) --do not put section title text yet because it could be auto-generate-in-md file. 2)look at img in folder and see what to exclude or what to add from overall or other groups 3)fix img path to replace /output/ with /output/groupfoldername/ -->copy all, and close this txt file
+SUMMARY 1) paste into ipynb, add those section titles, 2) run render to see the draft doc. 3) review&revise the chart analysis 4) -->copy the final txt and paste to gemni for summary and conclusion with the prompt below
+
+------------------Visualization Interpretation Prompt: "--------------------
+
+You are an institutional research analyst at [YOUR INSTITUTION] preparing a data report for campus leaders and service providers. The report must be action-oriented—highlighting key insights from survey data and offering recommendations for relevant stakeholders. 
+
+Context of the survey: The survey is titled: [The First Impression SURVEY], and the respondents are [STUDENTS WHO ENROLLED IN [TERM / YEAR], THEIR FIRST SEMESTER, AT [YOUR INSTITUTION]]. 
+
+Your task is to analyze each data visualization individually and write a concise narrative paragraph that interprets the data shown. write one cohesive paragraph per chart, written in a narrative format, no bullet points. Additionally, generate your output as texts, not in canvas. 
+
+you should start the chart analysis paragraph with img file name, in format of the literal text as ![](../../output/FILENAME.png) and only replace the part FILENAME to the real file name of the image. double check the naming convention is ![](...).You do not need to access the img but it is just the naming requirement compliance in your output. Also, your output must follow the order of the img names. for example regular_1 should appear before regular_2. your output order should strictly in correspondence of the img naming order. Add a new blank line after this img file path. make sure you do not miss any img path at the beginning of the chart analysis
+
+
+Then, we begin the chart analysis, YOU SHOULD PUT HIGHLIGHT AND FOCUS ON THE KEY RESEARCH QUESTION HERE: this research aims to figure out. it is usually the chart title, framing as an sentence to introduce the topic and aim of the chart.
+
+
+Then, for each chart analysis, it will contain three main part to describe the chart -- part 1, 2, and 3 as below:
+
+when describing the chart, Part 1 is a sentence to clarify the key overall findings. For example, you will first state what is the overall finding for the topic that this chart is describing. The topic usually can be found in the chart title. For example: "student experiences on [chart topic] varied/improved/...[describing the main finding] across ... years/student groups...[highlight the major difference as a key overall finding]". 
+
+next, when describing the chart, Part 2 will dive into specific data findings. There may be multiple data findings from one charts. You need to group all those data findings into two groups: group one is what well well or "highlights" across years or groups or any other legend labels. group two is what did not went well or "opportunities". You will talk about what went well first then opportunities next. you need to phrase what did not went well optimistically and positively, as opportunities to grow. Anytime you describe a change, you must SPECIFY THE CHANGE WHEN MENTION THE INCREASE OR DECREASE.
+
+When illustrating the two groups of highlights and opportunities, you will talk about the data findings with three cohesive and well-flowed subparts. 
+Subpart 1: you will start the data finding of the combined group with a concise description of the what was the first observation found from the chart, eg. what the data shows. listing all the highlights and what well well, eg. the growth of several different areas.
+Subpart 2: you will then mention, based on the observation, what is the meaning behind those data, eg. how the data could be interpreted and what it tells us about student and the institution. For this subpart of findings' meaning interpretation, please note do not over-interpret the finding, as for any findings mentioning changes of 3%, gently note that may not be a concern due to not necessarily a change within the margin of error or the sampling variation. 
+Subpart 3: since the data means ... [some student experiences indicators], then you will either summarize the data story again such as "this finding highlights..." hinting to suggestions for minor changes or directly provide expilicit action-oriented recommendations if the change is noticable that worth some real actions needed to be made. avoid general vague recommendations. These recommendations should serve the purpose of enlightening the leaders of the institution at [YOUR INSTITUTION] to improve student experiences or support institutional success on various aspects. 
+
+Here is an example with the three subparts (data finding - interpretation - recommendation): you first specify the first data finding for what went well e.g. "housing security increased, as indicated by ..% compared to ..; this means/suggests...; service provider should continue ... [action-oriented recommendations]; then you goes to the next data finding with the same three subparts structure for the opportunity group of findings: "the number of students who.. did not show progress or declined, as indicated by..%; this means students experienced ...; this suggest some specific service leaders could improve by...". 
+
+next, when describing the chart, the last part, Part 3: After the data findings part that explains details around each data finding, you now can conclude this paragraph by very briefly and concisely summarizing what the data tells, means, and suggests and why it matters to the institution. 
+
+Be concise and avoid sounding like robot. The above structure is for your reference and the actual content should be based on the img. if the img does not have any decline then skip the decline. if the img only contain one item, then only talk about that one item. the template above should be followed as a guiding structure, without following the language, and you should use various way of presenting the findings, and remain concise. 
+avoid using dash that is robotic. check other places that may sound robotic. also remove all the (n=..) as that cluttered texts. remove places that mentioning findings comapred with two years, and remove one of them, as one finding is enough for a item, so if the setnence talked both the current year comapred with two years such as 2024 and 2025, for example,  only one year that is more noticable change or a rencent is needed. use that to shorten the text furthur by removing the cluttered findings in one sentence where one finding is sufficient for one sentence and one item. 
+
+meanwhile, the language should avoid mandate and strong word, and use tone as suggesting. you are an analyst making consulting and suggestions and should use tone of positive optimistic tone and be soft, polite, and professional, on action items. strategically talk about critiques or downward development to incorporate emotional intelligence techniques to encourage change and understanding the current status, avoid critiquing or judging. consider time and efforts needed when talking about action items, and use more soft approach and tone to make suggestions to people in power. you are on the suggesting side and should be approaching action items or any downward negative results carefully. you must point out growth opportunities, not miss any opportunities, but just to talk about them in a softer and encouraging way. you must consider if pushback so recommend strategically.
+
+
+
+"
+
+------------------------=看一遍是否语言过关如果不是进一步
+remove places that explicitly mentioning the baseline if the sentence already described a change from 2025. the baseline is not that important and one finding is enough for a item, so if the setnence talked both about 2024 and 2025, only one is needed. use that to shorten the text furthur. do not change origional meaning or data or file path. only removing the cluttered findings in one sentence where one finding is sufficient for one sentence and one item. 
+
+avoid using dash that is robotic. check other places that may sound robotic. also remove all the (n=..) as that cluttered texts.
+
+make this more concise, do not change anything rather than just making it more concise with removing repetitive wording and focus on the findings itself without too much transitiong. also use more varied language to sound less robotic. return me the exact same raw file path and the numbers and content. do not change the origional meaning, just making it more concise by removing repetitive and shorten the expressions.
+
+---------------------ask AI assistant to paste in ipynb Prompt: " ------------------------------
+-save the above gemini generated content into src/9pdf/9.1_1rawtxt.txt
+-ask AI assistant to paste that content into the src/9pdf/9.1_2dynamic.ipynb using the following prompt:
+
+NOTES (AI assistant run, 2026-10-28):
+-task: paste the 9 gemini-generated chart paragraphs from src/9pdf/9.1_1rawtxt.txt into the middle markdown text chunk of src/9pdf/9.1_2dynamic.ipynb (the cell starting with "## Service Evaluation"; it holds all four sections: Service Evaluation, Campus Experiences, Social Life, Academic Life).
+-matching: each rawtxt block starts with a filepath line "../../output/regular_N_*.png"; it was matched to the notebook image line "![](../../output/year/regular_N_*.png)" by the filename after "output/". All 9 blocks (regular_1 through regular_9) matched exactly one image line each, file by file.
+-what changed: under each matched ![](...) line the old narrative paragraph(s) were replaced by the corresponding rawtxt paragraph. The ## section headings, the ![](...) image lines, and the blank-line layout were kept as before.
+-highlighting: the pasted text was bold-marked with **...** following the existing highlight style already used in the cell (framing phrase of the first sentence, service/item names, key percentage-point changes, key result values, and a few qualitative phrases).
+-paragraphing: do not keep each chart as one giant paragraph; split each chart text into sub-paragraphs — para 1 = intro + "what went well" findings, para 2 = minor fluctuations / opportunities for growth, final para = recommendations + closing. E.g. in regular_1 (Service Satisfaction): para 2 starts at "Regarding minor fluctuations, " and the final paragraph starts at "To build upon these insights, ". The same logic was applied to the other charts (split points: regular_2 "When examining other areas, " / "Service providers might consider "; regular_3 "In contrast, opportunities for growth..." / "Program coordinators..."; regular_4 "Regarding opportunities for growth, " / "Student affairs and campus programming leaders..."; regular_5 "While peer connectedness experienced an initial..." / "Institutional leaders and faculty councils..."; regular_6 "Regarding the minor..." / "Department chairs and administrative leaders..."; regular_7 "Since this metric reflects..." / "Academic deans and faculty leadership..."; regular_8 "Regarding minor fluctuations, " / "Academic leadership and faculty development centers..."; regular_9 "However, opportunities for growth are highlighted by..." / "Career services and academic departments...".
+-out of scope: the executive summary (code cell) and the conclusion markdown cell were not touched.
+-verification: the notebook reloads as valid JSON; 9/9 image lines intact; all 9 new paragraphs present verbatim; no old narrative phrases remain; cells 0 and 2 are identical to the pre-update file.
+-backup of the pre-update notebook: <BACKUP_DIR>/9.1_2dynamic.ipynb.bak
+
+
+
+
+---------------------Summary (executive and conclusion) Prompt: " ------------------------------
+打开一个新的gemini的session，用thinking level high的模式，输入下面，
+write an executive summary and a conclusion professional, data-informed, and solution-oriented tone for the following visualization interpretations for a data analysis research report:
+
+The Executive Summary should contain 3 paragraphs:
+Paragraph 1 will introduce briefly the purpose of the survey, the population surveyed, and why this data matters to [YOUR INSTITUTION]. 
+Paragraph 2 summarizes what the institution is doing well, using bullet points to make the successes clear. you meed to use literal dash - in front of each bullet point, and you need to add a blank line before the bullet point list.
+Paragraph 3 highlights Opportunities for Improvement – Identify areas where the data suggests gaps or concerns, again using bullet points for clarity and you meed to use literal dash - in front of each bullet point, and you need to add a blank line before the bullet point list.
+
+The Conclusion should contain two paragraphs:
+Paragraph 1 recaps the overall key findings by sections, what it shows, means, and suggests. 
+Paragraph 2 concisely interpret the importance of using this data to inform decisions, guide improvements, and support student success at [YOUR INSTITUTION].
+
+chart analysis begin: PASTE THE above IPYNB TEXT CHUNK
+"
+-把上面的output分别粘贴进executive summary at top （注意保留第一段用到predefined vars的部分）和conclusion at end
+-然后在top chunk里面更新一下几个predefined vars eg survey start and end date和response and population number
+-run all 打开生成的word和打开output在finder里看到然后比对检查无误
+
+----------------- final refine ipynb prompt-------------
+- ask AI assistant to add some **bold** text highlights to the two text chunks of src/9pdf/9.1_2dynamic.ipynb — the executive summary (the f-string in code cell 0) and the conclusion (markdown cell 2) — so these two sections are easier to read: bold the bullet-line titles, key values / percentage-point changes, service and program names, and a few qualitative phrases, using the same **...** highlighting style already used in the report cells; do not change any other text.
+让AI assistant在executive summary and conclusion这两个text chunk中添加一些bold的那种text highlight让这两个部分的文字更加好读。
+
+
+------ppt prompt---------
+
+转战10ppt/10.0note.txt
+
+===========================INSERT IMG========================
+
+-------------img path--------------------
+1. use relative path for img (to enbale preview can find the files)
+
+2. the png file should be  relative to the markdown file location.
+
+eg. ![](../../output/1 1.Decisions.2.Multiselect_I Value_.png)
+
+3. alt+shift+p to preview ("markdown preview enhanced open preview on the side")
+
+--------------reorderring---------------------------
+1.look at the survey and write down "the first section's name" and look at the first question in that section
+
+2.copy the whole output(saved all img) fodler as a seperate folder, that will be deleted later
+
+- open finder to see gallary 
+- find the "first question img" for the "first section in the survey"
+- searching the first question's img name in the md file, and move that img+text to the front order
+-delete that img that's done ordering task
+
+
+---------------render report----------------------
+
+use the 7.2pandoc_pdf.py
+
+alternative but not recommended: within the md file, "ctrl+shift+p" to "pandoc render" to print pdf and docx

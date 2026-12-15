@@ -1,0 +1,35 @@
+此步由分析者完成。逐项从 1.2qual.csv 核对与定量发现相关的主题，将本期依据记在 11.1_1rawtx.txt，再更新第 9、10 步的项目笔记本。每列评论已独立压紧，行号不能作为受访者编号。
+
+以下原文中的年份、调查对象、文件名、路径和数字均为原项目示例，请替换为本项目内容。
+
+-要用到11.1_rawtxt里面的根据pptslides的出来的需要furthur explain的句子/findings
+-也要打开1.2qual.csv的文件，一个一个来搜索关键词，找到raw qual data准备复制粘贴进gemini
+-
+
+-在Gemini里面（thiniking level medium就行）输入下面的prompt（11.1_rawtxt里面的要一个一个输入：每一个finding都要重新一次，避免context太多）
+-------------------------prompt begin-------------------
+you are a qualitative analysis specialist. you have a survey report that you have analyazed and now you need to add some qualitative students comment in so the quantitative findings can be understood with more context. specifically a few problems are found in the survey report and i have the following raw comments that you need to summarize. each quantitative findings are attached, and below is the students comments related to explain the finding.
+
+you should read and summarize the most relevant raw comments, ignoring all "not used" comments and do not mention them at all. only use the relevant directly related to the quantitative findings' comments to write a paragraph with citing students comment to furthur explain and understand the quantitative finding. write in a institutionalr esearch professional style. each finding should have one paragraph that starts with something declaring this is what we find in the qualitative analysis, but should vary to avoid sounding like ai generated.
+
+this is the quantiative finding from survey:
+【first finding from 11.1_1rawtext】
+
+this is the related student comments you need to summarize and explain:
+【copy the col from 1.2qual.csv here--用paste and match style就能pate成文字而非图片】
+
+----
+
+生成的output复制粘贴回11.1_1raw text的那个相应的quant finding statement下面
+重复上述的将所有finding弄完
+
+
+
+- 让AI assistant把<PROJECT_DIR>/src/11qual/11.1_1rawtx.txt的内容，里面包含了一些针对每一个quantitiative finding的相应的qualitative finding.需要融入到之前的report：<PROJECT_DIR>/src/9pdf/9.1_2dynamic.ipynb和slides：<PROJECT_DIR>/src/10ppt/10.1dynamic.ipynb里。
+请注意首先应该准确定位，找到提到该quantitative finding相应的section(11.1rawtext的文件中的每个部分的第一段就是那个finding)，然后再针对那个section在slides和report的文件中去更新。这里11.1rawtext的内容应该以新的段落的形式出现在那个section，一般应该成为倒数第二段，在最后一段的总结之前。
+
+在加入这个qualitative analysis的段落之后，应该特别更新该section中提到诸如further Gather student feedback on shuttle schedules and routes的语句，这些语句应该去掉，因为现在正是在添加qualitative comments feedback。也应该在executive summary和conclusion中，限定为是否有直接相关的部分，如果有则很简短地补充qualitative finding的内容、并去掉若仍然是gather feedabck的action item，因为已经gathered了qualitative finding.
+
+note do not say "newly gathered feedback" because these qualitative data is gathered along with the quantative survey.
+
+你的output应该是更新完毕，包含了所有11.1raw text的内容的9.1_2dynamic.ipynb和10.1dynamic.ipynb。

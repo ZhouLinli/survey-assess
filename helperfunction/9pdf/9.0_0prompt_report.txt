@@ -1,0 +1,249 @@
+补充 DEI 与 UG 的分组差异、跨年图、开放题主题整合和审阅顺序。星号与百分点差的含义以本项目第 7 步输出为准。
+
+以下原文中的年份、调查对象、文件名、路径和数字均为原项目示例，请替换为本项目内容。
+
+in gemini, enter the prompts below 
+
+copy output to .txt file
+
+一、处理评论文字
+=================================================================================
+#============================一、处理评论文字==============================
+=================================================================================
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~有 sig 的图片的时候 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.................1) 选出significance item PROMPT:.......................
+只上传【年份year】的大变化的UPLOAD THE FIRST 10 IMG OF 【YEAR】 IN SIGGROUP  
+
+identify items with ** or *** in the attached img, or items with more than 10% difference, and return me the img path as well as the item name, and the change direction (increase or decrease) with specific percentages, in the following format:
+
+img file path in format of ![](../../output/year/filename_including every literal text in the attached image including the regular_digit
+
+note: you must first read and extract the attached image's file path name, and use the exact name to be this img file path. 
+
+list all the item names that has ** in the img (in parenthesis, indicate whether the item has a increase or decrease, by how much, for the most recent year compared to last year or last few years)
+
+for example: 
+![](../../output/year/regular_2_Please rate your overall impressions of [YOUR INSTITUTION].png
+note that the starting ![](../../output/year/ should be the same and only the texts after year/ is changed to the attached png file name.
+
+overall facilities (decreased 5% compared to last year)
+- from student comments, placeholder awaiting qualitative comment file.
+
+you should first identify the ** items and put placeholder for the comments for each item. I will upload the qualitative comments file after I have uploaded all the img files. 
+
+please double check all the uploaded img to make sure you extracted all the items with ** or *** , or items with more than 10% difference
+
+
+
+.................2)significance item PROMPT:.....................
+UPLOAD THE NEXT 10 IMG
+
+continue to identify items with ** or *** in the attached img 
+
+........................3) add 评论 to 挑选出来的sig item ........................
+
+UPLOAD THE QUAL.CSV
+
+please use the attached qualitative comments file to fill in the placeholder parts for the following listed items that have significant changes: PASTE/REFER TO YOUR OUTPUT ABOVE
+
+your goal is to explain the changes, using the qualitative comments from the attached file. you should examine the attached file, and summarize the relevant comments for each listed item. the summarization should be used as evidence to support the change of the listed item. for instance, for items that have increases performance in percentage, the summary should quote comments around what did well from the qualitative comment file (skip if you can not find any comments directly addressed to the listed item). on the other hand, for decreases item, the summary should quote comments such as student complaints (skip if can not find any towards the listed item). you should not quote or summarize anything that does not appear in the qualitative comments file.
+
+an example of your output is below:
+
+keep the file path in the format of e.g. ![](../../output/year/regular_2_Please rate your overall impressions of [YOUR INSTITUTION].png including every literal text in the attached image including the regular_digit....png
+
+
+the original listed item with specified change e.g. overall facilities  (decreased 5% compared to last year or previous years)
+- the summarized comments from the attached qualitative comment, that directly addressed to the listed item. for example, summarizing how many students commented on the facilities and specifying the frequency of the comments, to support the finding of the change of 5% decrease e.g.from student comments, one student mentioned that the facilities at [YOUR INSTITUTION]... three students pointed out... that may caused the decrease.
+
+please note your qualitative comment description should explicitly describe how many students ("two students... a few students mentioned ..."). the summary should not exaggerate nor dismiss aspects pointed out in the qualitative comments files. the specific counted frequency thus will accurately show each themes and comment being quoted. ensure to use accurate frequency word (a handful, a dozen, or one students, a few students, or two students, or three comments, etc.) helps to specify the mentioned comments.
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~没有什么sig的图片的话: pure qual analysis~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+OPEN QUAL.CSV FILE, COPY THE FIRST GROUP OF COLS AND PASTE AS TEXT IN gemini
+PROMPT: 
+summarize the attached student comments column by column. you should first clarify which column you are summarizing, then summarize the points and in the comments that are the values under that column; in your summary, you should specify and clarify how many students commented on the an item to clarify the frequency of the comments. the summary should distinguish what went well and what went bad.
+
+for example,
+comment summarization for "advisor frequency" (column name): 
+(new line)from student comments, a handful of student praised the ... one student mentioned that the facilities at [YOUR INSTITUTION]...; on the other hand, however, several students complained....three students pointed out... 
+(blank line)
+
+next comment summary for the next column
+
+please note your qualitative comment description should explicitly describe how many students ("two students... a few students (or-other survey population as appropriate) mentioned ..."). the summary should not exaggerate nor dismiss aspects pointed out in the qualitative comments files. the specific counted frequency thus will accurately show each themes and comment being quoted. ensure to use accurate frequency word (a handful, a dozen, or one students, a few students, or two students, or three comments, etc.) helps to specify the mentioned comments.
+
+!! 请注意txt_qual.txt里面的最前面的codes要删掉只留下description
+
+二、描述图形数据
+=================================================================================
+#============================二、描述图形数据==============================
+=================================================================================
+
+..............................1) CHART ANALYSIS Prompt: ............................
+!!每10张img就要新开一个session!! 才能避免hallucination瞎编
+
+
+You are an institutional research analyst at [YOUR INSTITUTION] preparing a data report for campus administrators. Your task is to describe each data visualization attached individually with a concise narrative paragraph. write one cohesive paragraph per chart. use a narrative format, no bullet points. generate output as texts, not in canvas. 
+
+you should insert the img file name before each chart analysis paragraph, separated by a blank line. the img file name should be in format of the literal text as ![](../../output/FILENAME.png). 
+note: you must first read and extract the attached image's file path name, and use the exact name to be this img file path. 
+you should only replace the FILENAME to the real file name of the image. the filename must include every literal text in the attached image including the regular_digit....png Double check your output to ensure it start with the img file path. You should generate the chart analysis in the order of the img names. for example regular_1 should appear before regular_2.
+
+Your chart analysis should start with introducing the topic and aim of the chart, usually reflected in the chart title. Then you will describe the key findings from the chart, by focusing on the most recent year's change compared to previous years. Ignore changes within 3% and only need to describe the changes that is over 3%. You should group improvement together, and phrase as what the institution did well; and group declines together, phrased as opportunities to address. You should explicitly describe the direction of changes. For example: "student experiences on [chart topic] varied/improved/...[describing the main finding] across ... years/student groups...[highlight the major difference as a key overall finding]". 
+
+You should highlight any items where significant different, indicated by * which means significance level, with ** 95% confidence and *** 99% confidence. 
+
+Lastly, when strong concerns -- large significant changes -- are mentioned, you should conclude the chart analysis with a very concise, short, action-oriented recommendations directly addressing any changes, e.g. "[YOUR INSTITUTION] could ...". 
+
+Here is an example with the required structure:
+
+![](../../output/year/regular_5_How connected do you feel to.png) here this must include every literal text in the attached image including the regular_digit. to do this, note: you must first read and extract the attached image's file path name, and use the exact name to be this img file path. 
+
+the path should have the exact name of the png file I uploaded, as the ending text after the last /
+
+Student connectedness at [YOUR INSTITUTION] shifted notably over the last three years. While "very connected" reports rose from 45% to 60%, the [Metric] showed a significant decline (** at 95% confidence). other increase include... other decline include... although ... did well, [YOUR INSTITUTION] may consider address the decline by ...
+
+note: you should not include (N=..) in the description.
+
+if the chart is comparing different groups, then the focus is not increase or decrease but the difference among the compared groups. highlighting the group with the highest percentage and lowest percentage, and do not talk about increase or decrease which is only reserved for year comparisons.
+
+
+.................................2) CHART ANALYSIS Prompt: ...........................
+!!新开一个session!!重新复制上面
+
+.................................3）检查所有charts都被描述了..............
+
+不仅year folder而且也要sigGroup folder里面的图片（除了year difference的已经在year folder里描述过了
+
+
+
+三、合并质和量
+=================================================================================
+#============================三、合并质和量==============================
+=================================================================================
+
+....................................MERGE图形数据+加入学生评论...................................
+incorporate the attached comment summary txt file (txt_qual) into the following data description file (txt_viz). return me a combined version in text that i can copy and paste.
+
+first, paste all content from txt_viz. second, find the charts in txt_viz that has a match in txt_qual that will you use to extend the chart in txt_viz. below is how you find a match:
+
+if the txt_qual file has png path, then the way of identifying the same chart is by comparing the ending texts of the png file path. if the path contains the same ending texts after the number they are the same chart. for example: Year_regular_3_At [YOUR INSTITUTION], to what degree and regular_10_At [YOUR INSTITUTION], to what degree are the same. the chart path in txt_qual is different than txt_viz, but they actually represent the same chart. each txt_qual should correspond one png in the txt_viz. 
+
+if the txt_qual file does not contain any png path, then you will focus on the topic and keywords in the txt_qual to find matches that talks about the same topic in txt_viz. for example, comments summary about advisor quality should be added to data description that talks about advisors. ensure the relevance of the comments aligning with the content of the data description. 
+
+for those that find a match, you should use the corresponded chart's qualitative content from txt_qual to extend the corresponding charts in txt_viz. This is how you incorporate txt_qual into txt_viz: you should maintain all the original data description, but after you describe any decline or increase changes of the data, you should add the comments in to explain that change. the qualitative comments is added to explain the changes for items that have significant changes. thus, the comment summary is only needed to be inserted for places in the data description where mentioned any significant changes or a large change as being pointed out in what did well and what declines in the data description. you should incorporate the qualitative comments as evidences and explainations to the corresponding data description. 
+
+you should only add comments to relevant items that you found a match. 
+
+you should also only incorporate the comments that match the tone (positive vs negative change) of the change for any item. examine the comments summary carefully to so the matched-tone comment can be used as evidence to support the direction of change of the item as mentioned in the data description. for instance, for items that have increases performance in percentage, the summary should quote comments around what did well from the qualitative comments. on the other hand, for decreases item, the summary should quote comments such as student complaints. you should strictly use the comments pasted and do not add anything that does not appear in the qualitative comments summary.
+
+Here is an example with the required structure:
+
+(keep the original data description structure by starting with the file name in the exact format like below)
+![](../../output/year/regular_5_How connected do you feel to.png)
+(a blank line)
+(pasting the original data description) Student connectedness at [YOUR INSTITUTION] shifted notably over the last three years. While "very connected" reports rose from 45% to 60%, the ... showed a significant decline (** at 95% confidence). [since increase or decline change is mentioned, then THIS IS WHERE YOU ADD RELEVANT COMMENTS, eg.] Qualitative feedback explains this drop, as three students cited [Insert specific barriers/reasons]. [the rest of the original data description:] To maintain growth or to address this, [YOUR INSTITUTION] could consider ... or it may be helpful to ....
+
+you should double check your output to have exact number of charts as the txt_viz, especially those that found a match in the txt_qual should remain in their origional position as in txt_viz, just with extended content from txt_qual.
+
+you should start a new paragraph when start talking about the qualitative comments so it is obvious to standout. 
+---------------------------------------------------------
+-----------------------清理顺序---------------------------
+---------------------------------------------------------
+
+
+reorganize the image analysis paragraphs in the attached txt file. if several image analysis paragraphs covers a common them, they should be grouped into the same section, and have logical order among those image analysis paragraphs under the same theme. 
+
+charts with the same ending text should be in the same section. for example, ![](../../output/regular_1_Please respond with how much you agree with each of the following statements.png)
+ and ![](../../output/regular_1_Please respond with how much you agree with each of the following statements_part2.png) should be in the same section as they share the ending texts after the _digit_. and the one with part2 should be placed after the one without it.
+
+ also, charts with the same starting texts before regular_digits_ should be in the same section. for example, ![](../../output/Class_regular_2_At [YOUR INSTITUTION], to what degree.png) and ![](../../output/Class_regular_2_At [YOUR INSTITUTION], to what degree.png) are talking about the same class difference. meantime, they should have a section title that refers to the chart is comparing class differences. chart path that start with such group_regular_digit_ format means they are the group comparison. all group comparison should be placed as the last section, with subsections (eg class differences is a subsection under group difference as the section title) of the specific group comparison. 
+
+give each section a name in format of ## section name that indicate the common them, eg. advisor is a theme, or social life is a theme, or demography is a theme, or academic experiences is a theme. each theme should contain no more than 3 image analysis paragraphs, if it does, break them into smaller sections. for example, if academic experiences contains 6 questions, instead of grouping them into one academic section, you may divide them into a "course" section and a "faculty" section, if smaller theme can be identified, like 3 questions talks about course and the other 3 talks about faculty.
+
+ you also need to put the sections in a logical order, such as start from themes/sections that talks about the overall status, then sections that talks about services, then academics, etc and last is section around demographics. sections also needs to flow logically, such as talking about overall academics, then talk about the courses, and then faculty, because they all belong to the academic overarching theme, and have a logical flow from large to small.
+
+Here is an example of the output format:
+
+## section 1
+
+img file path 1
+
+chart analaysis 1
+
+img file path 2
+
+chart analaysis 2
+
+img file path 3
+
+chart analaysis 3
+
+...
+
+## certain-Group Differences (as last section, if have such comparision charts)
+
+do not add any --- in between sections. ensure the file path is  ![](../../output/year/1name.png), note the starting string is  ![](../../output/year/ then add the rest of the theimgname.png) and the year here is literal.
+
+you need maintain the original texts in the image chart analysis and maintain its format eg the file path in its original text and the followed paragraph(s) that describe the image. your output should include all images chart analysis.
+
+finally, remove any [cite_start] and [cite: digits] so the output is clean. 
+
+additionally, for the group comparison section, the chart path should be revised so it starts with ![](../../output/sigGroup/pngname while all other charts that is not in this group comparison section should still start with ![](../../output/year/pngname
+
+please double check to ensure you have correctly revised the file path to either ![](../../output/year/ for the general charts, the year here is literal; and ![](../../output/sigGroup/ for group comparison charts.
+
+whenever noting the significance symbol, you should use a backslash \ before the symbol to indicate a literal *, so it is \*. your output should be in a code format so i can have the \* copied literally. 
+
+
+above the group difference section, say that below is only the significant result other non sig result is not shown but we reviewed them which is the following
+
+when talk about qualitative comments, try to use a seperate phraragraph to highlight.
+
+
+
+---------------------------------------------------------
+---------------------5 SUMMARY Prompt: ------------------------------
+---------------------------------------------------------
+上传问卷
+
+refer to the attached survey questionnaire as context which is where the data for this report is collected from. refer to your previous output to write an executive summary and a conclusion professional, data-informed, and solution-oriented tone for the following visualization interpretations for a data analysis research report:
+
+The Executive Summary should contain 3 paragraphs:
+Paragraph 1 will introduce briefly the purpose of the survey, the population surveyed, and why this data matters to [YOUR INSTITUTION]. 
+Paragraph 2 summarizes what the institution is doing well. you must include items that are significantly increased, whose chart description mentioned with word "significant" improvement. use bullet points to make the successes clear. you need to use literal * in front of each bullet point, and you need to add a blank line before the bullet point list.
+Paragraph 3 highlights Opportunities for Improvement – Identify areas where the data suggests gaps or concerns. you must include items that are significantly decreased, whose chart description mentioned with word "significant" decline. use bullet points for clarity and you meed to use literal * in front of each bullet point, and you need to add a blank line before the bullet point list.
+
+The Conclusion should contain two paragraphs:
+Paragraph 1 recaps the overall key findings - must mention significant items, by sections, what it shows, means, and suggests. 
+Paragraph 2 concisely interpret the importance of using this data to inform decisions, guide improvements, and support student success at [YOUR INSTITUTION].
+
+bullet point should start with * then the rest of the point without a new line for the points after the *.
+
+your output should be in a code format so i can have the * copied as well, instead of a printed out format that the * is not showing in literal *.
+finally, remove any [cite_start] and [cite: digits] so the output is clean. 
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`
+===========================note========================
+
+-------------img path--------------------
+use relative path for img (to enbale preview can find the files)
+
+- the png file should be  relative to the markdown file location.
+
+eg. ![](../../output/year/1 1.Decisions.2.Multiselect_I Value_.png)
+
+-------------------preview-------------
+
+3. alt+shift+p to preview ("markdown preview enhanced open preview on the side")
+
+-------------电脑朗读report.doc---------------
+
+一边放doc的图片，一遍放ipynb界面去修改
+
+即使有大改，也不要打断朗读 不然要重来啦；一次性听完 继续往下改; 
+如果被打断只能一段段听啦
+
+删掉不必要的

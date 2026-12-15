@@ -1,0 +1,4 @@
+名册有多个键时选择一个能为全部答卷可靠匹配的键。按电子邮件前缀连接仅适用于同一机构。若名册中有重复键，请查清是一人多条注册记录还是不同人同名，再决定保留哪行。
+FIS 和 UG 在名册上按 curriculum 匹配 school。用 LOOKUP_FILE、LOOKUP_KEY 指定对照表；先把两个表的键列名统一。检查 2.1_1pop_gp.csv 中缺失的学校，对照表有漏项时补全再跑。
+UG/DEI 将 associations 中匹配校队名单的受访者标为运动员。实际队伍名单属项目配置，填入 POP_DERIVED；也将生成的 athlete 列加入 POP_COLUMNS。验证时查看每种 associations 与 athlete 的对应关系。
+原 2.2calc.py 的食品安全计分可用 DERIVED。根据实际量表填写条目、响应编码及分界点，明确全缺失如何处理。

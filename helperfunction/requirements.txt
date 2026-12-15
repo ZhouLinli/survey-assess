@@ -1,0 +1,12 @@
+pandas>=2.0
+numpy
+openpyxl>=3.1
+# 第 7 步可选检验
+scipy
+# 第 8–10 步可选图表及渲染
+altair>=5
+vl-convert-python
+python-docx
+PyYAML
+jupyter
+# 第 9、10 步另需系统安装 Quarto；PDF 需 LaTeX。

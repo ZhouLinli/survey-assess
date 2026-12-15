@@ -1,0 +1,3 @@
+CHART_GROUPS 指定需要的总体、年度或人口组。模板默认启用年度图。运行 python run.py --through 8；每个图组在 output 下有独立目录。检查显示值和 data/6.6select.xlsx，屏蔽行不会绘图。
+从 FIS 的组别条形、量表堆叠及子项图出发；补入 AdmittedStudent 的总体图与 DEI 的显著分组筛选、UG 的数值题。SIG_CHARTS_ONLY 依赖 7 步已启用相应比较。
+默认 year 取调查年及前两年。先在第 4 步核对题干、选项、统计口径和题答映射；仅绘有数据的年份。历史发布比例缺少逐题有效人数时仅标百分比。第 8 步保存 data/8.1group_pct.xlsx、output/year 的 PNG 和 report_for_year.docx 图册。

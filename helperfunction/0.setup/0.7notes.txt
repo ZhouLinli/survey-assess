@@ -1,0 +1,6 @@
+复制模板后先设置调查年度和 ID。将 Excel 或 CSV 放入 data。原始导出应为每行一份答卷，每列一个问题或元数据，表头位于第一行。
+从项目目录运行 python run.py --through 1，先检查 1.1raw_selectcol.csv 的表头，再核对 1.2qual.csv 与 1.2quan.csv 中的题型。确认有 ID 且未把评论当作分类选项。
+运行 python run.py --through 3。对单选题，找出原始数据中该题有答复的人数；多选题则查至少一个选项有值的人数。与 3.3full_pct.xlsx 的 total_n 对照。分组需在同一亚组内复算。
+运行 python run.py --through 5。查看 4.1_2map_fullqa.xlsx 的匹配状态和 5.2list_of_questions_with_subsec.xlsx 的 other；检查历史年份是否意外重复。
+运行 python run.py。核对 output/7.1tableau.xlsx 的分组顺序、数值题单位及屏蔽。8–10 步在 0_0filepath.py 开启，11qual 为人工步骤。
+说明：旧流程靠手动移动 -SKIPdone 文件夹；本模板用 --through 逐段执行，每次都从原始数据重新计算。

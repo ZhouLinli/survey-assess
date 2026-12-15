@@ -1,0 +1,10 @@
+include LICENSE
+include README.md
+include README_zh.md
+include CONTRIBUTING.md
+recursive-include helperfunction *.py *.txt *.md *.tex *.png *.pptx
+recursive-include survey_assess/templates *
+global-exclude __pycache__ *.py[cod] .DS_Store ._*
+prune examples
+prune tests
+prune docs

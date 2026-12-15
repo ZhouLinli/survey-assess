@@ -1,0 +1,218 @@
+"""导出带数字步骤文件中的函数。各项目始终从这一个目录读取实现。"""
+from functools import lru_cache
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+_MODULES = {'select_cohort': '1.contact_Collect/1.1cleanUG.py',
+ 'email_keys': '1.contact_Collect/1.2responses.py',
+ 'nonrespondents': '1.contact_Collect/1.3contactlist.py',
+ 'attach_contact_fields': '1.contact_Collect/1.4responses_roster.py',
+ 'remove_nacol': '1.split_raw/1.1remove_nacol.py',
+ 'select_col': '1.split_raw/1.1select_col.py',
+ 'split_qualquan': '1.split_raw/1.2qualquan.py',
+ 'rename_values': '1.split_raw/1.3rename_values.py',
+ 'recode_value': '1.split_raw/1.3recode_value.py',
+ 'clean_colname_pattern': '1.split_raw/1.4rename_col.py',
+ 'clarify_q': '1.split_raw/1.5clarify_q.py',
+ 'mutate_groups': '2.add_var/2.0_1mutateVar_gp.py',
+ 'split_usage': '2.add_var/2.0_2mutateVar_splitinfo.py',
+ 'prepare_population': '2.add_var/2.1_1pop_gp.py',
+ 'merge_gp': '2.add_var/2.1_2merge_gp.py',
+ 'score_items': '2.add_var/2.2calc.py',
+ 'crosstab_gp': '2.add_var/2.3crosstab_gp.py',
+ 'classify_questions': '3.calc_pct/3.0_1SETUP_Q.py',
+ 'label_options': '3.calc_pct/3.0_2SETUP_Ans.py',
+ 'dedup_respondents': '3.calc_pct/3.0_3dedupppid.py',
+ 'fill_unchecked': '3.calc_pct/3.1Multi_na2no.py',
+ 'summarize_answers': '3.calc_pct/3.2count_respondents.py',
+ 'multi_pct': '3.calc_pct/3.2_1Multi_pct.py',
+ 'multi_by_group': '3.calc_pct/3.2_2MultiXdemo.py',
+ 'single_pct': '3.calc_pct/3.2_3Single_pct.py',
+ 'single_by_group': '3.calc_pct/3.2_4SingleXdemo.py',
+ 'numeric_summary': '3.calc_pct/3.2_5num_sum.py',
+ 'numeric_by_group': '3.calc_pct/3.2_5numsumXdemo.py',
+ 'combine_pct': '3.calc_pct/3.3save_pct.py',
+ 'clean_qa': '3.clean_pct/3.4_0clean_QA.py',
+ 'dedup_answer': '3.clean_pct/3.4dedup_ans.py',
+ 'filter_pct': '3.clean_pct/3.5filter_pct.py',
+ 'positive_pct': '3.clean_pct/3.6sum_pospct.py',
+ 'prep_current': '4.add_pct/4.0prep_current.py',
+ 'prep_history': '4.add_pct/4.1_1prep_history.py',
+ 'prep_fullmap': '4.add_pct/4.1_2prep_fullmap.py',
+ 'update_history': '4.add_pct/4.2update_history.py',
+ 'merge_history_current': '4.add_pct/4.3merge_historycurrent.py',
+ 'concat_grouppct': '4.add_pct/4.4concat_grouppct.py',
+ 'assign_sections': '5.order/5.1sec.py',
+ 'assign_subsections': '5.order/5.2subsec.py',
+ 'order_ans': '5.order/5.3order_ans.py',
+ 'rank_answers': '5.order/5.3ans_num.py',
+ 'split_group': '5.order/5.4gp_sec.py',
+ 'rank_groups': '5.order/5.5gp_num.py',
+ 'separate_qa': '6.format/6.0_1sep_QA.py',
+ 'order_subanswers': '6.format/6.0order_subans.py',
+ 'separate_subanswers': '6.format/6.0_2sep_subA.py',
+ 'short_answers': '6.format/6.1_1short_ans.py',
+ 'clear_answers': '6.format/6.1_2clear_ans.py',
+ 'shorten_labels': '6.format/6.2_1manual_longQ.py',
+ 'shorten_groups': '6.format/6.2_2manual_long_gpsec.py',
+ 'display_text': '6.format/6.4add_txt.py',
+ 'format_labels': '6.format/6.5camel.py',
+ 'select_output': '6.format/6.6select.py',
+ 'mask_small_groups': '7.tableau/7.0maskn.py',
+ 'test_groups': '7.tableau/7.1_1sigtest.py',
+ 'practical_difference': '7.tableau/7.1_2practicalSig.py',
+ 'tableau_output': '7.tableau/7.final.tableau.py',
+ 'select_chart_data': '8.pdf_viz/8.0pct_group.py',
+ 'chart_kind': '8.pdf_viz/8.1define_viz.py',
+ 'regular_chart': '8.pdf_viz/8.2unstakc_group.py',
+ 'stacked_chart': '8.pdf_viz/8.3unstack_singleAns.py',
+ 'subanswer_chart': '8.pdf_viz/8.4stack_subAns.py',
+ 'numeric_chart': '8.pdf_viz/8.5viz_numsum.py',
+ 'chart_book': '8.pdf_viz/8.6doc_viz.py',
+ 'render_report': '9pdf/9.2_3render_yamltemplate.py',
+ 'render_slides': '10ppt/10.2render_ppttemplate.py',
+ 'combine_columns': '2.add_var/2.2_1cols_multi2one.py',
+ 'run_select_cohort': '1.contact_Collect/1.1cleanUG.py',
+ 'run_email_keys': '1.contact_Collect/1.2responses.py',
+ 'run_nonrespondents': '1.contact_Collect/1.3contactlist.py',
+ 'run_attach_contact_fields': '1.contact_Collect/1.4responses_roster.py',
+ 'run_remove_nacol': '1.split_raw/1.1remove_nacol.py',
+ 'run_select_col': '1.split_raw/1.1select_col.py',
+ 'run_split_qualquan': '1.split_raw/1.2qualquan.py',
+ 'run_recode_value': '1.split_raw/1.3recode_value.py',
+ 'run_clean_colname_pattern': '1.split_raw/1.4rename_col.py',
+ 'run_clarify_q': '1.split_raw/1.5clarify_q.py',
+ 'run_render_slides': '10ppt/10.2render_ppttemplate.py',
+ 'run_mutate_groups': '2.add_var/2.0_1mutateVar_gp.py',
+ 'run_split_usage': '2.add_var/2.0_2mutateVar_splitinfo.py',
+ 'run_prepare_population': '2.add_var/2.1_1pop_gp.py',
+ 'run_merge_gp': '2.add_var/2.1_2merge_gp.py',
+ 'run_combine_columns': '2.add_var/2.2_1cols_multi2one.py',
+ 'run_score_items': '2.add_var/2.2calc.py',
+ 'run_crosstab_gp': '2.add_var/2.3crosstab_gp.py',
+ 'run_classify_questions': '3.calc_pct/3.0_1SETUP_Q.py',
+ 'run_label_options': '3.calc_pct/3.0_2SETUP_Ans.py',
+ 'run_dedup_respondents': '3.calc_pct/3.0_3dedupppid.py',
+ 'run_fill_unchecked': '3.calc_pct/3.1Multi_na2no.py',
+ 'run_multi_pct': '3.calc_pct/3.2_1Multi_pct.py',
+ 'run_multi_by_group': '3.calc_pct/3.2_2MultiXdemo.py',
+ 'run_single_pct': '3.calc_pct/3.2_3Single_pct.py',
+ 'run_single_by_group': '3.calc_pct/3.2_4SingleXdemo.py',
+ 'run_numeric_summary': '3.calc_pct/3.2_5num_sum.py',
+ 'run_numeric_by_group': '3.calc_pct/3.2_5numsumXdemo.py',
+ 'run_combine_pct': '3.calc_pct/3.3save_pct.py',
+ 'run_clean_qa': '3.clean_pct/3.4_0clean_QA.py',
+ 'run_dedup_answer': '3.clean_pct/3.4dedup_ans.py',
+ 'run_filter_pct': '3.clean_pct/3.5filter_pct.py',
+ 'run_positive_pct': '3.clean_pct/3.6sum_pospct.py',
+ 'run_prep_current': '4.add_pct/4.0prep_current.py',
+ 'run_prep_history': '4.add_pct/4.1_1prep_history.py',
+ 'run_prep_fullmap': '4.add_pct/4.1_2prep_fullmap.py',
+ 'run_update_history': '4.add_pct/4.2update_history.py',
+ 'run_merge_history_current': '4.add_pct/4.3merge_historycurrent.py',
+ 'run_concat_grouppct': '4.add_pct/4.4concat_grouppct.py',
+ 'run_assign_sections': '5.order/5.1sec.py',
+ 'run_assign_subsections': '5.order/5.2subsec.py',
+ 'run_rank_answers': '5.order/5.3ans_num.py',
+ 'run_split_group': '5.order/5.4gp_sec.py',
+ 'run_rank_groups': '5.order/5.5gp_num.py',
+ 'run_separate_qa': '6.format/6.0_1sep_QA.py',
+ 'run_separate_subanswers': '6.format/6.0_2sep_subA.py',
+ 'run_short_answers': '6.format/6.1_1short_ans.py',
+ 'run_clear_answers': '6.format/6.1_2clear_ans.py',
+ 'run_shorten_labels': '6.format/6.2_1manual_longQ.py',
+ 'run_shorten_groups': '6.format/6.2_2manual_long_gpsec.py',
+ 'run_display_text': '6.format/6.4add_txt.py',
+ 'run_format_labels': '6.format/6.5camel.py',
+ 'run_select_output': '6.format/6.6select.py',
+ 'run_mask_small_groups': '7.tableau/7.0maskn.py',
+ 'run_test_groups': '7.tableau/7.1_1sigtest.py',
+ 'run_practical_difference': '7.tableau/7.1_2practicalSig.py',
+ 'run_tableau_output': '7.tableau/7.final.tableau.py',
+ 'run_select_chart_data': '8.pdf_viz/8.0pct_group.py',
+ 'run_chart_kind': '8.pdf_viz/8.1define_viz.py',
+ 'run_regular_chart': '8.pdf_viz/8.2unstakc_group.py',
+ 'run_stacked_chart': '8.pdf_viz/8.3unstack_singleAns.py',
+ 'run_subanswer_chart': '8.pdf_viz/8.4stack_subAns.py',
+ 'run_numeric_chart': '8.pdf_viz/8.5viz_numsum.py',
+ 'run_chart_book': '8.pdf_viz/8.6doc_viz.py',
+ 'run_render_report': '9pdf/9.2_3render_yamltemplate.py',
+ 'raw_protected_columns': '1.split_raw/1.4rename_col.py'}
+
+_MODULES['numeric_candidates'] = '3.calc_pct/3.0numeric_candidates.py'
+
+_MODULES['chart_pages'] = '8.pdf_viz/8.1define_viz.py'
+
+# 共享设置值：与模板 src/0.setup 同名文件一一对应（helperfunction/0.setup 镜像）。
+_MODULES['MIN_ROW_VALUES'] = '0.setup/0_1.1kept_col.py'
+
+_MODULES['MIN_COL_VALUES'] = '0.setup/0_1.1kept_col.py'
+
+_MODULES['MAX_ANSWER_LENGTH'] = '0.setup/0_1.2name_qual.py'
+
+_MODULES['USE_DEFAULT_RECODE'] = '0.setup/0_1.3recode_options.py'
+
+_MODULES['USE_POP_DEFAULTS'] = '0.setup/0_2population.py'
+
+_MODULES['AUTO_OPTIONS'] = '0.setup/0_3.0setup_questions.py'
+
+_MODULES['DEDUP_KEEP'] = '0.setup/0_3.0setup_questions.py'
+
+_MODULES['FILL_UNCHECKED'] = '0.setup/0_3.0setup_questions.py'
+
+_MODULES['SHORTEN_ANSWERS'] = '0.setup/0_6.2renameRegp_Q.py'
+
+_MODULES['MASK_N'] = '0.setup/0_7tableau.py'
+
+# 共享答案/分组/子答案顺序（跨调查并集）：存于 0.setup，模板通过 from helperfunction import … 复用
+_MODULES['ANSWER_ORDER'] = '0.setup/0_5.1nameOrder_sec.py'
+
+_MODULES['GROUP_ORDER'] = '0.setup/0_5.1nameOrder_sec.py'
+
+_MODULES['SUBANSWER_ORDER'] = '0.setup/0_5.1nameOrder_sec.py'
+
+# 共享规则/数据（0.setup 镜像，X = … 形式）
+_MODULES['FIS_RULES'] = '0.setup/0_1.3recode_options.py'
+
+_MODULES['EARLIER_ADDITIONS'] = '0.setup/0_1.3recode_options.py'
+
+_MODULES['EXACT_NAMES'] = '0.setup/0_1.4rename_col.py'
+
+_MODULES['DEFAULT_POP_VALUES'] = '0.setup/0_2population.py'
+
+_MODULES['NEGATIVE_ANSWERS'] = '0.setup/0_3.1clean_pct.py'
+
+_MODULES['KEEP_ANSWERS'] = '0.setup/0_3.1clean_pct.py'
+
+
+# 第 7 步新增共享默认与工具（Wilson 95% 置信区间 + Fisher 精确检验回退）
+_MODULES['WILSON_UNSTABLE_PP'] = '0.setup/0_7tableau.py'
+_MODULES['USE_FISHER_FALLBACK'] = '0.setup/0_7tableau.py'
+_MODULES['wilson_ci_bounds'] = '7.tableau/7.0maskn.py'
+
+# 第 12 步：学生级回归准备（相关性矩阵 + Varimax PCA + 可解释维度合成 + VIF 诊断）
+_MODULES['load_student_base'] = '12.reg_prep/12.1encode_student.py'
+_MODULES['encode_student_responses'] = '12.reg_prep/12.1encode_student.py'
+_MODULES['run_encode_student'] = '12.reg_prep/12.1encode_student.py'
+_MODULES['cronbach_alpha'] = '12.reg_prep/12.2reduce_explore.py'
+_MODULES['compute_kmo_bartlett'] = '12.reg_prep/12.2reduce_explore.py'
+_MODULES['varimax_rotation'] = '12.reg_prep/12.2reduce_explore.py'
+_MODULES['explore_dimension_reduction'] = '12.reg_prep/12.2reduce_explore.py'
+_MODULES['run_reduce_explore'] = '12.reg_prep/12.2reduce_explore.py'
+_MODULES['build_student_feature_table'] = '12.reg_prep/12.3build_student_features.py'
+_MODULES['run_build_student_features'] = '12.reg_prep/12.3build_student_features.py'
+
+@lru_cache(maxsize=None)
+def _module(relative_path):
+    """内部加载器。由 __getattr__ 调用；每进程只加载一次编号文件，返回 Python 模块。"""
+    path = Path(__file__).parent / relative_path
+    spec = spec_from_file_location(__name__ + "." + path.stem.replace(".", "_"), path)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+def __getattr__(name):
+    """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
+    if name not in _MODULES:
+        raise AttributeError(name)
+    return getattr(_module(_MODULES[name]), name)

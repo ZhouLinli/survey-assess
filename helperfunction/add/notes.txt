@@ -1,0 +1,65 @@
+改进问卷分析
+	1. 问题本身长什么样、使用的统计学方法 计算满意度 wilson置信区间 更新满意度 组间差异fisher 和小样本组间差异的贝叶斯多层回归信用区间
+	2. 在现有基础上把今年的likertscale全部出来
+	3. 每个item的理论维度确认一致的compress成几个维度备用，在仅需big picture时用上
+	4. 分析nonrespondent的组成背景特征、包括问题的趋势--identify要修改的Q
+		建立维度的二元回归模型satisfied ~ first_gen + class_year？？？？，结果看到每一个特征的影响系数/ variable-level
+		optional：预测row level未回答者的满意度
+	5. 小样本（准确来说事不稳定item其可以但不限于是小样本造成的）：
+	• 先算wilson置信区间，大于20pp就是不稳定
+		binom::binom.confint( x = 8,  n = 10, methods = "wilson", conf.level = 0.95)# x=满意人数 n=有效回答人数
+	• 然后对于这些不稳定的item，
+		○ 看看往年的回答人数是否稳定，历史稳定的时候，用简单的贝叶斯更新
+		# 本轮实际回答satisfied_n <- 8；answered_n  <- 10
+		# 历史先验：以下数值仅为示例，需有依据
+w <- 0.7^(max(hist$year) - hist$year)# 去年权重1，前年0.7，大前年0.49……
+		# 示例：历史数据最多贡献20个“有效回答”的信息量
+# 20只是需要论证、检查敏感性的选择，不是固定标准
+borrow <- min(1, 20 / sum(w * hist$answered_n))
+		# 从基础 Beta(1,1) 出发，加入折扣后的历史计数
+a <- 1 + borrow * sum(w * hist$satisfied_n) #a <- prior_mean * prior_strength
+		b <- 1 + borrow * sum( w * (hist$answered_n - hist$satisfied_n)) #b <- (1 - prior_mean) * prior_strength
+		# 结合本轮数据post_a <- a + satisfied_n；post_b <- b + answered_n - satisfied_n
+		# 更新满意率：后验均值updated_rate <- post_a / (post_a + post_b)
+		# 95%贝叶斯可信区间credible_interval <- qbeta( c(0.025, 0.975), post_a, post_b)
+		○ 历史有明显的趋势的时候satisfied ~ year_c
+		○ 历史上下波动satisfied ~ 1 + (1 | year_id)
+		fit <- brm(
+		  formula = bf(
+		    satisfied_n | trials(answered_n) ~ year_c,
+		    center = FALSE
+		  ),
+		  data = annual,
+		  family = binomial(link = "logit"),
+		
+		  prior = c(
+		    set_prior("normal(0, 1.5)", class = "Intercept"),
+		    set_prior("normal(0, 0.3)", class = "b", coef = "year_c")
+		  )
+		)
+		p_this_year <- posterior_epred(
+		  fit,
+		  newdata = data.frame(
+		    year_c = 0,       # 提取 2026 年
+		    answered_n = 1    # 使输出为满意概率，而非满意人数
+		  )
+		)
+		
+		updated_rate <- mean(p_this_year)
+		credible_interval <- quantile(p_this_year, c(0.025, 0.975))
+		
+	6. 组间差异
+	不关心小样本稳定性的时候，直接用fisher test的pvalue来说组间差异是否显著
+	考虑组间稳定性的时候，用下面的贝叶斯多层二元逻辑回归：
+		’层级/多层‘二元逻辑回归模型，就是通过考虑组间的差异与分布信息，让小样本的组的y值得到调整--更靠近利用的组间信息的分布 。#多层，是指学生背景是一层、专业或者其他关注的组变量为第二层 
+	1）最直观直接的比较组间：satisfied ~ 1 + (1 | program)#第一个1事所有专业共享的基础水平；第二个1 | program代表每个专业可以偏离共同水平，但这些偏离通过共同分布联系起来
+	2）控制背景变量地比较组间：satisfied ~ first_gen + class_year + (1 | program)
+	• 在模型中加入prior <-c(alpha_prior, tau_prior) # α：共同基础水平的先验；一般用 alpha_prior <- set_prior("normal(0, 1.5)",或  sprintf("normal(%f, %f)",history_alpha_mean,current_alpha_sd),class = "Intercept")
+# τ：专业之间差异大小的先验：即使有历史也一般保持不变：tau_prior <- set_prior( "normal(0, 0.5)", class = "sd",group = "program")
+	# 具体的结果操作P_fit <- posterior_epred(fit, newdata = d, re_formula = NULL)
+	# 每次抽样中，分别对A、B组自己的学生平均
+	A_rate <- rowMeans(P_fit[, d$program == "A", drop = FALSE])
+	B_rate <- rowMeans(P_fit[, d$program == "B", drop = FALSE])
+	# 提取后验均值和95%可信区间summarize_draws <- function(x) {c(mean = mean(x), quantile(x, c(0.025, 0.975)))}
+	# 比较专业，输出为百分点差100 * summarize_draws(A_rate - B_rate)
+	# 同时保留原始满意率，方便对照tapply(d$item_satisfied, d$program, mean)

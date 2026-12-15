@@ -1,0 +1,71 @@
+\documentclass[11pt]{article}
+
+\usepackage{graphicx}
+\usepackage[
+    top=25mm,
+    bottom=20mm,
+    left=15mm,
+    right=15mm,
+    textwidth=4.5in
+]{geometry}
+
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{adjustbox}
+\usepackage{titling}  % Added for logo in title
+\usepackage{fancyhdr}  % Added for headers with logo
+
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+% Pandoc image handling commands
+\makeatletter
+\def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+\def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+\makeatother
+% Scale images if necessary, so that they will not overflow the page
+% margins by default, and it is still possible to overwrite the defaults
+% using explicit options in \includegraphics[width, height, ...]{}
+\setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
+
+% Define pandocbounded command for image handling
+\providecommand{\pandocbounded}[1]{#1}
+
+% Logo in title setup (minimal addition from YAML)
+\setlength{\droptitle}{-1.5in}
+\pretitle{\begin{center}
+\includegraphics[height=1in]{$surveylogo$}\LARGE\\}
+\posttitle{\end{center}}
+
+% Header setup with logo (minimal addition from YAML)
+\addtolength{\headheight}{0.7cm}
+\pagestyle{fancy}
+\fancyhead{}
+\fancyfoot{}
+\fancyhead[LO]{\includegraphics[height=1.3cm]{$surveylogo$}}
+\fancyhead[RE]{\vspace{4mm}\textbf{}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+% Section formatting - keep the working approach but remove numbering
+\titleformat{\section}{\Large\bfseries}{}{0em}{}
+\titleformat{\subsection}{\large\bfseries}{}{0em}{}
+\titleformat{\subsubsection}{\bfseries}{}{0em}{}
+
+% These are Pandoc/Quarto variables that pull from your YAML
+$if(title)$
+\title{$title$}
+$endif$
+$if(author)$
+\author{$author$}
+$endif$
+
+% Suppress date
+\date{}
+
+\begin{document}
+\maketitle
+
+$body$
+
+\end{document}

@@ -1,0 +1,100 @@
+========================================================================
+第 12 步操作指南：将问卷精简为可解释的学生级变量并用于留存（Retention）回归
+========================================================================
+
+一、为什么不建议把几十道原始问卷题或黑箱 PCA 直接丢进留存回归？
+1. 原始问卷题往往有 30–80 列，彼此高度相关（多重共线性），放进逻辑回归会导致系数符号反转、标准误爆炸、过拟合。
+2. 纯数学 PCA 主成分虽然彼此正交，但每个成分都是几十道题的线性组合，很难向校领导解释“PC1 增加 1 个单位到底该改进哪个部门”。
+3. 最佳实践（两步走）：
+   - 先用【相关性矩阵 + KMO/Bartlett + Varimax 正交旋转 PCA】做数据探索，看清题项如何自然聚成 3–6 个清晰维度、哪些题彼此冗余；
+   - 再结合业务含义确认命名维度（如 dim_academic_support、dim_belonging、dim_financial_stress），用【同方向均分（或 z 均分）+ Cronbach α 信度检验 + VIF 共线性检查】生成干净、可解释、每人一行的学生级宽表！
+
+------------------------------------------------------------------------
+二、标准操作流程（两轮即可定稿，第二轮只需 <1 秒）
+------------------------------------------------------------------------
+
+【第 1 轮：自动探索与生成维度建议】
+前提：已跑完至少第 3 步（`python run.py --through 3` 或 `--through 7`）。
+运行命令：
+    python run.py --only-reg-prep
+（或直接 `python run.py --through 12` 从头跑到第 12 步）
+
+产出文件：
+1. `output/12_student_regression_ready.xlsx`（8 个页签）：
+   - `Student_Features`     ：学生级回归宽表（每个 ppid 严格一行，可直接横向 merge）
+   - `Variable_Dictionary`  ：变量字典（含义、来源题项、单位、缺失率、均值/SD、VIF 共线性标记）
+   - `Dimension_Reliability`：每个合成维度的 Cronbach's α 与题间平均相关
+   - `Correlation_Matrix`   ：题项 Spearman/Pearson 相关性矩阵
+   - `High_Corr_Pairs`      ：高相关题对（|r| >= 0.70），帮你识别冗余题
+   - `PCA_Loadings`         ：Varimax 正交旋转载荷表（每个题项主归属清晰）
+   - `PCA_Variance`         ：特征值、方差解释率、KMO（>0.60 适合降维）与 Bartlett p 值
+   - `Encoding_Audit`       ：每一列原始文本如何被编码为数值、是否反向计分、丢弃原因
+2. `output/12_reg_prep_guide.txt`：自动生成的可粘贴 Python 配置草稿。
+3. `output/12_student_features.csv`：轻量级 CSV（与 `Student_Features` 页签完全一致）。
+
+【第 2 轮：人工确认可解释维度并导出最终回归宽表】
+1. 打开 `output/12_student_regression_ready.xlsx`：
+   - 先看 `Encoding_Audit`：确认所有重要量表题都被正确编码；若有特殊文案被标 `unmapped_nominal`，填入 `step_options.py` 的 `REG_SCALE_MAP`；若有反向题（如“担忧度/压力度”），填入 `REG_REVERSE_ITEMS`。
+   - 再看 `PCA_Loadings` 和 `High_Corr_Pairs`：把载荷高、业务含义一致的题项归为同一维度（建议每维 2–6 题，Cronbach's α >= 0.70 为佳，>= 0.60 可接受）。
+2. 打开项目根目录 `step_options.py`，参考 `output/12_reg_prep_guide.txt` 填写命名清晰的 `REG_COMPOSITES` 与 `REG_KEEP_STANDALONE`，例如：
+    REG_COMPOSITES = {
+        "dim_academic_support": ["Advising satisfaction", "Faculty availability", "Course quality"],
+        "dim_campus_belonging": ["Sense of belonging", "Peer connection", "Campus community"],
+        "dim_financial_stress": ["Tuition affordability concern", "Financial aid adequacy"],
+    }
+    REG_REVERSE_ITEMS = ["Tuition affordability concern"]
+    REG_KEEP_STANDALONE = ["Weekly study hours", "Overall satisfaction"]
+3. 重新运行（跳过前 11 步，约 1 秒完成）：
+    python run.py --only-reg-prep
+4. 核查 `Variable_Dictionary` 中的 `VIF`（均 < 5 为佳）和 `Dimension_Reliability` 中的 Cronbach's α。确认无误即可用于下游横向合并！
+
+------------------------------------------------------------------------
+三、下游实战示例：与 Enrollment / GPA / Retention 横向合并并做留存预测回归
+------------------------------------------------------------------------
+
+【关键合并注意事项】
+1. 永远以 **Enrollment / Cohort 完整应邀名册为左表（left join）**！
+   - 切勿只用 inner join，否则会把“未填问卷的学生”静默丢掉（是否填问卷 `survey_responded` 本身往往就是留存率的强预测信号！）。
+2. 读取 `ppid` 时务必指定 `dtype={"ppid": str}`，避免前导零被吞掉导致匹配失败。
+3. 合并前加 `validate="one_to_one"` 断言，防止重复键造成样本倍增。
+
+【Python 合并与逻辑回归示例（可直接新建分析脚本使用）】
+```python
+import pandas as pd
+import statsmodels.formula.api as smf
+
+# 1. 读取校内官方名册（含人口背景、GPA、是否留存 retained_next_fall=0/1）
+enroll = pd.read_excel("enrollment_gpa_retention_2026.xlsx", dtype={"ppid": str})
+enroll["ppid"] = enroll["ppid"].str.strip()
+
+# 2. 读取第 12 步生成的学生级问卷特征表
+survey = pd.read_excel(
+    "2026_MY_SURVEY/output/12_student_regression_ready.xlsx",
+    sheet_name="Student_Features",
+    dtype={"ppid": str},
+)
+survey["ppid"] = survey["ppid"].str.strip()
+
+# 3. 横向合并（以官方名册为左表，保留全部学生）
+df = enroll.merge(survey, on="ppid", how="left", validate="one_to_one")
+df["survey_responded"] = df["survey_completion_rate"].notna().astype(int)
+
+print(f"总学生数={len(df)}，匹配到问卷={df['survey_responded'].sum()} ({df['survey_responded'].mean():.1%})")
+
+# 4A. 全员模型：检验“是否作答问卷”+ 背景/成绩 对留存的影响
+m_all = smf.logit(
+    "retained_next_fall ~ survey_responded + hs_gpa + first_gen + C(school)",
+    data=df.dropna(subset=["retained_next_fall", "hs_gpa", "first_gen", "school"]),
+).fit()
+print(m_all.summary())
+
+# 4B. 问卷作答者模型：加入可解释合成维度预测留存（系数的 exp(beta) 即为 Odds Ratio）
+df_resp = df.loc[df["survey_responded"] == 1].dropna(
+    subset=["retained_next_fall", "dim_academic_support", "dim_campus_belonging", "hs_gpa"]
+)
+m_survey = smf.logit(
+    "retained_next_fall ~ dim_academic_support + dim_campus_belonging + survey_completion_rate + hs_gpa + first_gen",
+    data=df_resp,
+).fit()
+print(m_survey.summary())
+```
