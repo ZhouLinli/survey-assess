@@ -84,6 +84,27 @@ pip install -e ".[all,dev]"
 survey list
 ```
 
+> **Which installation method should I choose?**
+> - **Standard GitHub install (`pip install "git+..."`)**: Best if you only want to run the default pipeline without editing shared rules (if you also use `local_overrides/`, set `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides`).
+> - **Editable install (`pip install -e ".[all,dev]"`)**: **Recommended** if you store institutional logos/masters/rules in `local_overrides/` inside this cloned repo, or want edits to `helperfunction/` to take effect immediately across all projects.
+
+### Verify Your Installed Version & Active Path
+
+If you previously installed an older version or use multiple virtual/Conda environments, confirm which copy of `survey-assess` is active:
+
+```bash
+pip show survey-assess
+which survey
+python -c "import survey_assess as sa, helperfunction as hf; print('version:', sa.__version__); print('pkg:', sa.__file__); print('helper:', hf.__file__); print('overrides:', hf.describe_active_local_overrides())"
+```
+
+To cleanly switch from an older installation or upgrade to the latest version:
+
+```bash
+pip uninstall -y survey-assess
+# Then re-run either the GitHub install or `pip install -e ".[all,dev]"` inside your cloned repo
+```
+
 ---
 
 ## 10-Second Quick Demo
@@ -234,6 +255,29 @@ survey reg-prep           # Run Stage 12 (Round 1: inspect PCA/α; Round 2: conf
 survey status             # Inspect generated artifacts & next recommended step
 ```
 
+#### Built-In Diagnostic Prep Checkpoints (`data/*_prep.xlsx`)
+
+Before any high-risk cleaning, merging, or matching step executes, `survey-assess` automatically writes a **diagnostic checkpoint Excel table** containing **`flag`** (`ERROR` rows sorted to the top) and copy-pasteable **`suggestion`** columns. Even when the next step halts on a configuration conflict, the prep table is already saved in `data/` so you can open it and fix the issue in seconds:
+
+| Diagnostic Table (in `data/`) | Runs Before | What It Flags & Suggests (`flag` + `suggestion`) |
+|---|---|---|
+| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` | Unmatched/ambiguous `FIRST_QUESTION`, invalid `KEEP`/`EXCLUDE` names, duplicate `RENAME` targets, missing `ID` after selection. |
+| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with ready-to-paste `QUAL_COLUMNS` / `COLUMN_RENAME` fixes. |
+| **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp.py` | Roster-survey column overlaps, duplicate roster keys, missing merge keys, and low match rates (runs when `POP_FILE` is set). |
+| **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q.py` & `3.0_3dedupppid.py` | Missing `MULTI`/`NUMERIC` column names (with fuzzy-matched suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, missing/null `ID` rows, and duplicate ID counts. |
+| **`4.1_2map_fullqa.xlsx`** | `4.2update_history.py` | Unmatched historical question-answer keys with fuzzy-matched `current_qa` suggestions for `QA_MAP_FILE` (runs when `HISTORY_FILE` is set). |
+
+<details>
+<summary><strong>Quick-Fix Example: Handling <code>1.4 重名题干：['Other', 'Other']</code></strong></summary>
+
+1. Open **`data/1.4_0rename_col_prep.xlsx`** — the colliding rows are automatically sorted to the top with `flag = ERROR: DUPLICATE_NEW_NAME`, showing each column's exact `old_name`, `new_name`, and `sample_values`.
+2. Follow the **`suggestion`** column:
+   - If the colliding columns are open-ended write-ins (e.g., `Other (please specify)`), copy their `old_name` into `QUAL_COLUMNS` inside `src/0.setup/0_1.2name_qual.py`.
+   - If you want to keep them as quantitative columns, paste the suggested mapping into `COLUMN_RENAME` inside `src/0.setup/0_1.3recode_options.py`.
+3. Re-run `survey check && survey run --through 1`.
+
+</details>
+
 ---
 
 ### Step 5: Connect to Downstream Retention Modeling (`examples/retention_modeling/`)
@@ -359,7 +403,7 @@ If you use `survey-assess` in institutional assessment reports, conference prese
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.1.0},
+  version      = {1.2.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

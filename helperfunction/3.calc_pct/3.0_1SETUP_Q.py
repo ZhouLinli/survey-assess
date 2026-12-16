@@ -1,8 +1,10 @@
 import pandas as pd
 from helperfunction import AUTO_OPTIONS
+
+
 def classify_questions(df, id_col, skip, multi, numeric, auto_options=AUTO_OPTIONS):
     """
-    输入唯一编号、排除列、显式多选题字典和数值题。返回 (处理后的表, 单选列, 多选题字典, 分组列)。可启用 DEI 规则将同题干、单值且互斥的选项列合并；样本中恰无重叠也会触发，请优先指定已知多选题。
+    输入唯一编号、排除列、显式多选题字典和数值题。返回 (处理后的表, 单选列, 多选题字典, 分组列)。
 
     调用位置：template_alchemer/src/3.calc_pct/3.0_1SETUP_Q.py。
     """
@@ -12,10 +14,14 @@ def classify_questions(df, id_col, skip, multi, numeric, auto_options=AUTO_OPTIO
     multi = {q: list(cols) for q, cols in multi.items()}
     options = [c for cols in multi.values() for c in cols]
     if any(not cols for cols in multi.values()) or len(options) != len(set(options)) or set(options) & set(numeric):
-        raise ValueError("多选题列必须非空且互不重叠，并与数值题分开")
+        raise ValueError(
+            "多选题列必须非空且互不重叠，并与数值题分开；请打开 data/3.0_0setup_prep.xlsx 查看 flag 与 suggestion。"
+        )
     missing = (set(options) | set(numeric)) - set(questions)
     if missing:
-        raise ValueError(f"第 3 步找不到问题列：{missing}")
+        raise ValueError(
+            f"第 3 步找不到问题列：{missing}；请打开 data/3.0_0setup_prep.xlsx 查看模糊匹配的 suggestion 并更新 0_3.0setup_questions.py。"
+        )
     single = [c for c in questions if c not in {*numeric, *options}]
     if auto_options:
         candidates = {}
@@ -38,14 +44,10 @@ def classify_questions(df, id_col, skip, multi, numeric, auto_options=AUTO_OPTIO
 
 
 def run_classify_questions(p):
-    """由项目 src/3.calc_pct/3.0_1SETUP_Q.py 调用。p 为本次项目状态。
-    下列调用使用项目设置，并按所示文件名保存中间表或更新 p，返回 None。
-    各算法参数、注意事项和原始文件见本模块的 classify_questions 说明。
-    """
+    """由项目 src/3.calc_pct/3.0_1SETUP_Q.py 调用。p 为本次项目状态。"""
     skip = [*p.SKIP_QUESTIONS, *p.PROTECTED, p.SURVEY_KEY]
     p.df, p.single, p.multi, p.groups = classify_questions(p.df, p.ID, skip, p.MULTI, p.NUMERIC, p.AUTO_OPTIONS)
 
-    # Preserve the role of each column even when no transformation of its values was required.
     options = {col: question for question, columns in p.multi.items() for col in columns}
     roles = {**dict.fromkeys(p.single, "single"), **dict.fromkeys(options, "multi"),
              **dict.fromkeys(p.NUMERIC, "numeric"), **dict.fromkeys(p.groups, "group"), p.ID: "id"}

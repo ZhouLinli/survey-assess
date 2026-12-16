@@ -208,6 +208,17 @@ _MODULES['resolve_local_asset'] = 'local_overrides.py'
 _MODULES['load_local_recode_overrides'] = 'local_overrides.py'
 _MODULES['describe_active_local_overrides'] = 'local_overrides.py'
 
+# 诊断核查前置步骤（自动生成含 flag 与 suggestion 的核查表，定位冲突与配置错误）
+_MODULES['clean_single_colname'] = '1.split_raw/1.4rename_col.py'
+_MODULES['diagnose_select_columns'] = '1.split_raw/1.1_0select_col_prep.py'
+_MODULES['run_select_col_prep'] = '1.split_raw/1.1_0select_col_prep.py'
+_MODULES['diagnose_rename_columns'] = '1.split_raw/1.4_0rename_col_prep.py'
+_MODULES['run_rename_col_prep'] = '1.split_raw/1.4_0rename_col_prep.py'
+_MODULES['diagnose_merge_gp'] = '2.add_var/2.1_2_0merge_gp_prep.py'
+_MODULES['run_merge_gp_prep'] = '2.add_var/2.1_2_0merge_gp_prep.py'
+_MODULES['diagnose_step3_setup'] = '3.calc_pct/3.0_0setup_prep.py'
+_MODULES['run_step3_setup_prep'] = '3.calc_pct/3.0_0setup_prep.py'
+
 @lru_cache(maxsize=None)
 def _module(relative_path):
     """内部加载器。由 __getattr__ 调用；每进程只加载一次编号文件，返回 Python 模块。"""

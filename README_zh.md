@@ -84,6 +84,27 @@ pip install -e ".[all,dev]"
 survey list
 ```
 
+> **我应该选哪种安装方式？**
+> - **直接从 GitHub 安装（`pip install "git+..."`）**：适合直接使用默认流程的用户（若需配合 `local_overrides/`，请额外配置 `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides`）。
+> - **本地可编辑安装（`pip install -e ".[all,dev]"`）**：**强烈推荐**给需要在本仓库 `local_overrides/` 中存放机构 Logo/PPT 母版/专属重编码规则，或希望修改 `helperfunction/` 后立即对所有项目生效的维护者与团队使用。
+
+### 核查当前安装版本与生效路径
+
+如果你之前安装过旧版本，或在多个 Conda / venv 虚拟环境间切换，可用以下命令确认当前实际生效的版本与源码路径：
+
+```bash
+pip show survey-assess
+which survey
+python -c "import survey_assess as sa, helperfunction as hf; print('version:', sa.__version__); print('pkg:', sa.__file__); print('helper:', hf.__file__); print('overrides:', hf.describe_active_local_overrides())"
+```
+
+如发现仍指向旧目录或需要干净升级到最新版，先卸载再重装即可：
+
+```bash
+pip uninstall -y survey-assess
+# 随后重新执行上面的 GitHub 安装命令，或在本地仓库根目录执行 pip install -e ".[all,dev]"
+```
+
 ---
 
 ## 10 秒快速体验（纯合成数据，零真实数据依赖）
@@ -232,6 +253,29 @@ survey reg-prep           # 第 12 步（第 1 轮看 PCA/α 草稿；第 2 轮�
 survey status             # 查看当前产出进度与下一步建议
 ```
 
+#### 内置前置诊断核查表（`data/*_prep.xlsx`）
+
+在所有容易因配置冲突中断的关键步骤之前，流水线都会自动生成一份带 **`flag`**（`ERROR` 自动置顶）和 **`suggestion`**（可直接复制的修复建议）的诊断核查表。即便紧接着的正式步骤因配置冲突中断，核查表也已保存在 `data/` 中，打开即可秒级定位并修复：
+
+| 诊断核查表（位于 `data/`） | 执行位置（紧邻前一步） | 自动标出的 `flag` 与 `suggestion` |
+|---|---|---|
+| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` 之前 | `FIRST_QUESTION` 命中 0/多列、`KEEP`/`EXCLUDE` 拼写错误、`RENAME` 撞名、裁列后缺少主键 `ID`（附相近列名提示）。 |
+| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` 之前 | 完整输出 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values` 一览表；自动标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
+| **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp.py` 之前 | 名册与问卷字段重名、名册主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
+| **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q.py` 与 `3.0_3dedupppid.py` 之前 | `MULTI`/`NUMERIC` 列名找不到（自动模糊推荐 `1.5clear_q.csv` 中最接近的真实列名）、数值列含非法文本、`ID` 缺失/空值及重复提交去重提示。 |
+| **`4.1_2map_fullqa.xlsx`** | `4.2update_history.py` 之前 | 标出未匹配的历史题答，并自动模糊推荐本年最相近的 `current_qa` 供填入 `QA_MAP_FILE`（配置 `HISTORY_FILE` 时自动运行）。 |
+
+<details>
+<summary><strong>排查示例：遇到 <code>1.4 重名题干：['Other', 'Other']</code> 怎么办？</strong></summary>
+
+1. 直接打开 **`data/1.4_0rename_col_prep.xlsx`**——所有冲突行已经按 `flag = ERROR: DUPLICATE_NEW_NAME` 自动排在最前面，并同时展示 `old_name`、`new_name` 和 `sample_values`（一眼看出是不是开放填空题）。
+2. 直接按 **`suggestion`** 列修改：
+   - 如果它们其实是开放填空题（如 `Other (please specify)`），把 `old_name` 加入 `src/0.setup/0_1.2name_qual.py` 的 `QUAL_COLUMNS`；
+   - 如果需要保留为定量题，把建议的键值对复制进 `src/0.setup/0_1.3recode_options.py` 的 `COLUMN_RENAME`。
+3. 保存后执行 `survey check && survey run --through 1` 验证通过。
+
+</details>
+
 ---
 
 ### 第 5 步：衔接下游留存回归建模（`examples/retention_modeling/`）
@@ -357,7 +401,7 @@ survey-assess/
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.1.0},
+  version      = {1.2.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

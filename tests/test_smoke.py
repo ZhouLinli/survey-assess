@@ -8,7 +8,7 @@ from survey_assess.cli import main as cli_main
 
 
 def test_python_api_exports_and_wilson():
-    assert sa.__version__ == "1.1.0"
+    assert sa.__version__ == "1.2.0"
     steps = sa.list_steps()
     assert len(steps) >= 60
     assert any("7.final.tableau.py" in s for s in steps)
@@ -178,3 +178,88 @@ def test_local_overrides_auto_resolution(tmp_path: Path):
             os.environ.pop("SURVEY_ASSESS_LOCAL_DIR", None)
         else:
             os.environ["SURVEY_ASSESS_LOCAL_DIR"] = old_env
+
+
+def test_diagnostic_prep_steps_flag_and_suggestions(tmp_path: Path):
+    import helperfunction as hf
+
+    # 1) 1.4_0rename_col_prep: colliding cleaned stems ("Other (please specify)" & "Other (write in)")
+    df_dup = pd.DataFrame({
+        "ppid": ["001", "002", "003"],
+        "Other - Please specify": ["Parking", "Tutoring", "Dining"],
+        "Other - Write in": ["Gym", "Library", "Club"],
+        "Advising satisfaction?": ["Good", "Fair", "Good"],
+    })
+    diag14 = hf.diagnose_rename_columns(df_dup, rename={}, protected=["ppid"])
+    assert {"old_name", "after_exact_rename", "new_name", "flag", "suggestion"}.issubset(diag14.columns)
+    err_rows = diag14[diag14["flag"].str.startswith("ERROR: DUPLICATE_NEW_NAME")]
+    assert len(err_rows) == 2
+    assert err_rows["new_name"].eq("Other").all()
+    assert err_rows["suggestion"].str.contains("COLUMN_RENAME").all()
+    assert err_rows["suggestion"].str.contains("QUAL_COLUMNS").all()
+    # ERROR rows must be sorted to the top of the sheet
+    assert diag14.iloc[0]["flag"].startswith("ERROR:")
+
+    # 2) 1.1_0select_col_prep: unmatched FIRST_QUESTION & duplicate RENAME
+    diag11 = hf.diagnose_select_columns(
+        df_dup, first="Nonexistent Question", keep=["ppid"], exclude=[], rename={}, id_col="ppid"
+    )
+    assert (diag11["flag"] == "ERROR: FIRST_QUESTION_MATCHED_0").any()
+    assert diag11.iloc[0]["flag"].startswith("ERROR:")
+
+    # 3) 2.1_2_0merge_gp_prep: column overlap & duplicate roster keys
+    survey_df = pd.DataFrame({"ppid": ["1", "2"], "email": ["a@university.edu", "b@university.edu"], "class": ["FR", "SO"]})
+    roster_df = pd.DataFrame({"email": ["a@university.edu", "a@university.edu"], "class": ["FR", "FR"]})
+    diag21 = hf.diagnose_merge_gp(survey_df, roster_df, left_key="email", right_key="email")
+    assert (diag21["flag"] == "ERROR: COLUMN_OVERLAP").any()
+    assert (diag21["flag"] == "ERROR: DUPLICATE_ROSTER_KEY").any()
+
+    # 4) 3.0_0setup_prep: missing MULTI column gets fuzzy suggestion + null ID flagged
+    df_s3 = pd.DataFrame({
+        "ppid": ["001", None, "003"],
+        "Art:Campus clubs": ["Art", None, "Art"],
+        "Weekly study hours": ["12", "15", "not_a_num"],
+    })
+    diag30 = hf.diagnose_step3_setup(
+        df_s3,
+        id_col="ppid",
+        skip=[],
+        multi={"Clubs": ["Art:Campus clubs (please select)"]},
+        numeric=["Weekly study hours"],
+    )
+    assert diag30["flag"].str.startswith("ERROR: NULL_ID_ROWS").any()
+    miss_row = diag30[diag30["flag"] == "ERROR: MISSING_MULTI_COL"]
+    assert len(miss_row) == 1
+    assert "Art:Campus clubs" in miss_row.iloc[0]["suggestion"]
+    assert (diag30["flag"] == "ERROR: NON_NUMERIC_VALUES").any()
+
+    # 5) 4.1_2prep_fullmap: unmatched historical item gets fuzzy suggestion
+    cur = pd.DataFrame({
+        "current_qa": ["Advising satisfaction Satisfied", "Campus belonging Agree"],
+        "question": ["Advising satisfaction", "Campus belonging"],
+        "answer": ["Satisfied", "Agree"],
+        "question_type": ["regular question", "regular question"],
+    })
+    hist = pd.DataFrame({"history_qa": ["Advising satisfaction Satisfied", "Advising satisfacton Satisfied"]})
+    fmap = hf.prep_fullmap(cur, hist)
+    assert {"flag", "suggestion"}.issubset(fmap.columns)
+    unm = fmap[fmap["flag"] == "ERROR: UNMATCHED_HISTORY_QA"]
+    assert len(unm) == 1
+    assert "Advising satisfaction Satisfied" in unm.iloc[0]["suggestion"]
+
+    # 6) End-to-end pipeline writes 1.4_0rename_col_prep.xlsx BEFORE 1.4rename_col fails
+    proj = tmp_path / "2026_dup_col_proj"
+    assert cli_main(["demo", "--dest", str(proj), "--n", "15", "--setup-only"]) == 0
+    raw_p = proj / "data" / "raw.xlsx"
+    rdf = pd.read_excel(raw_p, dtype=object)
+    rdf["Other - Please specify"] = ["A"] * len(rdf)
+    rdf["Other - Write in"] = ["B"] * len(rdf)
+    rdf.to_excel(raw_p, index=False)
+
+    # CLI should return 1 (halting at 1.4rename_col.py), while 1.4_0rename_col_prep.xlsx is ALREADY saved!
+    rc = cli_main(["run", str(proj), "--through", "1"])
+    assert rc == 1
+    prep14_file = proj / "data" / "1.4_0rename_col_prep.xlsx"
+    assert prep14_file.is_file()
+    p14 = pd.read_excel(prep14_file)
+    assert p14["flag"].str.startswith("ERROR: DUPLICATE_NEW_NAME").sum() == 2
