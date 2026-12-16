@@ -261,12 +261,24 @@ Before any high-risk cleaning, merging, or matching step executes, `survey-asses
 
 | Diagnostic Table (in `data/`) | Runs Before | What It Flags & Suggests (`flag` + `suggestion`) |
 |---|---|---|
-| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` | Auto-detected `ppid` (`PPID_VALUE_PATTERN`, default `^P0000`), auto-dropped platform metadata (`Time Started`, `IP Address`, `Country`, `Is Manager`, `Job Title`, `Source`, etc.) & redundant unique-per-row columns (e.g., `Response ID`, `Email` when `POP_FILE=None`), `FIRST_QUESTION`/`KEEP`/`EXCLUDE` errors, plus `CANDIDATE_DROP_META` hints. |
-| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` | Full `old_name` → `new_name` preview (auto-strips `Definition:...`, HTML, parentheses, and leading symbols like `:`); flags duplicate stems (e.g., two `"Other"` columns) with ready-to-paste `QUAL_COLUMNS` / `COLUMN_RENAME` fixes. |
+> **Privacy & Column-Drop Best Practice:** Redundant IDs (`Response ID`), direct PII/identifiers (`First Name`, `Last Name`, `Email` when `POP_FILE` is not used), and platform metadata (`Time Started`, `IP Address`, `Country`, `Is Manager`, `Job Title`, `Source`) are dropped directly rather than copied into `1.2qual.csv` (which is for open-ended comments) or a separate PII workbook—minimizing sensitive data sprawl while `0_raw_profile.csv` and `1.1_0select_col_prep.xlsx` record column-level audit logs.
+
+| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` | Auto-detected `ppid` (`PPID_VALUE_PATTERN`, default `^P0000`), auto-dropped platform metadata (`Time Started`, `IP Address`, `Country`, `Is Manager`, `Job Title`, `Source`, etc.) & redundant IDs, `FIRST_QUESTION`/`KEEP`/`EXCLUDE` errors, plus `CANDIDATE_DROP_META` hints. |
+| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with ready-to-paste `QUAL_COLUMNS` / `COLUMN_RENAME` fixes. |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp.py` | Roster-survey column overlaps, duplicate roster keys, missing merge keys, and low match rates (runs when `POP_FILE` is set). |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q.py` & `3.0_3dedupppid.py` | Missing `MULTI`/`NUMERIC` column names (with fuzzy-matched suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, missing/null `ID` rows, and duplicate ID counts. |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history.py` | Unmatched historical question-answer keys with fuzzy-matched `current_qa` suggestions for `QA_MAP_FILE` (runs when `HISTORY_FILE` is set). |
 
+<details>
+<summary><strong>Quick-Fix Example: Handling <code>1.4 重名题干：['Other', 'Other']</code></strong></summary>
+
+1. Open **`data/1.4_0rename_col_prep.xlsx`** — the colliding rows are automatically sorted to the top with `flag = ERROR: DUPLICATE_NEW_NAME`, showing each column's exact `old_name`, `new_name`, and `sample_values`.
+2. Follow the **`suggestion`** column:
+   - If the colliding columns are open-ended write-ins (e.g., `Other (please specify)`), copy their `old_name` into `QUAL_COLUMNS` inside `src/0.setup/0_1.2name_qual.py`.
+   - If you want to keep them as quantitative columns, paste the suggested mapping into `COLUMN_RENAME` inside `src/0.setup/0_1.3recode_options.py`.
+3. Re-run `survey check && survey run --through 1`.
+
+</details>
 
 ---
 
@@ -374,8 +386,6 @@ Want to maintain **one** local repository for both open-source updates and your 
    Yes. In `examples/retention_modeling/config.py`, give longitudinal waves of the same instrument the **same `prefix`** (stacked vertically on `(ppid, cohort_year)`) and give distinct surveys in the same year **different `prefix`** values (merged horizontally with automatic prefixes). Always keep the official Enrollment/Retention table as the left table (`how="left"`) so non-respondents are preserved and non-response bias is explicitly modeled.
 9. **How do I update shared rules once and have all my projects inherit the change?**
    Install in editable mode (`pip install -e ".[all]"`). Any edits to `helperfunction/0.setup/` or step modules immediately apply to every survey project on your machine without reinstalling.
-10. **After upgrading `survey-assess`, do I need to delete and recreate existing survey projects?**
-    No. Existing projects are thin shells—simply `cd` into your existing project and re-run `survey run --dry-run --through 7` / `survey run --through 7` to immediately pick up new built-in steps (such as `*_prep.xlsx` diagnostics) and recompute cleanly from raw data.
 
 ---
 

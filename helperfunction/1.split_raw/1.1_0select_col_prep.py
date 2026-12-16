@@ -179,7 +179,7 @@ def diagnose_select_columns(
             action = "auto_dropped_redundant_id"
             final_col = ""
             flag = "OK (auto-dropped redundant ID)"
-            sugg = f"已存在主键 {id_col!r}，自动剔除多余的逐人唯一列（如 Email/Response ID）；如需用于名册拼接请配置 POP_FILE+SURVEY_KEY 或加入 KEEP。"
+            sugg = f"已存在主键 {id_col!r}，自动剔除多余的逐人唯一/姓名/邮箱/ID 列（如 First Name、Last Name、Email、Response ID）；如需保留请加入 0_1.1kept_col.py 的 KEEP。"
             sev = 2
         elif col not in selected_set:
             action, final_col, flag, sugg, sev = "dropped_before_first_q", "", "OK", "", 2
