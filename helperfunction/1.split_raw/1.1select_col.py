@@ -9,7 +9,8 @@ from helperfunction import (
 
 _REDUNDANT_ID_NAME_RE = re.compile(
     r"^(response\s*id|respondent\s*id|contact\s*id|external\s*id|session\s*id|"
-    r"record\s*id|submission\s*id|entry\s*id|user\s*id|unique\s*id)$",
+    r"record\s*id|submission\s*id|entry\s*id|user\s*id|unique\s*id|"
+    r"e-?mail|student\s*e-?mail|institution\s*e-?mail|work\s*e-?mail|email\s*address)$",
     re.IGNORECASE,
 )
 
@@ -45,7 +46,10 @@ def find_auto_drop_columns(
     auto_drop_redundant_ids=AUTO_DROP_REDUNDANT_IDS,
     has_id=False,
 ):
-    """识别应自动剔除的平台无价值元数据列与多余系统 ID 列（绝不误删 KEEP/PROTECTED/RENAME/ID）。"""
+    """识别应自动剔除的平台无价值元数据列，以及在已有 ppid 后其余逐人唯一的冗余 ID/邮箱列。
+
+    保护规则：绝不误删 id_col、KEEP、PROTECTED、RENAME 涉及列（若配置了 POP_FILE，SURVEY_KEY 会自动加入 protected）。
+    """
     cols = [str(c).strip() for c in df.columns]
     rename_map = dict(rename or {})
     protected_lower = {
@@ -70,11 +74,13 @@ def find_auto_drop_columns(
             if _REDUNDANT_ID_NAME_RE.match(clean_col):
                 redundant_id_drops.append(clean_col)
                 continue
-            # 若列名含 id 且每行唯一（>=10 行），视为多余系统 ID 列
-            if re.search(r"(^|[_\s])id$", clow) and "email" not in clow:
-                s = df[orig_col].dropna().astype(str).str.strip()
-                s = s[s != ""]
-                if len(s) >= 10 and s.nunique() == len(s):
+            # 任何其余“每行取值完全唯一”的列（如邮箱、姓名、唯一编码等，>=5 行且非长文本开放题）
+            s = df[orig_col].dropna().astype(str).str.strip()
+            s = s[s != ""]
+            if len(s) >= 5 and s.nunique() == len(s):
+                # 排除长文本开放题（>40 字符）及纯连续数值题（由 3.0numeric_candidates / NUMERIC 处理）
+                is_pure_num = pd.to_numeric(s, errors="coerce").notna().mean() >= 0.90
+                if not is_pure_num and float(s.str.len().mean()) <= 40.0:
                     redundant_id_drops.append(clean_col)
     return meta_drops, redundant_id_drops
 
@@ -97,7 +103,7 @@ def select_col(
     增强特性：
     1. 自动识别匹配 PPID_VALUE_PATTERN（默认 P0000 开头）的列为 ppid；
     2. 自动剔除常见平台稀疏元数据列（Time Started、IP Address、Country、Is Manager、Job Title、Source 等）；
-    3. 一旦确认存在 ppid，自动剔除多余的逐人唯一系统 ID 列（如 Response ID）。
+    3. 一旦确认存在 ppid，自动剔除其余多余的逐人唯一列（如 Response ID、Email 等；若配置了 POP_FILE 则自动保留 SURVEY_KEY）。
     """
     df = df.copy()
     df.columns = df.columns.astype(str).str.strip()
@@ -124,7 +130,7 @@ def select_col(
             )
         cols = list(dict.fromkeys([*keep_list, *cols[matches[0]:]]))
 
-    # 3) 自动剔除常见无价值元数据列与多余系统 ID 列
+    # 3) 自动剔除常见无价值元数据列与多余唯一 ID/邮箱列
     meta_drops, redundant_id_drops = find_auto_drop_columns(
         df.loc[:, cols],
         keep=keep_list,
@@ -148,7 +154,10 @@ def select_col(
 
 def run_select_col(p):
     """由项目 src/1.split_raw/1.1select_col.py 调用。p 为本次项目状态。"""
-    extra_prot = [c for c in [getattr(p, "SURVEY_KEY", None), *getattr(p, "PROTECTED", ())] if c]
+    # 仅当配置了名册 POP_FILE 时才自动保护 SURVEY_KEY（如 email），否则在已有 ppid 后自动剔除
+    extra_prot = list(getattr(p, "PROTECTED", ()))
+    if getattr(p, "POP_FILE", None) and getattr(p, "SURVEY_KEY", None):
+        extra_prot.append(p.SURVEY_KEY)
     p.df = p.record(
         "1.1raw_selectcol.csv",
         select_col(

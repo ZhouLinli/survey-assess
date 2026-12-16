@@ -298,3 +298,26 @@ def test_smart_cleaning_likert_guard_metadata_drop_and_ppid_pattern():
     assert set(recoded["Likert 1-5"].dropna().unique()) <= {"Yes", "No"}
     assert recoded["Numeric Score 1-200"].iloc[0] == "10"
     assert recoded["Numeric Score 1-200"].iloc[-1] == "105"
+
+    # 4) Auto-drop email / unique-per-row columns once ppid is present (unless protected for roster merge)
+    raw_email = pd.DataFrame({
+        "Response ID": [str(i) for i in range(1, 11)],
+        "Student Email": [f"stu{i}@university.edu" for i in range(1, 11)],
+        "Custom Unique Token": [f"TOK_{i:04d}" for i in range(1, 11)],
+        "Institution ID": [f"P0000{i:03d}" for i in range(1, 11)],
+        "Satisfaction": ["Good", "Fair"] * 5,
+    })
+    sel_no_pop = hf.select_col(raw_email, id_col="ppid")
+    assert "ppid" in sel_no_pop.columns
+    assert "Student Email" not in sel_no_pop.columns
+    assert "Custom Unique Token" not in sel_no_pop.columns
+    assert "Response ID" not in sel_no_pop.columns
+    assert "Satisfaction" in sel_no_pop.columns
+
+    # 5) Column name cleanup: strip leading ':'/symbols and 'Definition:...' suffix
+    dirty_col = (
+        ":What is your gender identity?Definition: One's innermost concept of self as male, "
+        "female, a blend of both or neither – how individuals perceive themselves."
+    )
+    assert hf.clean_single_colname(dirty_col) == "What is your gender identity"
+    assert hf.clean_single_colname("  -- : ? Sense of belonging? ") == "Sense of belonging"

@@ -259,22 +259,12 @@ survey status             # 查看当前产出进度与下一步建议
 
 | 诊断核查表（位于 `data/`） | 执行位置（紧邻前一步） | 自动标出的 `flag` 与 `suggestion` |
 |---|---|---|
-| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` 之前 | 自动按 `PPID_VALUE_PATTERN`（默认 `^P0000`，其他机构可在 `0_1.1kept_col.py` 覆盖）识别 `ppid`、自动剔除平台稀疏元数据（`Time Started`/`IP Address`/`Is Manager`/`Job Title`/`Source` 等）及多余唯一 ID，并提示仍可加进 `EXCLUDE` 的候选列。 |
-| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` 之前 | 完整输出 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values` 一览表；自动标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
+| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` 之前 | 自动按 `PPID_VALUE_PATTERN`（默认 `^P0000`，其他机构可在 `0_1.1kept_col.py` 覆盖）识别 `ppid`、自动剔除平台稀疏元数据（`Time Started`/`IP Address`/`Is Manager`/`Job Title`/`Source` 等）及多余逐人唯一列（如 `Response ID`、未配名册时的 `Email`），并提示仍可加进 `EXCLUDE` 的候选列。 |
+| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` 之前 | 完整输出 `old_name` → `new_name` 预览（自动清除 `Definition:...`、HTML、括号及开头冒号等符号）；自动标出重名题干（如多个 `Other`）并给出可直接粘贴的 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp.py` 之前 | 名册与问卷字段重名、名册主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q.py` 与 `3.0_3dedupppid.py` 之前 | `MULTI`/`NUMERIC` 列名找不到（自动模糊推荐 `1.5clear_q.csv` 中最接近的真实列名）、数值列含非法文本、`ID` 缺失/空值及重复提交去重提示。 |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history.py` 之前 | 标出未匹配的历史题答，并自动模糊推荐本年最相近的 `current_qa` 供填入 `QA_MAP_FILE`（配置 `HISTORY_FILE` 时自动运行）。 |
 
-<details>
-<summary><strong>排查示例：遇到 <code>1.4 重名题干：['Other', 'Other']</code> 怎么办？</strong></summary>
-
-1. 直接打开 **`data/1.4_0rename_col_prep.xlsx`**——所有冲突行已经按 `flag = ERROR: DUPLICATE_NEW_NAME` 自动排在最前面，并同时展示 `old_name`、`new_name` 和 `sample_values`（一眼看出是不是开放填空题）。
-2. 直接按 **`suggestion`** 列修改：
-   - 如果它们其实是开放填空题（如 `Other (please specify)`），把 `old_name` 加入 `src/0.setup/0_1.2name_qual.py` 的 `QUAL_COLUMNS`；
-   - 如果需要保留为定量题，把建议的键值对复制进 `src/0.setup/0_1.3recode_options.py` 的 `COLUMN_RENAME`。
-3. 保存后执行 `survey check && survey run --through 1` 验证通过。
-
-</details>
 
 ---
 
@@ -382,6 +372,8 @@ survey-assess/
    可以。在 `examples/retention_modeling/config.py` 的 `SURVEY_SOURCES` 中：同份问卷跨学年用**相同 `prefix`**（自动纵向叠加后按 `(ppid, cohort_year)` 匹配），同学年多份不同问卷用**不同 `prefix`**（自动横向合并加前缀）。始终以官方 Enrollment/Retention 表为左表（`how="left"`），保留未作答学生以检验无回答偏差。
 9. **如何改一次共享规则让所有本地问卷项目立刻生效？**
    使用可编辑模式安装（`pip install -e ".[all]"`）。之后修改 `helperfunction/0.setup/` 或任意步骤算法并保存，本机全部项目下次运行立即生效。
+10. **升级 `survey-assess` 后，之前已经建好的项目需要删掉重新创建吗？**
+    完全不需要。已建好的项目只是薄壳，升级包后直接 `cd` 进原项目重跑 `survey run --dry-run --through 7` / `survey run --through 7`，即可自动获得新增的 `*_prep.xlsx` 诊断与最新算法。
 
 ---
 

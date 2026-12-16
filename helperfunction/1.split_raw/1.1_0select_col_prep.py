@@ -179,7 +179,7 @@ def diagnose_select_columns(
             action = "auto_dropped_redundant_id"
             final_col = ""
             flag = "OK (auto-dropped redundant ID)"
-            sugg = f"已存在主键 {id_col!r}，自动剔除多余唯一 ID 列；如需保留请加入 0_1.1kept_col.py 的 KEEP。"
+            sugg = f"已存在主键 {id_col!r}，自动剔除多余的逐人唯一列（如 Email/Response ID）；如需用于名册拼接请配置 POP_FILE+SURVEY_KEY 或加入 KEEP。"
             sev = 2
         elif col not in selected_set:
             action, final_col, flag, sugg, sev = "dropped_before_first_q", "", "OK", "", 2
@@ -212,7 +212,9 @@ def diagnose_select_columns(
 
 def run_select_col_prep(p):
     """由流水线在 1.1select_col.py 之前自动调用，导出 data/1.1_0select_col_prep.xlsx。"""
-    extra_prot = [c for c in [getattr(p, "SURVEY_KEY", None), *getattr(p, "PROTECTED", ())] if c]
+    extra_prot = list(getattr(p, "PROTECTED", ()))
+    if getattr(p, "POP_FILE", None) and getattr(p, "SURVEY_KEY", None):
+        extra_prot.append(p.SURVEY_KEY)
     diag = diagnose_select_columns(
         p.df,
         p.FIRST_QUESTION,
