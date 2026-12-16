@@ -231,6 +231,11 @@ _MODULES['QUAL_MAX_FIXED_OPTIONS'] = '0.setup/0_1.2name_qual.py'
 _MODULES['classify_qual_column'] = '1.split_raw/1.2qualquan.py'
 _MODULES['diagnose_qualquan'] = '1.split_raw/1.2qualquan.py'
 
+# 通用 answer:question 共同后缀智能拆分工具
+_MODULES['strip_qa_symbols'] = 'qa_split.py'
+_MODULES['split_option_question_map'] = 'qa_split.py'
+_MODULES['split_option_question'] = 'qa_split.py'
+
 @lru_cache(maxsize=None)
 def _module(relative_path):
     """内部加载器。由 __getattr__ 调用；每进程只加载一次编号文件，返回 Python 模块。"""

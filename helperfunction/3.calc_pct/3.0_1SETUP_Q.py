@@ -1,5 +1,5 @@
 import pandas as pd
-from helperfunction import AUTO_OPTIONS
+from helperfunction import AUTO_OPTIONS, split_option_question_map
 
 
 def classify_questions(df, id_col, skip, multi, numeric, auto_options=AUTO_OPTIONS):
@@ -24,10 +24,12 @@ def classify_questions(df, id_col, skip, multi, numeric, auto_options=AUTO_OPTIO
         )
     single = [c for c in questions if c not in {*numeric, *options}]
     if auto_options:
+        split_map = split_option_question_map(single)
         candidates = {}
         for col in single:
-            if ":" in col:
-                candidates.setdefault(col.split(":", 1)[1].strip(), []).append(col)
+            if col in split_map:
+                _, q_stem = split_map[col]
+                candidates.setdefault(q_stem, []).append(col)
         for name, cols in candidates.items():
             if len(cols) < 2 or not out[cols].nunique().le(1).all():
                 continue

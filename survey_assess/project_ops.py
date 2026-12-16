@@ -537,13 +537,15 @@ def inspect_raw(project: str | Path = ".") -> dict:
     if dup_rows > 0:
         print(f"  [WARN] 检测到 {dup_rows} 行完全重复记录")
 
-    # 识别潜在多选题组：同时兼容 Alchemer（"选项:题干"）与 Qualtrics/常规（"题干 - 选项" 或 "题干:选项"）
+    # 识别潜在多选题组：采用共同结尾模式兼容 Alchemer（含冒号选项如 "Friday: 5:00-9:00 p.m.:题干"）与 Qualtrics（"题干 - 选项"）
+    from helperfunction import split_option_question_map
+    raw_col_strs = [str(c).strip() for c in df.columns]
+    colon_map = split_option_question_map(raw_col_strs)
     suffix_groups: dict[str, list[str]] = defaultdict(list)
     prefix_groups: dict[str, list[str]] = defaultdict(list)
-    for col in df.columns:
-        col_str = str(col).strip()
-        if ":" in col_str:
-            left, right = (part.strip() for part in col_str.split(":", 1))
+    for col_str in raw_col_strs:
+        if col_str in colon_map:
+            left, right = colon_map[col_str]
             if right:
                 suffix_groups[right].append(col_str)
             if left:

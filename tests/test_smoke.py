@@ -355,3 +355,71 @@ def test_enhanced_qual_detection_and_double_colon_cleanup():
     })
     cleaned_qa = hf.clean_qa(t_qa)
     assert cleaned_qa["question"].iloc[0] == "What is your sexual orientation"
+
+
+def test_common_suffix_option_question_split_with_colons_in_answer():
+    import helperfunction as hf
+
+    c1 = "Friday evenings: 5:00–9:00 p.m.:At what times do you use the Campus Shuttle? Select all that apply."
+    c2 = "Saturday afternoons: 1:00–5:00 p.m.:At what times do you use the Campus Shuttle? Select all that apply."
+    c3 = "Sunday evenings: 5:00–9:00 p.m.:At what times do you use the Campus Shuttle? Select all that apply."
+
+    # 1) Direct common-suffix split
+    smap = hf.split_option_question_map([c1, c2, c3])
+    expected_q = "At what times do you use the Campus Shuttle? Select all that apply"
+    assert smap[c1] == ("Friday evenings: 5:00–9:00 p.m.", expected_q)
+    assert smap[c2] == ("Saturday afternoons: 1:00–5:00 p.m.", expected_q)
+    assert smap[c3] == ("Sunday evenings: 5:00–9:00 p.m.", expected_q)
+
+    # 2) Stage 3.4 clean_qa -> 3.4dedup_ans -> 3.5filter_pct -> 6.0_2sep_subA end-to-end
+    tbl = pd.DataFrame({
+        "question": [c1, c2, c3],
+        "answer": [
+            "Friday evenings: 5:00–9:00 p.m.",
+            "Saturday afternoons: 1:00–5:00 p.m.",
+            "Yes",
+        ],
+        "group": ["overall", "overall", "overall"],
+        "count": [12, 8, 10],
+        "total_n": [20, 20, 20],
+        "percent": [0.60, 0.40, 0.50],
+        "question_type": ["regular question", "regular question", "regular question"],
+    })
+    cleaned = hf.clean_qa(tbl)
+    assert cleaned["question"].eq(expected_q).all()
+    assert cleaned["answer"].iloc[0] == "Friday evenings: 5:00–9:00 p.m.: Friday evenings: 5:00–9:00 p.m."
+
+    deduped = hf.dedup_answer(cleaned)
+    assert deduped["answer"].iloc[0] == "Friday evenings: 5:00–9:00 p.m."
+    assert deduped["answer"].iloc[1] == "Saturday afternoons: 1:00–5:00 p.m."
+    assert deduped["answer"].iloc[2] == "Yes: Sunday evenings: 5:00–9:00 p.m."
+
+    filtered = hf.filter_pct(deduped)
+    assert filtered["answer"].tolist() == [
+        "Friday evenings: 5:00–9:00 p.m.",
+        "Saturday afternoons: 1:00–5:00 p.m.",
+        "Sunday evenings: 5:00–9:00 p.m.",
+    ]
+
+    sep_sub = hf.separate_subanswers(filtered, priorities=())
+    assert sep_sub["answer"].tolist() == [
+        "Friday evenings: 5:00–9:00 p.m.",
+        "Saturday afternoons: 1:00–5:00 p.m.",
+        "Sunday evenings: 5:00–9:00 p.m.",
+    ]
+    assert sep_sub["subanswer"].isna().all()
+
+    # 3) Multi-select label_options & fill_unchecked preserve full option with colons
+    df_multi = pd.DataFrame({
+        "ppid": ["P00001", "P00002"],
+        c1: ["Yes", None],
+        c2: [None, "Yes"],
+    })
+    labeled = hf.label_options(df_multi, {expected_q: [c1, c2]}, label=True)
+    assert labeled[c1].iloc[0] == "Yes: Friday evenings: 5:00–9:00 p.m."
+    filled = hf.fill_unchecked(df_multi, {expected_q: [c1, c2]})
+    assert filled[c2].iloc[0] == "No: Saturday afternoons: 1:00–5:00 p.m."
+
+    # 4) Standalone single column with colons in answer still splits cleanly
+    solo = hf.split_option_question(c1)
+    assert solo == ("Friday evenings: 5:00–9:00 p.m.", expected_q)

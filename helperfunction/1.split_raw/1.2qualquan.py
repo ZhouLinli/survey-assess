@@ -40,7 +40,9 @@ def _is_pure_checkbox_column(col: str, non_null: pd.Series) -> bool:
     if low_set <= {"yes", "no", "y", "n", "true", "false"}:
         return True
     if len(uniq) == 1 and ":" in col:
-        prefix = col.split(":", 1)[0].strip().lower()
+        from helperfunction import split_option_question
+        split_res = split_option_question(col)
+        prefix = (split_res[0] if split_res else col.split(":", 1)[0]).strip().lower()
         if str(uniq[0]).strip().lower() == prefix:
             return True
     return False
