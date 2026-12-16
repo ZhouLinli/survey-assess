@@ -148,9 +148,11 @@ python examples/retention_modeling/run_retention.py --demo
 
 ## Step-by-Step 真实问卷使用指南
 
-1. **初始化干净的新项目**（自动锁定年份 `YEAR`、复制原始数据到 `data/`、写入 `RAW_FILE`）：
+1. **初始化干净的新项目**（自动锁定年份 `YEAR`、复制原始数据到 `data/`、写入 `RAW_FILE`；跨年复用同类问卷时可加 `--template`：始终用最新包骨架建项目，仅通过 AST 静态解析按白名单继承往年规则字典，绝不覆写 `0_0filepath.py` 与年度路径）：
    ```bash
    survey new 2026_student_survey --raw path/to/raw_export.xlsx
+   # 或直接复用往年同类问卷配置作为模板：
+   # survey new 2027_student_survey --template ./2026_student_survey --raw path/to/2027_raw.xlsx
    cd 2026_student_survey
    ```
 2. **只读扫描原始表头**（导出 `output/0_raw_profile.csv` 与 `output/0_setup_draft.txt`）：
@@ -222,6 +224,7 @@ survey-assess/
 │   ├── 8.pdf_viz/ 9pdf/ 10ppt/ 11qual/    # Altair 图表、Quarto PDF/PPTX 模板与 IR 操作笔记/Prompt
 │   ├── 12.reg_prep/                # 学生级李克特编码、Varimax PCA、Cronbach's α 与 VIF 导出
 │   └── add/                        # 独立贝叶斯层级与协变量调整问卷分析参考模板
+├── local_overrides/                # 已入 .gitignore 的机构私有覆写区（Logo/PPT母版/专属重编码/内部笔记）
 ├── examples/
 │   └── retention_modeling/         # 下游 6 步留存预测建模配套模板（仅存于 GitHub，不打进 wheel）
 ├── tests/                          # pytest 冒烟测试集（覆盖 CLI 与 Python API）
@@ -230,16 +233,21 @@ survey-assess/
 └── CONTRIBUTING.md                 # 本地开发、测试与发版说明
 ```
 
-### 如何快速定制为你自己机构的配置
+### 如何快速定制为你自己机构的配置（单仓库 + `.gitignore` 隔离 `local_overrides/`）
 
-| 定制需求 | 修改位置 |
-|---|---|
-| **替换 PDF 报告机构 Logo** | 直接替换 `helperfunction/9pdf/assets/IR.png`，或在项目 `step_options.py` 指定自定义 `PDF_TEMPLATE = "/path/to/report.tex"`。 |
-| **替换 PPT 幻灯片母版** | 直接替换 `helperfunction/10ppt/assets/reference.pptx`，或在 `step_options.py` 指定 `REFERENCE_PPTX = "/path/to/brand.pptx"`。 |
-| **自定义重编码规则** | 单项目可在 `src/0.setup/0_1.3recode_options.py` 填写 `RECODE` / `RECODE_BY_QUESTION`；全机构通用规则可编辑 `helperfunction/0.setup/0_1.3recode_options.py`。 |
-| **扩展答案与分组显示顺序** | 在 `helperfunction/0.setup/0_5.1nameOrder_sec.py` 的 `ANSWER_ORDER`、`GROUP_ORDER`、`SUBANSWER_ORDER` 中增补，或在项目同名文件中覆盖。 |
-| **调整隐私阈值与显著性开关** | 修改 `MASK_N`、`WILSON_UNSTABLE_PP`、`USE_FISHER_FALLBACK`（项目级 `src/0.setup/0_7tableau.py` 或全局 `helperfunction/0.setup/0_7tableau.py`）。 |
-| **单步覆写算法** | 在项目中按对应步骤路径新建同名文件（如 `src/3.clean_pct/3.5filter_pct.py`）并定义 `def run(p): ...`，管线会自动优先调用并在日志标注 `[local]`。 |
+不想同时维护“本地私有版”和“GitHub 公开版”两套代码？直接把你本机构的私有 Logo、PPT 母版、专属重编码规则和内部笔记放进仓库根目录的 **`local_overrides/`**——该目录默认已被 `.gitignore` 与 `MANIFEST.in` 严格忽略，**`git push` 永远不会泄露内部信息**，而本地运行时会自动优先加载（详见 [`local_overrides/README.md`](local_overrides/README.md)）：
+
+| 定制需求 | 推荐本地私有覆写位置（自动生效、永不入 Git） | 单项目 / 共享备选方式 |
+|---|---|---|
+| **替换 PDF 报告机构 Logo / 模板** | 放入 `local_overrides/assets/IR.png`（及可选 `report.tex`），第 9 步自动优先加载 | 在 `step_options.py` 设 `PDF_TEMPLATE` |
+| **替换 PPT 幻灯片母版** | 放入 `local_overrides/assets/reference.pptx`，第 10 步自动优先加载 | 在 `step_options.py` 设 `REFERENCE_PPTX` |
+| **机构专属重编码规则 / 历史 Profile** | 复制 `local_overrides/recode_rules.example.py` 为 `local_overrides/recode_rules.py`，定义 `LOCAL_RULES` / `LOCAL_PROFILES`，第 1.3 步自动合并 | 单项目在 `src/0.setup/0_1.3recode_options.py` 设 `RECODE` / `RECODE_BY_QUESTION` |
+| **内部操作笔记 / 机构专属 Prompt** | 放入 `local_overrides/notes/`，同仓库随时查阅且绝不会被 Git 追踪 | 通用脱敏笔记位于 `helperfunction/` |
+| **扩展答案与分组显示顺序** | 在 `helperfunction/0.setup/0_5.1nameOrder_sec.py` 增补 `ANSWER_ORDER` / `GROUP_ORDER` / `SUBANSWER_ORDER` | 在项目同名文件中覆盖 |
+| **调整隐私阈值与显著性开关** | 修改 `helperfunction/0.setup/0_7tableau.py` 中的 `MASK_N`、`WILSON_UNSTABLE_PP`、`USE_FISHER_FALLBACK` | 在项目 `src/0.setup/0_7tableau.py` 中覆盖 |
+| **单步覆写算法** | 在项目内新建 `src/<对应步骤路径>.py` 并定义 `def run(p): ...` | 管线自动优先执行并标注 `[local]` |
+
+> **提示**：运行 `survey check` 时会自动显示当前本机已生效的 `local_overrides/` 项；如采用非 `-e` 方式安装，也可通过环境变量 `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides` 指定私有目录。
 
 ---
 
@@ -282,7 +290,7 @@ survey-assess/
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.0.0},
+  version      = {1.1.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

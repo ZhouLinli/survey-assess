@@ -1,4 +1,5 @@
-"""Smoke tests covering CLI subcommands and Python API for survey-assess."""
+"""Smoke tests covering CLI subcommands, AST rule inheritance, local_overrides, and Python API."""
+import os
 from pathlib import Path
 import pandas as pd
 
@@ -7,7 +8,7 @@ from survey_assess.cli import main as cli_main
 
 
 def test_python_api_exports_and_wilson():
-    assert sa.__version__ == "1.0.0"
+    assert sa.__version__ == "1.1.0"
     steps = sa.list_steps()
     assert len(steps) >= 60
     assert any("7.final.tableau.py" in s for s in steps)
@@ -26,13 +27,11 @@ def test_cli_list(capsys):
 
 
 def test_cli_new_inspect_check_run_and_reg_prep(tmp_path: Path):
-    # 1) Create a synthetic project with `survey demo --setup-only` via CLI
     demo_dir = tmp_path / "demo_cli_proj"
     assert cli_main(["demo", "--dest", str(demo_dir), "--n", "50", "--setup-only"]) == 0
     assert (demo_dir / "data" / "raw.xlsx").is_file()
     assert (demo_dir / "data" / "roster.xlsx").is_file()
 
-    # 2) Verify `survey new` separately on a fresh folder with --raw
     fresh_parent = tmp_path / "fresh"
     assert cli_main([
         "new",
@@ -48,7 +47,6 @@ def test_cli_new_inspect_check_run_and_reg_prep(tmp_path: Path):
     assert (fresh_dir / "data" / "raw.xlsx").is_file()
     assert (fresh_dir / "src" / "0.setup" / "0_0filepath.py").is_file()
 
-    # 3) Run `survey inspect` -> `survey check` -> `survey run --through 7` -> `survey reg-prep`
     assert cli_main(["inspect", str(demo_dir)]) == 0
     assert (demo_dir / "output" / "0_raw_profile.csv").is_file()
     assert (demo_dir / "output" / "0_setup_draft.txt").is_file()
@@ -62,7 +60,6 @@ def test_cli_new_inspect_check_run_and_reg_prep(tmp_path: Path):
     assert len(tab_df) > 0
     for col in ("wilson_lower", "wilson_upper", "wilson_width_pp", "unstable_ci", "test_method"):
         assert col in tab_df.columns, f"Missing expected statistical column: {col}"
-    # Verify masking occurred for small subgroup (n < 5)
     assert (tab_df["percent_txt"].astype(str) == "masked").any()
 
     assert cli_main(["reg-prep", str(demo_dir)]) == 0
@@ -86,7 +83,6 @@ def test_python_api_end_to_end_demo_and_standalone_helpers(tmp_path: Path):
     assert (proj / "output" / "7.1tableau.xlsx").is_file()
     assert (proj / "output" / "12_student_regression_ready.xlsx").is_file()
 
-    # Standalone Python API helpers
     raw_df = pd.read_excel(proj / "data" / "raw.xlsx", dtype=object)
     raw_df = raw_df.rename(columns={"Response ID": "ppid", "Student Email": "email"})
     encoded, audit, meta = sa.encode_student_responses(raw_df, id_col="ppid", year=2026)
@@ -96,3 +92,89 @@ def test_python_api_end_to_end_demo_and_standalone_helpers(tmp_path: Path):
     res = sa.explore_dimension_reduction(encoded, meta["encoded_item_cols"])
     assert "pca_loadings" in res
     assert not res["pca_loadings"].empty
+
+
+def test_cli_new_ast_whitelist_template_inheritance(tmp_path: Path):
+    prev_dir = tmp_path / "2026_prev_survey"
+    assert cli_main(["demo", "--dest", str(prev_dir), "--n", "30", "--setup-only"]) == 0
+    (prev_dir / "output" / "stale_report.txt").write_text("old output", encoding="utf-8")
+    # Inject a legacy deprecated variable in 0_7tableau.py and custom POP_FILE in 0_2population.py
+    t7 = prev_dir / "src" / "0.setup" / "0_7tableau.py"
+    t7.write_text(t7.read_text(encoding="utf-8") + "\nLEGACY_UNUSED_FLAG = True\n", encoding="utf-8")
+
+    # Clone via --template: must use fresh builtin skeleton, inherit whitelisted rules, skip legacy & annual files
+    assert cli_main([
+        "new",
+        "2027_next_survey",
+        "--template",
+        str(prev_dir),
+        "--dest",
+        str(tmp_path),
+    ]) == 0
+    next_dir = tmp_path / "2027_next_survey"
+
+    # Whitelisted rule file (0_7tableau.py & step_options.py) inherited matching vars, skipped deprecated vars
+    next_t7 = (next_dir / "src" / "0.setup" / "0_7tableau.py").read_text(encoding="utf-8")
+    assert "Residency" in next_t7
+    assert "LEGACY_UNUSED_FLAG" not in next_t7
+    next_opts = (next_dir / "step_options.py").read_text(encoding="utf-8")
+    assert "dim_academic_support" in next_opts
+
+    # Non-whitelisted annual path files (0_0filepath.py & 0_2population.py) must stay clean builtin skeleton
+    next_fp = (next_dir / "src" / "0.setup" / "0_0filepath.py").read_text(encoding="utf-8")
+    assert "YEAR = 2027" in next_fp
+    next_pop = (next_dir / "src" / "0.setup" / "0_2population.py").read_text(encoding="utf-8")
+    assert "POP_FILE = None" in next_pop
+
+    # Old data/ and output/ must never be copied
+    assert sorted(p.name for p in (next_dir / "data").iterdir()) == [".gitkeep"]
+    assert sorted(p.name for p in (next_dir / "output").iterdir()) == [".gitkeep"]
+
+    # Guardrails
+    assert cli_main(["new", "2027_bad1", "--template", str(tmp_path / "does_not_exist"), "--dest", str(tmp_path)]) == 1
+    empty_dir = tmp_path / "not_a_project"
+    empty_dir.mkdir()
+    assert cli_main(["new", "2027_bad2", "--template", str(empty_dir), "--dest", str(tmp_path)]) == 1
+    assert cli_main(["new", "2027_nested", "--template", str(prev_dir), "--dest", str(prev_dir)]) == 1
+
+
+def test_local_overrides_auto_resolution(tmp_path: Path):
+    import helperfunction
+
+    lo_dir = tmp_path / "my_local_overrides"
+    (lo_dir / "assets").mkdir(parents=True)
+    (lo_dir / "notes").mkdir(parents=True)
+
+    custom_logo = lo_dir / "assets" / "IR.png"
+    custom_logo.write_bytes(b"fake-png-bytes")
+    custom_pptx = lo_dir / "assets" / "reference.pptx"
+    custom_pptx.write_bytes(b"fake-pptx-bytes")
+    (lo_dir / "notes" / "internal.txt").write_text("private note", encoding="utf-8")
+    (lo_dir / "recode_rules.py").write_text(
+        "LOCAL_RULES = {'^CustomPositive$': 'Yes'}\n"
+        "LOCAL_PROFILES = {'inst_custom_profile': {'^SpecialOpt$': 'Special'}}\n",
+        encoding="utf-8",
+    )
+
+    old_env = os.environ.get("SURVEY_ASSESS_LOCAL_DIR")
+    os.environ["SURVEY_ASSESS_LOCAL_DIR"] = str(lo_dir)
+    try:
+        fallback_logo = Path("/tmp/nonexistent_fallback_logo.png")
+        assert helperfunction.resolve_local_asset("IR.png", fallback_logo) == custom_logo.resolve()
+        assert helperfunction.resolve_local_asset("reference.pptx", fallback_logo) == custom_pptx.resolve()
+        assert helperfunction.resolve_local_asset("missing.tex", fallback_logo) == fallback_logo.resolve()
+
+        rules = helperfunction.rename_values("inst_custom_profile")
+        assert rules["^CustomPositive$"] == "Yes"
+        assert rules["^SpecialOpt$"] == "Special"
+
+        active = helperfunction.describe_active_local_overrides()
+        assert any("IR.png" in s for s in active)
+        assert any("reference.pptx" in s for s in active)
+        assert any("recode_rules.py" in s for s in active)
+        assert any("Private Notes" in s for s in active)
+    finally:
+        if old_env is None:
+            os.environ.pop("SURVEY_ASSESS_LOCAL_DIR", None)
+        else:
+            os.environ["SURVEY_ASSESS_LOCAL_DIR"] = old_env

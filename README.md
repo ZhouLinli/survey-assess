@@ -148,9 +148,11 @@ Running `python examples/retention_modeling/run_retention.py --demo` stacks 2 sy
 
 ## Step-by-Step Guide (Running Your Own Survey)
 
-1. **Create a clean survey project** (locks `YEAR`, copies your raw file into `data/`, sets `RAW_FILE`):
+1. **Create a clean survey project** (locks `YEAR`, copies your raw file into `data/`, sets `RAW_FILE`; optionally pass `--template` to inherit whitelisted rule dictionaries from a prior year's project via static AST parsing—always keeping the latest clean skeleton & never overwriting `0_0filepath.py` or annual paths):
    ```bash
    survey new 2026_student_survey --raw path/to/raw_export.xlsx
+   # Or reuse last year's configured survey project as template:
+   # survey new 2027_student_survey --template ./2026_student_survey --raw path/to/2027_raw.xlsx
    cd 2026_student_survey
    ```
 2. **Profile your raw columns** (read-only; generates `output/0_raw_profile.csv` & `output/0_setup_draft.txt`):
@@ -222,6 +224,7 @@ survey-assess/
 │   ├── 8.pdf_viz/ 9pdf/ 10ppt/ 11qual/    # Altair charts, Quarto PDF/PPTX templates & IR notes/prompts
 │   ├── 12.reg_prep/                # Student-level Likert encoding, Varimax PCA, Cronbach's α & VIF export
 │   └── add/                        # Standalone Bayesian & covariate-adjusted survey methodology templates
+├── local_overrides/                # Gitignored private institutional branding, recode profiles & internal notes
 ├── examples/
 │   └── retention_modeling/         # Downstream 6-step retention modeling template (excluded from pip wheel)
 ├── tests/                          # Pytest smoke suite covering CLI subcommands & Python API
@@ -230,16 +233,21 @@ survey-assess/
 └── CONTRIBUTING.md                 # Development workflow, testing & release checklist
 ```
 
-### How to Customize for Your Institution
+### How to Customize for Your Institution (Single-Repo & Gitignored `local_overrides/`)
 
-| Customization Goal | Where to Edit |
-|---|---|
-| **Replace PDF Report Logo** | Swap `helperfunction/9pdf/assets/IR.png` with your institutional logo, or point `PDF_TEMPLATE` in `step_options.py` to your custom `.tex` template. |
-| **Replace PowerPoint Slide Master** | Swap `helperfunction/10ppt/assets/reference.pptx` with your widescreen brand master, or set `REFERENCE_PPTX` in `step_options.py`. |
-| **Customize Recode Rules** | Add project-level `RECODE` / `RECODE_BY_QUESTION` in `src/0.setup/0_1.3recode_options.py`, or edit shared defaults / profiles in `helperfunction/0.setup/0_1.3recode_options.py`. |
-| **Extend Answer & Group Display Orders** | Append labels to `ANSWER_ORDER`, `GROUP_ORDER`, or `SUBANSWER_ORDER` in `helperfunction/0.setup/0_5.1nameOrder_sec.py` (or override per project). |
-| **Adjust Privacy & Statistical Thresholds** | Change `MASK_N`, `WILSON_UNSTABLE_PP`, or `USE_FISHER_FALLBACK` in `src/0.setup/0_7tableau.py` (or globally in `helperfunction/0.setup/0_7tableau.py`). |
-| **Override Any Single Pipeline Step** | Create a file matching the step's relative path inside your project (e.g., `src/3.clean_pct/3.5filter_pct.py`) defining `def run(p): ...`. The pipeline automatically detects and runs it with a `[local]` tag. |
+Want to maintain **one** local repository for both open-source updates and your own institution's private branding/rules—with zero risk of pushing internal files to GitHub? Drop your private files into **`local_overrides/`** (automatically ignored by `.gitignore` and excluded from `pip wheel`, and auto-loaded at runtime; see [`local_overrides/README.md`](local_overrides/README.md)):
+
+| Customization Goal | Recommended Gitignored Local Override (`local_overrides/`) | Per-Project / Shared Alternative |
+|---|---|---|
+| **PDF Report Logo & LaTeX Template** | Drop your logo at `local_overrides/assets/IR.png` (and optional `report.tex`). Auto-loaded in Stage 9! | Set `PDF_TEMPLATE` in `step_options.py`. |
+| **PowerPoint Slide Master** | Drop your widescreen master at `local_overrides/assets/reference.pptx`. Auto-loaded in Stage 10! | Set `REFERENCE_PPTX` in `step_options.py`. |
+| **Institutional Recode Rules & Legacy Profiles** | Copy `local_overrides/recode_rules.example.py` → `local_overrides/recode_rules.py` and define `LOCAL_RULES` / `LOCAL_PROFILES`. Auto-merged in Stage 1.3! | Set `RECODE` / `RECODE_BY_QUESTION` in `src/0.setup/0_1.3recode_options.py`. |
+| **Private Internal Notes & Prompts** | Store institutional runbooks/prompts inside `local_overrides/notes/` (never tracked by Git). | Public neutral notes live in `helperfunction/`. |
+| **Extend Answer & Group Display Orders** | Edit `ANSWER_ORDER`, `GROUP_ORDER`, or `SUBANSWER_ORDER` in `helperfunction/0.setup/0_5.1nameOrder_sec.py`. | Override per project in `src/0.setup/0_5.1nameOrder_sec.py`. |
+| **Adjust Privacy & Statistical Thresholds** | Change `MASK_N`, `WILSON_UNSTABLE_PP`, or `USE_FISHER_FALLBACK` in `helperfunction/0.setup/0_7tableau.py`. | Override per project in `src/0.setup/0_7tableau.py`. |
+| **Override Any Single Pipeline Step** | Create `src/<step_path>.py` inside a specific project defining `def run(p): ...`. | Automatically runs with a `[local]` tag. |
+
+> **Tip:** Run `survey check` in any project to confirm which `local_overrides/` files are active on your machine. For non-editable installs, point `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides` to your private folder.
 
 ---
 
@@ -282,7 +290,7 @@ If you use `survey-assess` in institutional assessment reports, conference prese
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.0.0},
+  version      = {1.1.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

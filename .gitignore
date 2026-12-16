@@ -28,6 +28,11 @@ Thumbs.db
 .ipynb_checkpoints/
 .quarto/
 
+# Local institutional branding, custom recode profiles, & private notes (NEVER pushed to GitHub)
+local_overrides/*
+!local_overrides/README.md
+!local_overrides/recode_rules.example.py
+
 # Protect demo & example runtime data/outputs (keep .gitkeep)
 examples/**/data/*
 !examples/**/data/.gitkeep

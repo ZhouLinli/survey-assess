@@ -2,6 +2,8 @@
 
 供 `survey` 命令行工具、项目内轻量 `run.py`，以及在 Jupyter / 脚本中直接 `import survey_assess as sa` 调用。
 """
+import ast
+import builtins
 from collections import defaultdict
 from datetime import date, datetime
 from importlib.util import module_from_spec, spec_from_file_location
@@ -20,6 +22,23 @@ _IGNORE_DIR_NAMES = {
     "venv",
 }
 _IGNORE_FILE_NAMES = {".DS_Store", "Thumbs.db"}
+
+# --template 规则继承白名单：仅同步纯问卷规则文件与 step_options.py，
+# 绝不覆写 0_0filepath.py / 0_1contact.py / 0_2population.py / 0_4history.py / run.py 等骨架与年度路径文件。
+_INHERIT_RULE_FILES = (
+    "src/0.setup/0_1.1kept_col.py",
+    "src/0.setup/0_1.2name_qual.py",
+    "src/0.setup/0_1.3recode_options.py",
+    "src/0.setup/0_3.0setup_questions.py",
+    "src/0.setup/0_5.1nameOrder_sec.py",
+    "src/0.setup/0_6.2renameRegp_Q.py",
+    "src/0.setup/0_7tableau.py",
+    "src/0.setup/0_8viz.py",
+    "step_options.py",
+)
+_OPTIONAL_EXISTING_PATH_VARS = {"PDF_TEMPLATE", "REFERENCE_PPTX"}
+_UPPER_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+_BUILTIN_NAMES = set(dir(builtins))
 
 _META_PATTERNS = re.compile(
     r"(^|_|\s)(id|ppid|response\s*id|respondent|email|e-mail|start\s*date|end\s*date|"
@@ -74,7 +93,256 @@ def _infer_year(project_name: str, explicit_year: int | None) -> int:
 
 
 # ---------------------------------------------------------------------------
-# 1. 创建新项目（替代 cp -r / Cookiecutter）
+# 规则字典按变量名安全继承（AST 静态解析，不执行旧项目代码）
+# ---------------------------------------------------------------------------
+def _extract_top_level_vars(tree: ast.Module) -> dict[str, tuple[ast.AST, ast.AST]]:
+    """提取模块顶层的大写配置变量：{var_name: (stmt_node, value_node)}。"""
+    found: dict[str, tuple[ast.AST, ast.AST]] = {}
+    for stmt in tree.body:
+        if getattr(stmt, "col_offset", 0) != 0:
+            continue
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            name = stmt.targets[0].id
+            if _UPPER_VAR_RE.match(name):
+                found[name] = (stmt, stmt.value)
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
+            name = stmt.target.id
+            if _UPPER_VAR_RE.match(name):
+                found[name] = (stmt, stmt.value)
+    return found
+
+
+def _extract_imported_names(tree: ast.Module) -> set[str]:
+    """收集模块中导入的顶层名称（用于判断非字面量表达式如 lambda 是否自包含）。"""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name != "*":
+                    names.add(alias.asname or alias.name)
+    return names
+
+
+def _find_free_names(expr: ast.AST, allowed_globals: set[str]) -> set[str]:
+    """找出表达式中引用的外部自由变量名（排除 lambda 参数、推导式局部变量、内置名和已导入名）。"""
+    bound: set[str] = set()
+    loaded: set[str] = set()
+
+    def _collect_target_names(target: ast.AST) -> set[str]:
+        out: set[str] = set()
+        for n in ast.walk(target):
+            if isinstance(n, ast.Name):
+                out.add(n.id)
+        return out
+
+    def _visit(node: ast.AST, local_bound: set[str]):
+        if isinstance(node, ast.Lambda):
+            args = node.args
+            lam_bound = set(local_bound)
+            for a in (*args.posonlyargs, *args.args, *args.kwonlyargs):
+                lam_bound.add(a.arg)
+            if args.vararg:
+                lam_bound.add(args.vararg.arg)
+            if args.kwarg:
+                lam_bound.add(args.kwarg.arg)
+            for d in (*args.defaults, *(d for d in args.kw_defaults if d is not None)):
+                _visit(d, local_bound)
+            _visit(node.body, lam_bound)
+            return
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            comp_bound = set(local_bound)
+            for gen in node.generators:
+                _visit(gen.iter, comp_bound)
+                comp_bound |= _collect_target_names(gen.target)
+                for cond in gen.ifs:
+                    _visit(cond, comp_bound)
+            if isinstance(node, ast.DictComp):
+                _visit(node.key, comp_bound)
+                _visit(node.value, comp_bound)
+            else:
+                _visit(node.elt, comp_bound)
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id not in local_bound:
+                loaded.add(node.id)
+            return
+        for child in ast.iter_child_nodes(node):
+            _visit(child, local_bound)
+
+    _visit(expr, bound)
+    return loaded - _BUILTIN_NAMES - allowed_globals
+
+
+def _detect_mutated_vars(tree: ast.Module) -> set[str]:
+    """检测形如 RECODE.update(...) 或 RECODE[...] = ... 的顶层就地修改，便于提示人工复核。"""
+    mutated: set[str] = set()
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            func = stmt.value.func
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+                if _UPPER_VAR_RE.match(func.value.id):
+                    mutated.add(func.value.id)
+        elif isinstance(stmt, (ast.Assign, ast.AugAssign)):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            for t in targets:
+                if isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name):
+                    if _UPPER_VAR_RE.match(t.value.id):
+                        mutated.add(t.value.id)
+    return mutated
+
+
+def _try_literal_eval(node: ast.AST) -> tuple[bool, object]:
+    try:
+        return True, ast.literal_eval(node)
+    except (ValueError, SyntaxError):
+        return False, None
+
+
+def _inherit_single_rule_file(old_path: Path, new_path: Path, rel_label: str) -> dict:
+    """将旧项目规则文件中与新版同名的配置变量安全合并进新文件（保留新文件全部注释与新增默认项）。"""
+    result = {
+        "inherited": [],
+        "skipped_legacy": [],
+        "warnings": [],
+    }
+    if not old_path.is_file() or not new_path.is_file():
+        return result
+
+    old_text = old_path.read_text(encoding="utf-8")
+    new_text = new_path.read_text(encoding="utf-8")
+    try:
+        old_tree = ast.parse(old_text, filename=str(old_path))
+    except SyntaxError as exc:
+        result["warnings"].append(f"{rel_label} 在旧项目中存在语法错误（第 {exc.lineno} 行），已跳过自动继承。")
+        return result
+
+    new_tree = ast.parse(new_text, filename=str(new_path))
+    old_vars = _extract_top_level_vars(old_tree)
+    new_vars = _extract_top_level_vars(new_tree)
+    new_imports = _extract_imported_names(new_tree)
+    mutated_vars = _detect_mutated_vars(old_tree)
+
+    old_lines = old_text.splitlines(keepends=True)
+    new_lines = new_text.splitlines(keepends=True)
+
+    replacements: list[tuple[int, int, str, str]] = []  # (start_line, end_line, var_name, new_block)
+
+    for var_name, (old_stmt, old_val_node) in old_vars.items():
+        if var_name not in new_vars:
+            result["skipped_legacy"].append(var_name)
+            continue
+
+        new_stmt, new_val_node = new_vars[var_name]
+        old_is_lit, old_val = _try_literal_eval(old_val_node)
+        new_is_lit, new_val = _try_literal_eval(new_val_node)
+
+        if old_is_lit and new_is_lit:
+            if old_val == new_val:
+                continue
+            # 避免用旧项目的空值覆盖新版非空默认值（布尔开关除外）
+            if not isinstance(old_val, bool) and old_val in (None, "", [], {}, ()) and new_val not in (None, "", [], {}, ()):
+                continue
+            # 对机构母版路径类变量，若旧路径在当前电脑已不存在则跳过并提醒
+            if var_name in _OPTIONAL_EXISTING_PATH_VARS and isinstance(old_val, str) and old_val.strip():
+                if not Path(old_val).expanduser().is_file():
+                    result["warnings"].append(
+                        f"{rel_label} 的 {var_name} 指向不存在的路径（{old_val}），已保留默认值 None。"
+                    )
+                    continue
+        else:
+            # 非字面量表达式（如 DERIVED_ITEMS 中的 lambda）：确认无未定义外部依赖才安全迁移
+            allowed = new_imports | set(new_vars.keys())
+            free_names = _find_free_names(old_val_node, allowed)
+            if free_names:
+                names_str = ", ".join(sorted(free_names))
+                result["warnings"].append(
+                    f"{rel_label} 的 {var_name} 引用了旧文件自定义变量（{names_str}），为防报错已跳过，请按需手动复制。"
+                )
+                continue
+
+        old_block = "".join(old_lines[old_stmt.lineno - 1 : old_stmt.end_lineno])
+        if old_block and not old_block.endswith("\n"):
+            old_block += "\n"
+        replacements.append((new_stmt.lineno, new_stmt.end_lineno, var_name, old_block))
+
+        if var_name in mutated_vars:
+            result["warnings"].append(
+                f"{rel_label} 在旧项目中对 {var_name} 有额外 .update()/下标修改，已继承主定义，请手动复核动态修改部分。"
+            )
+
+    if replacements:
+        # 从文件底部向上替换，避免行号偏移
+        replacements.sort(key=lambda item: item[0], reverse=True)
+        updated_lines = list(new_lines)
+        for start_line, end_line, var_name, block in replacements:
+            updated_lines[start_line - 1 : end_line] = [block]
+            result["inherited"].append(var_name)
+        result["inherited"].reverse()
+        updated_text = "".join(updated_lines)
+        # 写入前先校验合并后的语法
+        ast.parse(updated_text, filename=str(new_path))
+        new_path.write_text(updated_text, encoding="utf-8")
+
+    return result
+
+
+def _inherit_rules_from_project(src_tpl: Path, target: Path) -> dict:
+    """从往年项目按白名单安全继承规则字典，并输出清晰报告。"""
+    inherited_by_file: dict[str, list[str]] = {}
+    skipped_legacy: list[str] = []
+    warnings: list[str] = []
+    infos: list[str] = []
+
+    for rel in _INHERIT_RULE_FILES:
+        old_p = src_tpl / rel
+        new_p = target / rel
+        res = _inherit_single_rule_file(old_p, new_p, rel)
+        if res["inherited"]:
+            inherited_by_file[rel] = res["inherited"]
+        for name in res["skipped_legacy"]:
+            skipped_legacy.append(f"{rel}:{name}")
+        warnings.extend(res["warnings"])
+
+    # 只读提示：如果旧项目自定义了非默认 ID（不自动覆盖 0_0filepath.py，但贴心提醒）
+    old_fp = src_tpl / "src" / "0.setup" / "0_0filepath.py"
+    if old_fp.is_file():
+        try:
+            old_fp_tree = ast.parse(old_fp.read_text(encoding="utf-8"))
+            old_fp_vars = _extract_top_level_vars(old_fp_tree)
+            if "ID" in old_fp_vars:
+                ok, old_id = _try_literal_eval(old_fp_vars["ID"][1])
+                if ok and isinstance(old_id, str) and old_id and old_id != "ppid":
+                    infos.append(f"旧项目 0_0filepath.py 使用了自定义 ID = {old_id!r}；新项目保留默认 'ppid'，如需沿用请手动修改。")
+        except SyntaxError:
+            pass
+
+    # 只读提示：如果旧项目存在本地单步覆写脚本（src/ 下非 0.setup / 9pdf / 10ppt / 11qual 的 .py）
+    old_src = src_tpl / "src"
+    if old_src.is_dir():
+        standard_dirs = {"0.setup", "9pdf", "10ppt", "11qual"}
+        custom_overrides = sorted(
+            p.relative_to(src_tpl).as_posix()
+            for p in old_src.rglob("*.py")
+            if p.relative_to(old_src).parts[0] not in standard_dirs and not p.name.startswith("._")
+        )
+        if custom_overrides:
+            preview = ", ".join(custom_overrides[:5])
+            suffix = f" 等共 {len(custom_overrides)} 个" if len(custom_overrides) > 5 else ""
+            infos.append(f"旧项目包含本地单步覆写脚本（{preview}{suffix}），未自动复制；如需沿用请人工核对后手动拷入。")
+
+    return {
+        "inherited_by_file": inherited_by_file,
+        "skipped_legacy": skipped_legacy,
+        "warnings": warnings,
+        "infos": infos,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 1. 创建新项目（新骨架 + 可选安全规则继承）
 # ---------------------------------------------------------------------------
 def new_project(
     name: str,
@@ -83,30 +351,43 @@ def new_project(
     dest: str | Path = ".",
     template_dir: str | Path | None = None,
 ) -> Path:
-    """基于内置极简模板或已有项目在指定目录创建一个干净的新问卷项目。
+    """基于内置最新版模板创建干净的新问卷项目；可选通过 template_dir 从往年项目安全继承规则字典。
+
+    设计原则（骨架与规则解耦）：
+    - 始终使用当前 survey-assess 包内置的最新模板创建项目骨架（保证 0_0filepath.py、run.py、
+      step_options.py 参数结构与文档 100% 对齐，绝不引入老版本缺字段或旧路径）。
+    - 当传入 template_dir 时，仅按白名单解析往年项目的规则文件（0_1.1 / 0_1.2 / 0_1.3 / 0_3.0 /
+      0_5.1 / 0_6.2 / 0_7 / 0_8 与 step_options.py），将同名且已配置的字典/列表参数注入新项目，
+      自动忽略旧项目里不对齐或已废弃的变量。
 
     参数：
     - name: 新项目文件夹名（如 "2026_student_survey"）
     - raw: 可选，原始问卷数据路径（.xlsx / .csv），自动复制到 data/ 并更新 RAW_FILE
     - year: 可选，调查年份整数（默认从项目名提取四位年份，否则取当年）
     - dest: 目标父目录（默认当前工作目录）
-    - template_dir: 可选，复用已有项目作为模板目录（保留其 src/0.setup 与 step_options.py，自动跳过 data/ 与 output/）
+    - template_dir: 可选，往年同类项目根目录，用于按白名单安全继承规则字典
     """
     if any(sep in name for sep in ("/", "\\")) or name in (".", ".."):
         raise ValueError(f"项目名不能包含路径分隔符：{name}")
 
-    src_tpl = Path(template_dir).expanduser().resolve() if template_dir else get_template_dir()
-    if not src_tpl.is_dir():
-        raise FileNotFoundError(f"--template 指定的模板目录不存在：{src_tpl}")
-    if not (src_tpl / "src" / "0.setup" / "0_0filepath.py").is_file():
-        raise ValueError(f"--template 目录缺少 src/0.setup/0_0filepath.py，不是有效的问卷项目：{src_tpl}")
+    builtin_tpl = get_template_dir()
+
+    src_rules_dir = None
+    if template_dir:
+        src_rules_dir = Path(template_dir).expanduser().resolve()
+        if not src_rules_dir.is_dir():
+            raise FileNotFoundError(f"--template 指定的项目目录不存在：{src_rules_dir}")
+        if not ((src_rules_dir / "src" / "0.setup").is_dir() or (src_rules_dir / "step_options.py").is_file()):
+            raise ValueError(
+                f"--template 目录未找到 src/0.setup/ 或 step_options.py，请传入往年问卷项目根目录：{src_rules_dir}"
+            )
 
     parent_dir = Path(dest).expanduser().resolve()
     parent_dir.mkdir(parents=True, exist_ok=True)
     target = parent_dir / name
     if target.exists():
         raise FileExistsError(f"目标目录已存在，为避免覆盖已中止：{target}")
-    if target == src_tpl or src_tpl in target.parents:
+    if src_rules_dir is not None and (target == src_rules_dir or src_rules_dir in target.parents):
         raise ValueError(f"新项目不能创建在模板目录内部，请使用 --dest 指定外部目录：{target}")
 
     raw_src = None
@@ -125,11 +406,12 @@ def new_project(
                 ignored.add(item)
             elif item.startswith("._") or item.startswith("~$") or item.endswith(".pyc"):
                 ignored.add(item)
-            elif src_path in (src_tpl / "data", src_tpl / "output") and item != ".gitkeep":
+            elif src_path in (builtin_tpl / "data", builtin_tpl / "output") and item != ".gitkeep":
                 ignored.add(item)
         return ignored
 
-    shutil.copytree(src_tpl, target, ignore=_ignore_filter)
+    # 1) 始终基于内置最新模板生成干净骨架
+    shutil.copytree(builtin_tpl, target, ignore=_ignore_filter)
     (target / "data").mkdir(exist_ok=True)
     (target / "output").mkdir(exist_ok=True)
     if not (target / "data" / ".gitkeep").exists():
@@ -137,7 +419,7 @@ def new_project(
     if not (target / "output" / ".gitkeep").exists():
         (target / "output" / ".gitkeep").write_text("", encoding="utf-8")
 
-    # 锁定 YEAR 整数，并按需复制原始导出文件
+    # 2) 锁定 YEAR 整数，并按需复制原始导出文件与更新 RAW_FILE
     fp_path = target / "src" / "0.setup" / "0_0filepath.py"
     fp_text = fp_path.read_text(encoding="utf-8")
     fp_text = re.sub(r"^YEAR\s*=.*$", f"YEAR = {year_val}", fp_text, flags=re.MULTILINE)
@@ -152,14 +434,34 @@ def new_project(
         )
     fp_path.write_text(fp_text, encoding="utf-8")
 
+    # 3) 若指定了 --template，仅按白名单继承规则字典与 step_options 参数
+    inherit_report = None
+    if src_rules_dir is not None:
+        inherit_report = _inherit_rules_from_project(src_rules_dir, target)
+
     print(f"=== 已创建新问卷项目：{target} ===")
-    if template_dir:
-        print(f"  [OK]   已复用模板项目：{src_tpl}（已自动跳过原 data/ 与 output/）")
     print(f"  [OK]   已锁定调查年份 YEAR = {year_val}")
     if raw_src is not None:
         print(f"  [OK]   已复制原始数据至 data/{raw_src.name} 并更新 RAW_FILE")
     else:
         print("  [NEXT] 请将原始导出文件放入新项目的 data/ 目录，并核对 src/0.setup/0_0filepath.py 的 RAW_FILE")
+
+    if inherit_report is not None:
+        print(f"  [OK]   已使用最新包骨架，并从 {src_rules_dir.name} 安全继承规则字典（未覆写 0_0filepath.py 与年度路径文件）")
+        if inherit_report["inherited_by_file"]:
+            for rel, var_list in inherit_report["inherited_by_file"].items():
+                print(f"         - {rel}：{', '.join(var_list)}")
+        else:
+            print("         - 未检测到与新版对齐的非空规则变量（若为极早期旧项目，请参考 README 手动迁移字典）")
+        if inherit_report["skipped_legacy"]:
+            preview = ", ".join(inherit_report["skipped_legacy"][:8])
+            more = f" 等共 {len(inherit_report['skipped_legacy'])} 项" if len(inherit_report["skipped_legacy"]) > 8 else ""
+            print(f"  [INFO] 已自动跳过旧项目中不对齐/已废弃的变量：{preview}{more}")
+        for info_msg in inherit_report["infos"]:
+            print(f"  [INFO] {info_msg}")
+        for warn_msg in inherit_report["warnings"]:
+            print(f"  [WARN] {warn_msg}")
+
     print("\n推荐接下来执行：")
     print(f"  cd {target}")
     print("  survey inspect               # 自动扫描列名并生成配置草稿")
@@ -207,7 +509,7 @@ def inspect_raw(project: str | Path = ".") -> dict:
     - output/0_raw_profile.csv : 全量列画像（非空率、唯一值数、最大字符长、样例值、建议角色）
     - output/0_setup_draft.txt : 可直接对照粘贴到 src/0.setup/ 的配置草稿
 
-    示例：sa.inspect_raw("./2026_MY_SURVEY")
+    示例：sa.inspect_raw("./2026_student_survey")
     """
     import pandas as pd
 
@@ -403,6 +705,9 @@ def check_project(project: str | Path = ".") -> int:
     try:
         import helperfunction
         oks.append(f"已连接核心库 helperfunction：{Path(helperfunction.__file__).resolve().parent}")
+        active_overrides = helperfunction.describe_active_local_overrides()
+        if active_overrides:
+            oks.append("已自动加载本地私有覆写（local_overrides/，已受 .gitignore 隔离）：" + "; ".join(active_overrides))
     except Exception as exc:
         errors.append(f"导入 helperfunction 失败：{exc}")
 
@@ -632,7 +937,7 @@ def run_pipeline(
     - dry_run: True 时仅打印本次执行计划及每步来源（内置共享 / 本地覆写），不实际运行
     - only_reg_prep: True 时跳过前 11 步，直接基于已生成的检查表运行第 12 步学生级回归准备
 
-    示例：sa.run_pipeline("./2026_MY_SURVEY", through=7)
+    示例：sa.run_pipeline("./2026_student_survey", through=7)
     """
     from helperfunction.pipeline import main as pipeline_main
 
@@ -656,3 +961,260 @@ def run_pipeline(
 def run_reg_prep(project: str | Path = ".", dry_run: bool = False):
     """快捷函数：跳过前 11 步，直接执行第 12 步学生级回归准备。"""
     return run_pipeline(project=project, dry_run=dry_run, only_reg_prep=True)
+
+
+# ---------------------------------------------------------------------------
+# 6. 10 秒一键体验：纯合成 60 人模拟问卷 + 名册（免真实数据端到端跑通）
+# ---------------------------------------------------------------------------
+def run_demo(
+    dest: str | Path = "./demo_survey_run",
+    n_students: int = 60,
+    seed: int = 2026,
+    run_stages: bool = True,
+) -> Path:
+    """生成纯合成模拟问卷与名册并跑通第 1–7 步（含 Wilson 95% 区间与 Fisher 回退）+ 第 12 步回归降维。
+
+    参数：
+    - dest: 演示项目输出目录（若已存在将自动中止以免误覆盖）
+    - n_students: 合成学生人数（默认 60 人，含小样本亚组以演示掩码与 Fisher 回退）
+    - seed: 随机种子（确保可完全复现）
+    - run_stages: True 时自动执行 inspect → check → run(--through 7) → reg-prep
+    """
+    import numpy as np
+    import pandas as pd
+
+    target = Path(dest).expanduser().resolve()
+    project_name = target.name
+    parent_dir = target.parent
+    project = new_project(name=project_name, year=2026, dest=parent_dir)
+
+    rng = np.random.default_rng(seed)
+    n = int(n_students)
+
+    # 1) 生成纯合成名册（含 4 名 Non-Matriculant 小样本亚组以触发 MASK_N=5 与 Fisher 精确检验）
+    ppids = [f"{1001 + i:06d}" for i in range(n)]
+    emails = [f"student{1001 + i:04d}@university.edu" for i in range(n)]
+
+    n_nm = min(4, max(2, n // 15))
+    rem = n - n_nm
+    classes = list(rng.choice(["FR", "SO", "JR", "SR"], size=rem, p=[0.32, 0.26, 0.22, 0.20])) + ["NM"] * n_nm
+    rng.shuffle(classes)
+    genders = rng.choice(["F", "M"], size=n, p=[0.54, 0.46])
+    res_comm = rng.choice(["R", "C"], size=n, p=[0.62, 0.38])
+
+    roster_df = pd.DataFrame({
+        "Institution email": emails,
+        "Class level": classes,
+        "Gender": genders,
+        "Residency": res_comm,
+    })
+    roster_path = project / "data" / "roster.xlsx"
+    roster_df.to_excel(roster_path, index=False)
+
+    # 2) 生成两因子潜变量，使第 12 步 PCA / Cronbach alpha / 相关性矩阵具有清晰结构
+    f_acad = rng.normal(0.0, 1.0, size=n) + np.where(res_comm == "R", 0.35, -0.25)
+    f_belong = rng.normal(0.0, 1.0, size=n) + np.where(res_comm == "R", 0.65, -0.55)
+
+    def _to_likert5(latent, labels):
+        z = latent + rng.normal(0.0, 0.45, size=n)
+        bins = np.digitize(z, [-1.2, -0.35, 0.35, 1.15])
+        return [labels[int(b)] for b in bins]
+
+    sat_labels = ["Very Dissatisfied", "Dissatisfied", "Neutral", "Satisfied", "Very Satisfied"]
+    agree_labels = ["Strongly Disagree", "Disagree", "Neutral", "Agree", "Strongly Agree"]
+
+    q_advising = _to_likert5(f_acad, sat_labels)
+    q_faculty = _to_likert5(f_acad + 0.15, sat_labels)
+    q_courses = _to_likert5(f_acad - 0.10, sat_labels)
+
+    q_belong = _to_likert5(f_belong, agree_labels)
+    q_peers = _to_likert5(f_belong + 0.10, agree_labels)
+    q_welcome = _to_likert5(f_belong - 0.05, agree_labels)
+
+    # 多选题（Alchemer 风格 "选项:题干"）
+    club_art = np.where(rng.random(n) < 0.38, "Art", None)
+    club_sports = np.where(rng.random(n) < (0.52 * (res_comm == "R") + 0.22 * (res_comm == "C")), "Sports", None)
+    club_vol = np.where(rng.random(n) < 0.44, "Volunteering", None)
+
+    # 连续数值题
+    study_hours = np.clip(np.round(14 + 3.2 * f_acad + rng.normal(0, 2.5, size=n)), 3, 35).astype(int)
+
+    # 开放题（定性评论，部分留空）
+    sample_comments = [
+        "Academic advising sessions were clear and helped me plan my degree roadmap.",
+        "More evening tutoring hours and quiet study rooms in the library would help commuters.",
+        "Faculty members are approachable and provide timely feedback on coursework.",
+        "Weekend campus events make it easier to meet peers and feel connected.",
+        "Parking availability near academic buildings could be improved for commuter students.",
+        "Orientation workshops gave me a strong start to the semester.",
+    ]
+    open_feedback = [
+        sample_comments[i % len(sample_comments)] if rng.random() < 0.72 else None
+        for i in range(n)
+    ]
+
+    raw_df = pd.DataFrame({
+        "Response ID": ppids,
+        "Student Email": emails,
+        "Advising satisfaction": q_advising,
+        "Faculty support satisfaction": q_faculty,
+        "Course quality satisfaction": q_courses,
+        "Sense of campus belonging": q_belong,
+        "Peer connection on campus": q_peers,
+        "Campus feels welcoming": q_welcome,
+        "Art:Campus clubs": club_art,
+        "Sports:Campus clubs": club_sports,
+        "Volunteering:Campus clubs": club_vol,
+        "Weekly study hours": study_hours,
+        "Open feedback": open_feedback,
+    })
+    raw_path = project / "data" / "raw.xlsx"
+    raw_df.to_excel(raw_path, index=False)
+
+    # 3) 预填可直接跑通的 src/0.setup/* 与 step_options.py
+    setup = project / "src" / "0.setup"
+
+    (setup / "0_0filepath.py").write_text(
+        """from pathlib import Path
+
+PROJECT = Path(__file__).resolve().parents[2]
+RAW_FILE = "raw.xlsx"
+SHEET = 0
+SURVEY_NAME = PROJECT.name
+YEAR = 2026
+ID = "ppid"
+
+CHARTS = False
+REPORT_FORMATS = ()
+SLIDES = False
+REG_PREP = True
+""",
+        encoding="utf-8",
+    )
+
+    (setup / "0_1.1kept_col.py").write_text(
+        """FIRST_QUESTION = "Advising satisfaction"
+KEEP = ["Response ID", "Student Email"]
+EXCLUDE = []
+RENAME = {"Response ID": "ppid", "Student Email": "email"}
+PROTECTED = ["email"]
+from helperfunction import MIN_ROW_VALUES, MIN_COL_VALUES
+""",
+        encoding="utf-8",
+    )
+
+    (setup / "0_1.2name_qual.py").write_text(
+        """QUAL_COLUMNS = ["Open feedback"]
+QUANT_COLUMNS = []
+QUAL_PATTERNS = []
+from helperfunction import MAX_ANSWER_LENGTH
+""",
+        encoding="utf-8",
+    )
+
+    (setup / "0_1.3recode_options.py").write_text(
+        """from helperfunction import USE_DEFAULT_RECODE
+
+RECODE = {}
+RECODE_EXCLUDE = []
+COLUMN_RENAME = {}
+LOGIC_PATTERNS = []
+RECODE_PROFILE = "example_student_satisfaction"
+RECODE_BY_QUESTION = {}
+""",
+        encoding="utf-8",
+    )
+
+    (setup / "0_2population.py").write_text(
+        """POP_FILE = "roster.xlsx"
+POP_KEY = "email"
+SURVEY_KEY = "email"
+EMAIL_KEY = True
+POP_RENAME = {
+    "Institution email": "email",
+    "Class level": "class",
+    "Gender": "gender",
+    "Residency": "res_comm",
+}
+POP_COLUMNS = ["class", "gender", "res_comm"]
+POP_VALUES = {}
+LOOKUP_FILE = None
+LOOKUP_KEY = "curriculum"
+GROUP_COLUMNS = []
+SKIP_QUESTIONS = ["email"]
+from helperfunction import USE_POP_DEFAULTS
+POP_DERIVED = {}
+""",
+        encoding="utf-8",
+    )
+
+    (setup / "0_3.0setup_questions.py").write_text(
+        """MULTI = {
+    "Campus clubs": ["Art:Campus clubs", "Sports:Campus clubs", "Volunteering:Campus clubs"],
+}
+MULTI_LABEL = False
+from helperfunction import FILL_UNCHECKED, AUTO_OPTIONS, DEDUP_KEEP
+NUMERIC = ["Weekly study hours"]
+""",
+        encoding="utf-8",
+    )
+
+    (setup / "0_5.1nameOrder_sec.py").write_text(
+        """from helperfunction import ANSWER_ORDER, GROUP_ORDER, SUBANSWER_ORDER
+SECTIONS = {
+    "1.Academic Support": ["advising", "faculty", "course", "study"],
+    "2.Campus Belonging": ["belonging", "peer", "welcoming", "clubs"],
+}
+""",
+        encoding="utf-8",
+    )
+
+    (setup / "0_7tableau.py").write_text(
+        """from helperfunction import MASK_N, WILSON_UNSTABLE_PP, USE_FISHER_FALLBACK
+
+TEST_GROUPS = ["Res Comm", "Class"]
+PRACTICAL_GROUPS = ["Res Comm", "Class"]
+INCLUDE_GROUPS = []
+GROUP_LABELS = {"Res Comm": "Residency", "Class": "Class Level"}
+""",
+        encoding="utf-8",
+    )
+
+    opts_path = project / "step_options.py"
+    opts_txt = opts_path.read_text(encoding="utf-8")
+    opts_txt = opts_txt.replace(
+        "REG_COMPOSITES = {}",
+        """REG_COMPOSITES = {
+    "dim_academic_support": [
+        "Advising satisfaction",
+        "Faculty support satisfaction",
+        "Course quality satisfaction",
+    ],
+    "dim_campus_belonging": [
+        "Sense of campus belonging",
+        "Peer connection on campus",
+        "Campus feels welcoming",
+    ],
+}""",
+    )
+    opts_path.write_text(opts_txt, encoding="utf-8")
+
+    print(f"\n=== 已生成纯合成 60 人模拟演示项目：{project} ===")
+    print("  [OK]   data/raw.xlsx (60 名合成学生：6 个李克特量表题 + 1 组多选题 + 1 个数值题 + 1 个开放题)")
+    print("  [OK]   data/roster.xlsx (合成学生名册：含小样本亚组以验证 MASK_N=5 与 Fisher 回退)")
+
+    if run_stages:
+        inspect_raw(project)
+        rc = check_project(project)
+        if rc != 0:
+            raise RuntimeError("Demo 体检未通过，请检查上方输出。")
+        run_pipeline(project, through=7)
+        run_reg_prep(project)
+        print("\n=== 10 秒快速体验已完成！核心产出如下 ===")
+        print(f"  - 原始列画像与草稿  : {project / 'output' / '0_raw_profile.csv'}")
+        print(f"  - Tableau 统计宽表  : {project / 'output' / '7.1tableau.xlsx'} (含 Wilson 95% 区间 + Fisher 回退)")
+        print(f"  - 降维与信度诊断指南: {project / 'output' / '12_reg_prep_guide.txt'}")
+        print(f"  - 学生级回归宽表    : {project / 'output' / '12_student_regression_ready.xlsx'}")
+        print(f"  - 学生级回归 CSV    : {project / 'output' / '12_student_features.csv'}")
+
+    return project

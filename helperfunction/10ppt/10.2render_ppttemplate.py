@@ -6,12 +6,14 @@ import shutil
 import subprocess
 import tempfile
 import yaml
-
+from helperfunction import resolve_local_asset
 
 
 def render_slides(notebook, image_dir, output, reference=None):
     """
-    读取 10.1dynamic.ipynb 内的 survey_title、author、author_email、slides 字面值。每页为 {title, points, image}。从项目 output 查找图；找不到即报错。用 Quarto 输出可编辑 pptx，默认母版见 assets/reference.pptx，reference 可传项目自选母版。
+    读取 10.1dynamic.ipynb 内的 survey_title、author、author_email、slides 字面值。每页为 {title, points, image}。
+    从项目 output 查找图；找不到即报错。用 Quarto 输出可编辑 pptx。
+    母版优先级：显式 reference → local_overrides/assets/reference.pptx → 内置中性 assets/reference.pptx。
 
     调用位置：template_alchemer/src/10ppt/10.2render_ppttemplate.py。
     """
@@ -33,7 +35,12 @@ def render_slides(notebook, image_dir, output, reference=None):
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         ppt = {"incremental": True}
-        ppt["reference-doc"] = str(Path(reference).resolve() if reference else Path(__file__).parent / "assets/reference.pptx")
+        ref_doc = (
+            Path(reference).expanduser().resolve()
+            if reference
+            else resolve_local_asset("reference.pptx", Path(__file__).parent / "assets/reference.pptx")
+        )
+        ppt["reference-doc"] = str(ref_doc)
         header = {"title": title, "author": [config[k] for k in ("author", "author_email") if config.get(k)], "format": {"pptx": ppt}}
         content = ["---", yaml.safe_dump(header, allow_unicode=True, sort_keys=False), "---", ""]
         for index, slide in enumerate(config["slides"]):

@@ -202,6 +202,12 @@ _MODULES['run_reduce_explore'] = '12.reg_prep/12.2reduce_explore.py'
 _MODULES['build_student_feature_table'] = '12.reg_prep/12.3build_student_features.py'
 _MODULES['run_build_student_features'] = '12.reg_prep/12.3build_student_features.py'
 
+# 本地私有覆写自动解析器（local_overrides/，默认已被 .gitignore 忽略）
+_MODULES['get_local_overrides_dir'] = 'local_overrides.py'
+_MODULES['resolve_local_asset'] = 'local_overrides.py'
+_MODULES['load_local_recode_overrides'] = 'local_overrides.py'
+_MODULES['describe_active_local_overrides'] = 'local_overrides.py'
+
 @lru_cache(maxsize=None)
 def _module(relative_path):
     """内部加载器。由 __getattr__ 调用；每进程只加载一次编号文件，返回 Python 模块。"""

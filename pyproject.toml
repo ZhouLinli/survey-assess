@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "survey-assess"
-version = "1.0.0"
+version = "1.1.0"
 description = "End-to-end Institutional Research survey analysis pipeline, privacy-aware statistical testing (Wilson 95% CI + Fisher fallback), and student-level regression feature preparation."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -83,7 +83,7 @@ include-package-data = true
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["survey_assess*", "helperfunction*"]
-exclude = ["examples*", "tests*", "docs*"]
+exclude = ["examples*", "tests*", "docs*", "local_overrides*"]
 
 [tool.setuptools.package-data]
 helperfunction = [
