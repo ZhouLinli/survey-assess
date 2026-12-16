@@ -83,23 +83,31 @@ def new_project(
     dest: str | Path = ".",
     template_dir: str | Path | None = None,
 ) -> Path:
-    """基于内置极简模板在指定目录创建一个干净的新问卷项目。
+    """基于内置极简模板或已有项目在指定目录创建一个干净的新问卷项目。
 
     参数：
     - name: 新项目文件夹名（如 "2026_student_survey"）
     - raw: 可选，原始问卷数据路径（.xlsx / .csv），自动复制到 data/ 并更新 RAW_FILE
     - year: 可选，调查年份整数（默认从项目名提取四位年份，否则取当年）
     - dest: 目标父目录（默认当前工作目录）
+    - template_dir: 可选，复用已有项目作为模板目录（保留其 src/0.setup 与 step_options.py，自动跳过 data/ 与 output/）
     """
     if any(sep in name for sep in ("/", "\\")) or name in (".", ".."):
         raise ValueError(f"项目名不能包含路径分隔符：{name}")
 
     src_tpl = Path(template_dir).expanduser().resolve() if template_dir else get_template_dir()
+    if not src_tpl.is_dir():
+        raise FileNotFoundError(f"--template 指定的模板目录不存在：{src_tpl}")
+    if not (src_tpl / "src" / "0.setup" / "0_0filepath.py").is_file():
+        raise ValueError(f"--template 目录缺少 src/0.setup/0_0filepath.py，不是有效的问卷项目：{src_tpl}")
+
     parent_dir = Path(dest).expanduser().resolve()
     parent_dir.mkdir(parents=True, exist_ok=True)
     target = parent_dir / name
     if target.exists():
         raise FileExistsError(f"目标目录已存在，为避免覆盖已中止：{target}")
+    if target == src_tpl or src_tpl in target.parents:
+        raise ValueError(f"新项目不能创建在模板目录内部，请使用 --dest 指定外部目录：{target}")
 
     raw_src = None
     if raw:
@@ -145,6 +153,8 @@ def new_project(
     fp_path.write_text(fp_text, encoding="utf-8")
 
     print(f"=== 已创建新问卷项目：{target} ===")
+    if template_dir:
+        print(f"  [OK]   已复用模板项目：{src_tpl}（已自动跳过原 data/ 与 output/）")
     print(f"  [OK]   已锁定调查年份 YEAR = {year_val}")
     if raw_src is not None:
         print(f"  [OK]   已复制原始数据至 data/{raw_src.name} 并更新 RAW_FILE")
@@ -190,7 +200,15 @@ def _looks_numeric(non_null_series) -> bool:
 
 
 def inspect_raw(project: str | Path = ".") -> dict:
-    """只读扫描项目 data/ 下的 RAW_FILE，导出 output/0_raw_profile.csv 与 output/0_setup_draft.txt。"""
+    """只读扫描项目 data/ 下的 RAW_FILE，不修改任何原始数据。
+
+    自动识别疑似唯一 ID 列、首题位置、开放题、数值题与多选题组（同时兼容 Alchemer
+    的 "选项:题干" 与 Qualtrics 的 "题干 - 选项"），并导出：
+    - output/0_raw_profile.csv : 全量列画像（非空率、唯一值数、最大字符长、样例值、建议角色）
+    - output/0_setup_draft.txt : 可直接对照粘贴到 src/0.setup/ 的配置草稿
+
+    示例：sa.inspect_raw("./2026_MY_SURVEY")
+    """
     import pandas as pd
 
     proj = Path(project).expanduser().resolve()
@@ -363,7 +381,13 @@ def inspect_raw(project: str | Path = ".") -> dict:
 # 3. 开跑前体检
 # ---------------------------------------------------------------------------
 def check_project(project: str | Path = ".") -> int:
-    """检查项目配置语法、参数类型、数据/母版文件存在性与常见踩坑，返回 0 表示通过、1 表示失败。"""
+    """开跑前全量体检（只读检查，不修改任何文件）。
+
+    检查项包括：Python 版本、helperfunction 连通性、src/0.setup/ 与 step_options.py 语法与
+    参数类型、RAW_FILE/名册/历史表/母版文件存在性、动态 YEAR 漂移预警、以及第 9/10 步
+    Notebook 是否仍保留默认占位文字。
+    返回 0 表示体检通过（允许含 WARN 提醒），返回 1 表示存在必须先修复的 FAIL 错误。
+    """
     proj = Path(project).expanduser().resolve()
     errors: list[str] = []
     warnings: list[str] = []
@@ -456,7 +480,7 @@ def check_project(project: str | Path = ".") -> int:
         for label in ("HISTORY_FILE", "QA_MAP_FILE"):
             p = _resolve_data_file(proj, getattr(hist, label, None))
             if p is not None and not p.is_file():
-                errors.append(f"0_4history.py 的 {label} 不存在：{p}")
+                errors.append(f"0_4history.py 的 {label} 文件不存在：{p}")
 
     setup_type_rules = [
         ("0_1.1kept_col.py", {"KEEP": list, "EXCLUDE": list, "RENAME": dict, "PROTECTED": list}),
@@ -600,7 +624,16 @@ def run_pipeline(
     dry_run: bool = False,
     only_reg_prep: bool = False,
 ):
-    """在 Python 脚本或 Jupyter Notebook 中直接运行项目流水线。"""
+    """在 Python 脚本或 Jupyter Notebook 中直接驱动项目流水线。
+
+    参数：
+    - project: 项目文件夹路径（默认当前目录 "."）
+    - through: 运行到第几阶段（1–12，常用 1=拆洗检查、7=Tableau 表、8=含图表、12=含回归准备）
+    - dry_run: True 时仅打印本次执行计划及每步来源（内置共享 / 本地覆写），不实际运行
+    - only_reg_prep: True 时跳过前 11 步，直接基于已生成的检查表运行第 12 步学生级回归准备
+
+    示例：sa.run_pipeline("./2026_MY_SURVEY", through=7)
+    """
     from helperfunction.pipeline import main as pipeline_main
 
     proj = Path(project).expanduser().resolve()
@@ -623,260 +656,3 @@ def run_pipeline(
 def run_reg_prep(project: str | Path = ".", dry_run: bool = False):
     """快捷函数：跳过前 11 步，直接执行第 12 步学生级回归准备。"""
     return run_pipeline(project=project, dry_run=dry_run, only_reg_prep=True)
-
-
-# ---------------------------------------------------------------------------
-# 6. 10 秒一键体验：纯合成 60 人模拟问卷 + 名册（免真实数据端到端跑通）
-# ---------------------------------------------------------------------------
-def run_demo(
-    dest: str | Path = "./demo_survey_run",
-    n_students: int = 60,
-    seed: int = 2026,
-    run_stages: bool = True,
-) -> Path:
-    """生成纯合成模拟问卷与名册并跑通第 1–7 步（含 Wilson 95% 区间与 Fisher 回退）+ 第 12 步回归降维。
-
-    参数：
-    - dest: 演示项目输出目录（若已存在将自动中止以免误覆盖）
-    - n_students: 合成学生人数（默认 60 人，含小样本亚组以演示掩码与 Fisher 回退）
-    - seed: 随机种子（确保可完全复现）
-    - run_stages: True 时自动执行 inspect → check → run(--through 7) → reg-prep
-    """
-    import numpy as np
-    import pandas as pd
-
-    target = Path(dest).expanduser().resolve()
-    project_name = target.name
-    parent_dir = target.parent
-    project = new_project(name=project_name, year=2026, dest=parent_dir)
-
-    rng = np.random.default_rng(seed)
-    n = int(n_students)
-
-    # 1) 生成纯合成名册（含 4 名 Non-Matriculant 小样本亚组以触发 MASK_N=5 与 Fisher 精确检验）
-    ppids = [f"{1001 + i:06d}" for i in range(n)]
-    emails = [f"student{1001 + i:04d}@university.edu" for i in range(n)]
-
-    n_nm = min(4, max(2, n // 15))
-    rem = n - n_nm
-    classes = list(rng.choice(["FR", "SO", "JR", "SR"], size=rem, p=[0.32, 0.26, 0.22, 0.20])) + ["NM"] * n_nm
-    rng.shuffle(classes)
-    genders = rng.choice(["F", "M"], size=n, p=[0.54, 0.46])
-    res_comm = rng.choice(["R", "C"], size=n, p=[0.62, 0.38])
-
-    roster_df = pd.DataFrame({
-        "Institution email": emails,
-        "Class level": classes,
-        "Gender": genders,
-        "Residency": res_comm,
-    })
-    roster_path = project / "data" / "roster.xlsx"
-    roster_df.to_excel(roster_path, index=False)
-
-    # 2) 生成两因子潜变量，使第 12 步 PCA / Cronbach alpha / 相关性矩阵具有清晰结构
-    f_acad = rng.normal(0.0, 1.0, size=n) + np.where(res_comm == "R", 0.35, -0.25)
-    f_belong = rng.normal(0.0, 1.0, size=n) + np.where(res_comm == "R", 0.65, -0.55)
-
-    def _to_likert5(latent, labels):
-        z = latent + rng.normal(0.0, 0.45, size=n)
-        bins = np.digitize(z, [-1.2, -0.35, 0.35, 1.15])
-        return [labels[int(b)] for b in bins]
-
-    sat_labels = ["Very Dissatisfied", "Dissatisfied", "Neutral", "Satisfied", "Very Satisfied"]
-    agree_labels = ["Strongly Disagree", "Disagree", "Neutral", "Agree", "Strongly Agree"]
-
-    q_advising = _to_likert5(f_acad, sat_labels)
-    q_faculty = _to_likert5(f_acad + 0.15, sat_labels)
-    q_courses = _to_likert5(f_acad - 0.10, sat_labels)
-
-    q_belong = _to_likert5(f_belong, agree_labels)
-    q_peers = _to_likert5(f_belong + 0.10, agree_labels)
-    q_welcome = _to_likert5(f_belong - 0.05, agree_labels)
-
-    # 多选题（Alchemer 风格 "选项:题干"）
-    club_art = np.where(rng.random(n) < 0.38, "Art", None)
-    club_sports = np.where(rng.random(n) < (0.52 * (res_comm == "R") + 0.22 * (res_comm == "C")), "Sports", None)
-    club_vol = np.where(rng.random(n) < 0.44, "Volunteering", None)
-
-    # 连续数值题
-    study_hours = np.clip(np.round(14 + 3.2 * f_acad + rng.normal(0, 2.5, size=n)), 3, 35).astype(int)
-
-    # 开放题（定性评论，部分留空）
-    sample_comments = [
-        "Academic advising sessions were clear and helped me plan my degree roadmap.",
-        "More evening tutoring hours and quiet study rooms in the library would help commuters.",
-        "Faculty members are approachable and provide timely feedback on coursework.",
-        "Weekend campus events make it easier to meet peers and feel connected.",
-        "Parking availability near academic buildings could be improved for commuter students.",
-        "Orientation workshops gave me a strong start to the semester.",
-    ]
-    open_feedback = [
-        sample_comments[i % len(sample_comments)] if rng.random() < 0.72 else None
-        for i in range(n)
-    ]
-
-    raw_df = pd.DataFrame({
-        "Response ID": ppids,
-        "Student Email": emails,
-        "Advising satisfaction": q_advising,
-        "Faculty support satisfaction": q_faculty,
-        "Course quality satisfaction": q_courses,
-        "Sense of campus belonging": q_belong,
-        "Peer connection on campus": q_peers,
-        "Campus feels welcoming": q_welcome,
-        "Art:Campus clubs": club_art,
-        "Sports:Campus clubs": club_sports,
-        "Volunteering:Campus clubs": club_vol,
-        "Weekly study hours": study_hours,
-        "Open feedback": open_feedback,
-    })
-    raw_path = project / "data" / "raw.xlsx"
-    raw_df.to_excel(raw_path, index=False)
-
-    # 3) 预填可直接跑通的 src/0.setup/* 与 step_options.py
-    setup = project / "src" / "0.setup"
-
-    (setup / "0_0filepath.py").write_text(
-        """from pathlib import Path
-
-PROJECT = Path(__file__).resolve().parents[2]
-RAW_FILE = "raw.xlsx"
-SHEET = 0
-SURVEY_NAME = PROJECT.name
-YEAR = 2026
-ID = "ppid"
-
-CHARTS = False
-REPORT_FORMATS = ()
-SLIDES = False
-REG_PREP = True
-""",
-        encoding="utf-8",
-    )
-
-    (setup / "0_1.1kept_col.py").write_text(
-        """FIRST_QUESTION = "Advising satisfaction"
-KEEP = ["Response ID", "Student Email"]
-EXCLUDE = []
-RENAME = {"Response ID": "ppid", "Student Email": "email"}
-PROTECTED = ["email"]
-from helperfunction import MIN_ROW_VALUES, MIN_COL_VALUES
-""",
-        encoding="utf-8",
-    )
-
-    (setup / "0_1.2name_qual.py").write_text(
-        """QUAL_COLUMNS = ["Open feedback"]
-QUANT_COLUMNS = []
-QUAL_PATTERNS = []
-from helperfunction import MAX_ANSWER_LENGTH
-""",
-        encoding="utf-8",
-    )
-
-    (setup / "0_1.3recode_options.py").write_text(
-        """from helperfunction import USE_DEFAULT_RECODE
-
-RECODE = {}
-RECODE_EXCLUDE = []
-COLUMN_RENAME = {}
-LOGIC_PATTERNS = []
-RECODE_PROFILE = "example_student_satisfaction"
-RECODE_BY_QUESTION = {}
-""",
-        encoding="utf-8",
-    )
-
-    (setup / "0_2population.py").write_text(
-        """POP_FILE = "roster.xlsx"
-POP_KEY = "email"
-SURVEY_KEY = "email"
-EMAIL_KEY = True
-POP_RENAME = {
-    "Institution email": "email",
-    "Class level": "class",
-    "Gender": "gender",
-    "Residency": "res_comm",
-}
-POP_COLUMNS = ["class", "gender", "res_comm"]
-POP_VALUES = {}
-LOOKUP_FILE = None
-LOOKUP_KEY = "curriculum"
-GROUP_COLUMNS = []
-SKIP_QUESTIONS = ["email"]
-from helperfunction import USE_POP_DEFAULTS
-POP_DERIVED = {}
-""",
-        encoding="utf-8",
-    )
-
-    (setup / "0_3.0setup_questions.py").write_text(
-        """MULTI = {
-    "Campus clubs": ["Art:Campus clubs", "Sports:Campus clubs", "Volunteering:Campus clubs"],
-}
-MULTI_LABEL = False
-from helperfunction import FILL_UNCHECKED, AUTO_OPTIONS, DEDUP_KEEP
-NUMERIC = ["Weekly study hours"]
-""",
-        encoding="utf-8",
-    )
-
-    (setup / "0_5.1nameOrder_sec.py").write_text(
-        """from helperfunction import ANSWER_ORDER, GROUP_ORDER, SUBANSWER_ORDER
-SECTIONS = {
-    "1.Academic Support": ["advising", "faculty", "course", "study"],
-    "2.Campus Belonging": ["belonging", "peer", "welcoming", "clubs"],
-}
-""",
-        encoding="utf-8",
-    )
-
-    (setup / "0_7tableau.py").write_text(
-        """from helperfunction import MASK_N, WILSON_UNSTABLE_PP, USE_FISHER_FALLBACK
-
-TEST_GROUPS = ["Res Comm", "Class"]
-PRACTICAL_GROUPS = ["Res Comm", "Class"]
-INCLUDE_GROUPS = []
-GROUP_LABELS = {"Res Comm": "Residency", "Class": "Class Level"}
-""",
-        encoding="utf-8",
-    )
-
-    opts_path = project / "step_options.py"
-    opts_txt = opts_path.read_text(encoding="utf-8")
-    opts_txt = opts_txt.replace(
-        "REG_COMPOSITES = {}",
-        """REG_COMPOSITES = {
-    "dim_academic_support": [
-        "Advising satisfaction",
-        "Faculty support satisfaction",
-        "Course quality satisfaction",
-    ],
-    "dim_campus_belonging": [
-        "Sense of campus belonging",
-        "Peer connection on campus",
-        "Campus feels welcoming",
-    ],
-}""",
-    )
-    opts_path.write_text(opts_txt, encoding="utf-8")
-
-    print(f"\n=== 已生成纯合成 60 人模拟演示项目：{project} ===")
-    print("  [OK]   data/raw.xlsx (60 名合成学生：6 个李克特量表题 + 1 组多选题 + 1 个数值题 + 1 个开放题)")
-    print("  [OK]   data/roster.xlsx (合成学生名册：含小样本亚组以验证 MASK_N=5 与 Fisher 回退)")
-
-    if run_stages:
-        inspect_raw(project)
-        rc = check_project(project)
-        if rc != 0:
-            raise RuntimeError("Demo 体检未通过，请检查上方输出。")
-        run_pipeline(project, through=7)
-        run_reg_prep(project)
-        print("\n=== 10 秒快速体验已完成！核心产出如下 ===")
-        print(f"  - 原始列画像与草稿  : {project / 'output' / '0_raw_profile.csv'}")
-        print(f"  - Tableau 统计宽表  : {project / 'output' / '7.1tableau.xlsx'} (含 Wilson 95% 区间 + Fisher 回退)")
-        print(f"  - 降维与信度诊断指南: {project / 'output' / '12_reg_prep_guide.txt'}")
-        print(f"  - 学生级回归宽表    : {project / 'output' / '12_student_regression_ready.xlsx'}")
-        print(f"  - 学生级回归 CSV    : {project / 'output' / '12_student_features.csv'}")
-
-    return project

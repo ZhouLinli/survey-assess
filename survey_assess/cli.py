@@ -1,13 +1,12 @@
 """全局命令行工具 `survey` 与项目内 `run.py` 统一入口。
 
 全局命令示例（任意目录可用）：
-  survey new 2026_student_survey [--raw path/to/raw.xlsx] [--year 2026] [--dest .]
+  survey new 2026_MY_SURVEY [--raw path/to/raw.xlsx] [--year 2026] [--dest .] [--template path/to/prev_project]
   survey inspect [project_dir]
   survey check [project_dir]
   survey run [project_dir] [--through 7] [--dry-run] [--only-reg-prep]
   survey reg-prep [project_dir] [--dry-run]
   survey status [project_dir]
-  survey demo [--dest ./demo_survey_run] [--n 60]
   survey list
 """
 import argparse
@@ -20,7 +19,6 @@ from .project_ops import (
     list_steps,
     new_project,
     project_status,
-    run_demo,
     run_pipeline,
     run_reg_prep,
 )
@@ -34,11 +32,16 @@ def _build_global_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     # survey new
-    p_new = sub.add_parser("new", help="基于内置极简模板创建干净的新问卷项目")
+    p_new = sub.add_parser("new", help="基于内置极简模板或已有项目创建干净的新问卷项目")
     p_new.add_argument("name", help="新项目文件夹名（如 2026_student_survey）")
     p_new.add_argument("--raw", default=None, help="可选：原始数据文件路径（xlsx/csv），自动拷入 data/ 并更新 RAW_FILE")
     p_new.add_argument("--year", type=int, default=None, help="可选：调查年份整数（默认从项目名推断或取当年）")
     p_new.add_argument("--dest", default=".", help="可选：目标父目录（默认当前目录）")
+    p_new.add_argument(
+        "--template",
+        default=None,
+        help="可选：复用已有项目作为模板目录（保留其 src/0.setup 与 step_options.py，自动跳过 data/ 与 output/）",
+    )
 
     # survey inspect
     p_ins = sub.add_parser("inspect", help="只读扫描原始问卷，导出列画像与配置草稿")
@@ -65,13 +68,6 @@ def _build_global_parser() -> argparse.ArgumentParser:
     p_st = sub.add_parser("status", help="查看当前项目 data/ 与 output/ 产出进度")
     p_st.add_argument("project", nargs="?", default=".", help="项目目录（默认当前目录）")
 
-    # survey demo
-    p_demo = sub.add_parser("demo", help="10 秒一键体验：生成纯合成 60 人模拟问卷并跑通第 1–7 步 + 第 12 步")
-    p_demo.add_argument("--dest", default="./demo_survey_run", help="演示项目输出目录（默认 ./demo_survey_run）")
-    p_demo.add_argument("--n", type=int, default=60, help="合成学生人数（默认 60）")
-    p_demo.add_argument("--seed", type=int, default=2026, help="随机种子（默认 2026）")
-    p_demo.add_argument("--setup-only", action="store_true", help="仅生成合成数据与配置，不自动执行流水线")
-
     # survey list
     sub.add_parser("list", help="列出全部流水线步骤编号")
 
@@ -85,7 +81,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if ns.command == "new":
-            new_project(name=ns.name, raw=ns.raw, year=ns.year, dest=ns.dest)
+            new_project(
+                name=ns.name,
+                raw=ns.raw,
+                year=ns.year,
+                dest=ns.dest,
+                template_dir=ns.template,
+            )
             return 0
         if ns.command == "inspect":
             inspect_raw(ns.project)
@@ -108,9 +110,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if ns.command == "status":
             return project_status(ns.project)
-        if ns.command == "demo":
-            run_demo(dest=ns.dest, n_students=ns.n, seed=ns.seed, run_stages=not ns.setup_only)
-            return 0
         if ns.command == "list":
             print("\n".join(list_steps()))
             return 0
@@ -131,10 +130,17 @@ def run_project_entry(project_dir: str | Path, argv: list[str] | None = None) ->
         p.add_argument("--raw", default=None)
         p.add_argument("--year", type=int, default=None)
         p.add_argument("--dest", default=None)
+        p.add_argument("--template", default=None)
         ns = p.parse_args(args[1:])
         dest = ns.dest if ns.dest else str(proj.parent)
         try:
-            new_project(name=ns.name, raw=ns.raw, year=ns.year, dest=dest)
+            new_project(
+                name=ns.name,
+                raw=ns.raw,
+                year=ns.year,
+                dest=dest,
+                template_dir=ns.template,
+            )
             return 0
         except (FileNotFoundError, FileExistsError, ValueError) as exc:
             print(f"[FAIL] {exc}", file=sys.stderr)
