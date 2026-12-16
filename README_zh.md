@@ -262,6 +262,7 @@ survey status             # 查看当前产出进度与下一步建议
 > **隐私与剔除列 Best Practice**：多余系统 ID（`Response ID`）、直接标识符/个资列（`First Name`、`Last Name`，以及未配置名册 `POP_FILE` 时的 `Email`）和平台无价值元数据（`Time Started`、`IP Address`、`Country`、`Is Manager`、`Job Title`、`Source` 等）**建议直接剔除，不要写入 `1.2qual.csv`（开放题评论专用）也不要另建 Excel 留存个资副本**，以减少敏感数据扩散；列名级审计记录留在 `0_raw_profile.csv` 与 `1.1_0select_col_prep.xlsx` 中即可。
 
 | **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` 之前 | 自动按 `PPID_VALUE_PATTERN`（默认 `^P0000`，其他机构可在 `0_1.1kept_col.py` 覆盖）识别 `ppid`、自动剔除平台稀疏元数据（`Time Started`/`IP Address`/`Is Manager`/`Job Title`/`Source` 等）及多余唯一 ID，并提示仍可加进 `EXCLUDE` 的候选列。 |
+| **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan.py` | 定性/定量分流核查表（`decision`、`reason`、`unique_n`、`unique_ratio`）；综合题干自述/填写语气（`Please specify`、`self-describe`、`Write In`、`::`）、超长文本与非数值自由文本（`>10` 个任意取值或小样本多词句）自动归入 `1.2qual.csv`，同时保护纯勾选列与数值题。 |
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` 之前 | 完整输出 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values` 一览表；自动标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp.py` 之前 | 名册与问卷字段重名、名册主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q.py` 与 `3.0_3dedupppid.py` 之前 | `MULTI`/`NUMERIC` 列名找不到（自动模糊推荐 `1.5clear_q.csv` 中最接近的真实列名）、数值列含非法文本、`ID` 缺失/空值及重复提交去重提示。 |

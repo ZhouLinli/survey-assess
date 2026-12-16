@@ -30,6 +30,7 @@ def clean_single_colname(col, protected=()):
     ).strip()
     new_col = new_col.replace("on-campus", "on campus")
     new_col = new_col.replace("off-campus", "off campus")
+    new_col = re.sub(r":{2,}", ":", new_col)
     new_col = re.sub(r"\s+", " ", new_col).strip()
     new_col = re.sub(r"^[^0-9A-Za-z\u4e00-\u9fff$]+", "", new_col)
     new_col = re.sub(r"[:\.,\)\?\s]+$", "", new_col)

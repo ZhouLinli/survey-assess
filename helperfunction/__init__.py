@@ -227,6 +227,10 @@ _MODULES['AUTO_DROP_REDUNDANT_IDS'] = '0.setup/0_1.1kept_col.py'
 _MODULES['detect_ppid_column'] = '1.split_raw/1.1select_col.py'
 _MODULES['find_auto_drop_columns'] = '1.split_raw/1.1select_col.py'
 
+_MODULES['QUAL_MAX_FIXED_OPTIONS'] = '0.setup/0_1.2name_qual.py'
+_MODULES['classify_qual_column'] = '1.split_raw/1.2qualquan.py'
+_MODULES['diagnose_qualquan'] = '1.split_raw/1.2qualquan.py'
+
 @lru_cache(maxsize=None)
 def _module(relative_path):
     """内部加载器。由 __getattr__ 调用；每进程只加载一次编号文件，返回 Python 模块。"""

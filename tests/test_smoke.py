@@ -252,8 +252,8 @@ def test_diagnostic_prep_steps_flag_and_suggestions(tmp_path: Path):
     assert cli_main(["demo", "--dest", str(proj), "--n", "15", "--setup-only"]) == 0
     raw_p = proj / "data" / "raw.xlsx"
     rdf = pd.read_excel(raw_p, dtype=object)
-    rdf["Other - Please specify"] = ["A"] * len(rdf)
-    rdf["Other - Write in"] = ["B"] * len(rdf)
+    rdf["Overall rating - Fall semester"] = ["Good"] * len(rdf)
+    rdf["Overall rating - Spring semester"] = ["Fair"] * len(rdf)
     rdf.to_excel(raw_p, index=False)
 
     # CLI should return 1 (halting at 1.4rename_col.py), while 1.4_0rename_col_prep.xlsx is ALREADY saved!
@@ -298,3 +298,60 @@ def test_smart_cleaning_likert_guard_metadata_drop_and_ppid_pattern():
     assert set(recoded["Likert 1-5"].dropna().unique()) <= {"Yes", "No"}
     assert recoded["Numeric Score 1-200"].iloc[0] == "10"
     assert recoded["Numeric Score 1-200"].iloc[-1] == "105"
+
+
+def test_enhanced_qual_detection_and_double_colon_cleanup():
+    import helperfunction as hf
+
+    df = pd.DataFrame({
+        "ppid": [f"P0000{i:02d}" for i in range(1, 21)],
+        # 1) Sparse self-describe / please specify write-in with :: (only 3 responses!)
+        "Prefer to self-describe, e.g., Questioning, Queer or Pansexual (Please specify)::What is your sexual orientation?Definition: An enduring attraction.": [
+            "Pansexual", "Queer", "Asexual", *[None] * 17
+        ],
+        # 2) Pure checkbox option (single colon, value equals prefix) -> stays in quan!
+        "Prefer to self-describe (Please specify):What is your gender identity?": [
+            "Prefer to self-describe (Please specify)", None, "Prefer to self-describe (Please specify)", *[None] * 17
+        ],
+        # 3) Arbitrary free text (>10 unique values, neutral header with no "specify" cue) -> routed to qual!
+        "Campus improvement idea": [f"Idea number {i} for campus life" for i in range(1, 21)],
+        # 4) Sparse small-n sentences (only 4 responses, no "specify" cue) -> routed to qual!
+        "Anything you want us to know": [
+            "More quiet study rooms in the library please.",
+            "Extend dining hall hours on Sunday evenings.",
+            "Better shuttle tracking app for commuter students.",
+            "More career fairs for humanities majors.",
+            *[None] * 16,
+        ],
+        # 5) Closed-ended fixed dropdown (12 majors repeated across 20 rows? Wait: 4 majors repeated -> stays in quan!)
+        "Academic Major": ["Biology", "Business", "Psychology", "Nursing"] * 5,
+        # 6) Pure numeric column with 20 distinct numbers -> stays in quan (for NUMERIC), NOT qual!
+        "Weekly study hours": [str(5 + i) for i in range(20)],
+    })
+
+    diag = hf.diagnose_qualquan(df, protected=["ppid"])
+    assert {"column", "decision", "reason", "flag", "suggestion"}.issubset(diag.columns)
+
+    qual, quan = hf.split_qualquan(df, protected=["ppid"])
+    # Write-in self-describe, >10 arbitrary text, and small-n sentences all go to qual
+    assert "Prefer to self-describe, e.g., Questioning, Queer or Pansexual (Please specify)::What is your sexual orientation?Definition: An enduring attraction." in qual.columns
+    assert "Campus improvement idea" in qual.columns
+    assert "Anything you want us to know" in qual.columns
+    # Checkbox option, closed major, and numeric column stay in quan
+    assert "Prefer to self-describe (Please specify):What is your gender identity?" in quan.columns
+    assert "Academic Major" in quan.columns
+    assert "Weekly study hours" in quan.columns
+
+    # Double colon normalization in 1.4 & leading-colon stripping in 3.4
+    assert hf.clean_single_colname("OptA::What is your sexual orientation?") == "OptA:What is your sexual orientation"
+    t_qa = pd.DataFrame({
+        "question": ["OptA::What is your sexual orientation?"],
+        "answer": ["Yes"],
+        "group": ["overall"],
+        "count": [5],
+        "total_n": [10],
+        "percent": [0.5],
+        "question_type": ["regular question"],
+    })
+    cleaned_qa = hf.clean_qa(t_qa)
+    assert cleaned_qa["question"].iloc[0] == "What is your sexual orientation"
