@@ -21,7 +21,7 @@ def run_chart_kind(p):
     p.chart_jobs = {}
     for folder, data in p.chart_sets.items():
         jobs = []
-        section, years = p.CHART_GROUPS[folder]
+        section, years = getattr(p, 'active_chart_groups', p.CHART_GROUPS)[folder]
         year_colors = {}
         if section == "Year":
             # Use the same year color on every figure even when a question has no prior observation.

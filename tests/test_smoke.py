@@ -8,7 +8,7 @@ from survey_assess.cli import main as cli_main
 
 
 def test_python_api_exports_and_wilson():
-    assert sa.__version__ == "1.2.0"
+    assert sa.__version__ == "1.3.0"
     steps = sa.list_steps()
     assert len(steps) >= 60
     assert any("7.final.tableau.py" in s for s in steps)
@@ -423,3 +423,86 @@ def test_common_suffix_option_question_split_with_colons_in_answer():
     # 4) Standalone single column with colons in answer still splits cleanly
     solo = hf.split_option_question(c1)
     assert solo == ("Friday evenings: 5:00–9:00 p.m.", expected_q)
+
+
+def test_v130_stage8_image_cleanup_grouped_doc_and_stage4_history_matching(tmp_path: Path):
+    import base64
+    from types import SimpleNamespace
+    import helperfunction as hf
+
+    # 1) clear_output_images deletes ONLY .png/.jpg/.jpeg and strictly preserves .docx/.xlsx/.pdf
+    out_dir = tmp_path / "output" / "overall"
+    out_dir.mkdir(parents=True)
+    for fn in ["old_chart.png", "old_photo.JPG", "old_img.jpeg", "report_for_overall.docx", "7.1tableau.xlsx", "notes.pdf"]:
+        (out_dir / fn).write_bytes(b"dummy")
+    removed = hf.clear_output_images(out_dir)
+    assert removed == 3
+    remaining = {p.name for p in out_dir.iterdir()}
+    assert remaining == {"report_for_overall.docx", "7.1tableau.xlsx", "notes.pdf"}
+
+    # 2) resolve_chart_groups auto-discovers overall + demographic groups (skipping single-level groups)
+    tbl = pd.DataFrame({
+        "group_sec": ["Overall", "Year", "Class Level", "Class Level", "OnlyOne"],
+        "group_detail": ["Overall", "2026", "Freshman", "Senior", "Single"],
+        "percent": [0.6, 0.6, 0.55, 0.72, 0.5],
+    })
+    resolved = hf.resolve_chart_groups(tbl, {"year": ("Year", None)}, auto_demo_groups=True)
+    assert "overall" in resolved
+    assert "year" in resolved
+    assert "class_level" in resolved and resolved["class_level"] == ("Class Level", [])
+    assert "onlyone" not in resolved
+
+    # 3) chart_book creates a valid .docx sorted naturally (regular_2 before regular_10)
+    tiny_png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
+    img10 = out_dir / "regular_10_Item.png"
+    img2 = out_dir / "regular_2_Item.png"
+    img10.write_bytes(tiny_png)
+    img2.write_bytes(tiny_png)
+    doc_path = out_dir / "report_for_overall.docx"
+    saved = hf.chart_book([img10, img2], doc_path, "Draft Survey Report — overall", page_break=False)
+    assert saved == doc_path and doc_path.is_file() and doc_path.stat().st_size > 1000
+
+    # 4) prep_history with layout="auto" and "56%" strings
+    hist_raw = pd.DataFrame({
+        "question": ["advising satisfaction?", "Campus belonging", "Retired question"],
+        "answer": ["satisfied", "Agree", "Yes"],
+        "group": ["2025", "year:2025", "2025"],
+        "percent": ["56%", 0.72, "40%"],
+    })
+    hist_clean = hf.prep_history(hist_raw, layout="auto")
+    assert hist_clean["group"].eq("year:2025").all()
+    assert abs(hist_clean["percent"].iloc[0] - 0.56) < 1e-9
+
+    # 5) prep_fullmap: case/punctuation normalized auto-match + template/AI prompt export + reload edited template
+    cur = pd.DataFrame({
+        "current_qa": ["Advising satisfaction Satisfied", "Campus belonging Agree", "Campus sense of belonging Agree"],
+        "question": ["Advising satisfaction", "Campus belonging", "Campus sense of belonging"],
+        "answer": ["Satisfied", "Agree", "Agree"],
+        "question_type": ["regular question", "regular question", "regular question"],
+    })
+    # Normalized auto-match catches "advising satisfaction? satisfied" -> exact match catches "Campus belonging Agree" -> "Retired question Yes" stays unmatched
+    proj = tmp_path / "hist_proj"
+    (proj / "data").mkdir(parents=True)
+    # Build minimal Project-like namespace to test run_prep_fullmap file export
+    class _DummyP(SimpleNamespace):
+        def record(self, fn, df):
+            p = self.PROJECT / "data" / fn
+            df.to_excel(p, index=False)
+            return df
+    p_obj = _DummyP(PROJECT=proj, HISTORY_FILE="h.csv", QA_MAP_FILE=None, current=cur, history=hist_clean)
+    hf.run_prep_fullmap(p_obj)
+    assert (proj / "data" / "4.1_2map_fullqa.xlsx").is_file()
+    assert (proj / "data" / "4.1_2qa_map_template.xlsx").is_file()
+    assert (proj / "data" / "4.1_2ai_match_prompt.txt").is_file()
+
+    fmap = p_obj.fullmap
+    assert fmap.loc[fmap["history_qa"].str.startswith("advising"), "match_status"].iloc[0] == "matched"
+    assert fmap.loc[fmap["history_qa"].str.startswith("Retired"), "match_status"].iloc[0] == "unmatched"
+
+    # Reload edited 4.1_2qa_map_template.xlsx (retaining extra helper columns, leaving Retired blank = explicit exclude)
+    tpl_df = pd.read_excel(proj / "data" / "4.1_2qa_map_template.xlsx")
+    fmap2 = hf.prep_fullmap(cur, hist_clean, mapping=tpl_df)
+    assert (fmap2["match_status"] == "unmatched").sum() == 0
+    assert fmap2.loc[fmap2["history_qa"].str.startswith("Retired"), "match_status"].iloc[0] == "excluded"

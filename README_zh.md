@@ -279,6 +279,37 @@ survey status             # 查看当前产出进度与下一步建议
 
 </details>
 
+
+#### 如何接入历年历史数据并匹配新旧题干（第 4 步）
+
+1. **放哪里**：将往年历史数据表放到本项目的 **`data/`** 目录中（支持 `.csv` / `.xlsx`）。
+   - **最快复用方式**：去年用 `survey-assess` 跑出的 **`data/4.3merged.csv`** 可直接复制到今年项目的 `data/` 目录作为历史表（它就是标准的 `"long"` 格式，包含 `question, answer, group, percent, total_n, count`）。
+   - 也支持 `"item"` 格式（`item, year, prt`）、`"wide"` 格式（`item` + 多个四位年份列）或设 `HISTORY_LAYOUT = "auto"` 自动识别；比例支持 `0–1` 小数或 `"56%"` 字符串。
+2. **改配置**：打开 **`src/0.setup/0_4history.py`** 填入文件名：
+   ```python
+   HISTORY_FILE = "lastyear_4.3merged.csv"   # 位于本项目 data/ 目录下
+   HISTORY_LAYOUT = "long"                   # 或 "auto" / "item" / "wide"
+   QA_MAP_FILE = None                        # 第一轮先留 None，跑一次看自动匹配结果
+   ```
+3. **运行并自动匹配**：执行 `survey run --through 4`：
+   - 第 `4.1_2` 步会自动执行**精确匹配 + 大小写/空格/标点归一化唯一匹配**。
+   - 若仍有少量往年改写或停用的题目未匹配，流水线会安全中断，并在 `data/` 中自动导出 3 个文件：
+     - **`data/4.1_2map_fullqa.xlsx`**：带 `flag`、`suggested_current_qa`（模糊推荐）与 `similarity` 的诊断表；
+     - **`data/4.1_2qa_map_template.xlsx`**：可直接编辑的映射模板表（未匹配行的 `current_qa` 已留空，直接把正确的 `current_qa` 填进去即可；确认已停用的往年题保持空白即表示显式排除）；
+     - **`data/4.1_2ai_match_prompt.txt`**：若未匹配项较多，可直接全选复制粘贴给 AI，严格按原大小写生成两列 `history_qa` / `current_qa` 映射表。
+4. **回填映射并重跑**：把填好的映射表保存为 `data/map_history_qa_current_qa.xlsx`，在 `src/0.setup/0_4history.py` 中设置 `QA_MAP_FILE = "map_history_qa_current_qa.xlsx"`，重新运行 `survey run --through 8` 即可生成多年趋势表与图表。
+
+#### 如何生成分组图表与 Word 图册（第 8 步 `output/<group>/report_for_<group>.docx`）
+
+- **为什么只跑 `--through 7` 时 `output/` 里没有 `.docx`**：图表与 Word `.docx` 图册都在 **第 8 步** 生成。请先安装可视化扩展（`pip install "survey-assess[viz]"`），确认 `src/0.setup/0_0filepath.py` 中 `CHARTS = True`，然后执行：
+  ```bash
+  survey run --through 8
+  ```
+- **分组输出目录结构**：默认在 `output/` 下同时生成：
+  - `output/overall/`（含 PNG 图表 + `report_for_overall.docx`）
+  - `output/year/`（含历年趋势 PNG 图表 + `report_for_year.docx`）
+  - `output/<人口或交叉分组>/`（`AUTO_CHART_DEMO_GROUPS = True` 时自动为每个人口/交叉分组生成独立目录的对比图 + `report_for_<group>.docx`；可在 `src/0.setup/0_8viz.py` 自定义 `CHART_GROUPS` 或关闭自动分组）
+- **旧图片自动清理（保留 `.docx`）**：默认 `CLEAR_OLD_CHART_IMAGES = True`，每次重跑第 8 步时**仅清除上一次残留的 `.png` / `.jpg` / `.jpeg` 图片**，绝不删除你已生成的 `.docx`、`.xlsx` 或 `.pdf` 文件。
 ---
 
 ### 第 5 步：衔接下游留存回归建模（`examples/retention_modeling/`）
@@ -404,7 +435,7 @@ survey-assess/
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.2.0},
+  version      = {1.3.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

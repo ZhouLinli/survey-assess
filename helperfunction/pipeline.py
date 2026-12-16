@@ -241,7 +241,14 @@ class Project(SimpleNamespace):
                              .configure_title(font="Times New Roman", fontSize=12, fontWeight="bold")
                              .configure_legend(labelFont="Times New Roman", symbolType="square", orient="bottom")
                              .configure_range(category=["#B2BEB5", "#69b3e7", "#13294b", "#fcb53b", "#da291c", "#bcbd22", "#5c88da", "#641F45"]))
-                    chart.save(str(target), scale_factor=2)
+                    try:
+                        chart.save(str(target), scale_factor=2)
+                    except Exception as exc:
+                        if "vl_convert" in str(exc).lower() or "vl-convert" in str(exc).lower():
+                            raise ImportError(
+                                '导出 PNG 图表需要 vl-convert-python，请先执行：pip install "survey-assess[viz]"'
+                            ) from exc
+                        raise
                     self.images[folder].append(target)
 
 
@@ -284,6 +291,7 @@ def main(project):
         '0.setup/0_5.1nameOrder_sec.py',
         '0.setup/0_6.2renameRegp_Q.py',
         '0.setup/0_7tableau.py',
+        '0.setup/0_8viz.py',
     ]:
         vars(p).update({k: v for k, v in runpy.run_path(str(Path(__file__).parent / relative)).items() if k.isupper()})
 

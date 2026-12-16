@@ -236,6 +236,17 @@ _MODULES['strip_qa_symbols'] = 'qa_split.py'
 _MODULES['split_option_question_map'] = 'qa_split.py'
 _MODULES['split_option_question'] = 'qa_split.py'
 
+# 4.1 历史匹配与 8.x 出图/清旧图/分组图册默认项与工具
+_MODULES['CHART_GROUPS'] = '0.setup/0_8viz.py'
+_MODULES['AUTO_CHART_DEMO_GROUPS'] = '0.setup/0_8viz.py'
+_MODULES['CLEAR_OLD_CHART_IMAGES'] = '0.setup/0_8viz.py'
+_MODULES['SIG_CHARTS_ONLY'] = '0.setup/0_8viz.py'
+_MODULES['CHART_DOC'] = '0.setup/0_8viz.py'
+_MODULES['CHART_DOC_PAGE_BREAK'] = '0.setup/0_8viz.py'
+_MODULES['clear_output_images'] = '8.pdf_viz/8.0pct_group.py'
+_MODULES['resolve_chart_groups'] = '8.pdf_viz/8.0pct_group.py'
+_MODULES['build_ai_match_prompt'] = '4.add_pct/4.1_2prep_fullmap.py'
+
 @lru_cache(maxsize=None)
 def _module(relative_path):
     """内部加载器。由 __getattr__ 调用；每进程只加载一次编号文件，返回 Python 模块。"""

@@ -2,14 +2,40 @@ import pandas as pd
 import re
 
 
+def _infer_history_layout(columns) -> str:
+    cols = {str(c).strip() for c in columns}
+    if {"question", "answer", "group", "percent"}.issubset(cols):
+        return "long"
+    if {"item", "year", "prt"}.issubset(cols) or {"col", "year", "prt"}.issubset(cols):
+        return "item"
+    if any(re.fullmatch(r"[0-9]{4}", c) for c in cols) and ({"item", "col"} & cols):
+        return "wide"
+    return "long"
+
+
+def _parse_percent_series(series: pd.Series) -> pd.Series:
+    s = series.astype("string").str.strip()
+    is_pct_str = s.str.endswith("%", na=False)
+    cleaned = s.str.rstrip("%").str.strip()
+    nums = pd.to_numeric(cleaned, errors="raise").astype(float)
+    nums = nums.where(~is_pct_str, nums / 100.0)
+    return nums
+
 
 def prep_history(history, layout="long"):
     """
-    接收历史原表。long 格式是 FIS 的 question/answer/group/percent；item 格式是 UG 的 item/year/prt；wide 格式是一列 item 和多个四位年份列。返回 history_qa、group、percent 及可选分子分母。输入比例单位是 0–1。
+    接收历史原表。支持四种 layout：
+    - "long"（默认，即去年输出的 data/4.3merged.csv 格式）：列为 question, answer, group, percent（可选 total_n, count）；
+    - "item"：列为 item, year, prt；
+    - "wide"：列为 item + 多个四位年份列（如 2024, 2025）；
+    - "auto"：按表头自动判定以上格式。
+    支持 0–1 比例或 "56%" 百分比字符串，自动标准化为 0–1 比例。
 
     调用位置：template_alchemer/src/4.add_pct/4.1_1prep_history.py。
     """
     out = history.copy()
+    if layout == "auto":
+        layout = _infer_history_layout(out.columns)
     if layout in {"wide", "item"} and "item" not in out and "col" in out:
         out = out.rename(columns={"col": "item"})
     if layout == "wide":
@@ -21,12 +47,13 @@ def prep_history(history, layout="long"):
     if layout == "item":
         out = out.rename(columns={"item": "history_qa", "year": "group", "prt": "percent"})
     elif layout == "long":
-        out["history_qa"] = out.question.astype("string") + " " + out.answer.astype("string")
+        out["history_qa"] = out.question.astype("string").str.strip() + " " + out.answer.astype("string").str.strip()
     else:
-        raise ValueError(f"未知历史格式：{layout}")
+        raise ValueError(f"未知历史格式：{layout}（支持 'long' / 'item' / 'wide' / 'auto'）")
+
     out = out.dropna(subset=["history_qa", "group", "percent"]).copy()
     out["group"] = "year:" + out.group.astype(str).str.replace(r"(?i)^year:\s*", "", regex=True).str.strip()
-    out["percent"] = pd.to_numeric(out.percent, errors="raise")
+    out["percent"] = _parse_percent_series(out["percent"])
     for col in ["total_n", "count"]:
         if col not in out:
             out[col] = pd.NA
@@ -35,10 +62,7 @@ def prep_history(history, layout="long"):
 
 
 def run_prep_history(p):
-    """由项目 src/4.add_pct/4.1_1prep_history.py 调用。p 为本次项目状态。
-    下列调用使用项目设置，并按所示文件名保存中间表或更新 p，返回 None。
-    各算法参数、注意事项和原始文件见本模块的 prep_history 说明。
-    """
+    """由项目 src/4.add_pct/4.1_1prep_history.py 调用。p 为本次项目状态。"""
     if p.HISTORY_FILE:
         p.history = p.record("4.0history.csv", prep_history(p.read(p.HISTORY_FILE), p.HISTORY_LAYOUT))
         p.record("4.1_1prep_qa_map.csv", p.history[["history_qa"]].drop_duplicates())
