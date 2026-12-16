@@ -1,17 +1,43 @@
-"""第 1.1 步前置诊断表：审查 FIRST_QUESTION / KEEP / EXCLUDE / RENAME 与主键 ID 配置。
+"""第 1.1 步前置诊断表：审查 FIRST_QUESTION / KEEP / EXCLUDE / RENAME、自动 ppid 识别与自动元数据剔除。
 
 在 1.1select_col.py 正式裁列之前写出 data/1.1_0select_col_prep.xlsx，帮助快速定位：
-- FIRST_QUESTION 匹配 0 列或多列（ERROR: FIRST_QUESTION_NOT_FOUND / AMBIGUOUS）
-- KEEP / EXCLUDE 写错了列名（ERROR: MISSING_KEEP_COL / WARN: MISSING_EXCLUDE_COL）
-- RENAME 导致重名列（ERROR: DUPLICATE_AFTER_RENAME）
-- 裁列并改名后缺少 0_0filepath.py 指定的 ID 列（WARN: ID_NOT_FOUND_AFTER_SELECT）
+- 自动识别到的 ppid 列（匹配 PPID_VALUE_PATTERN，默认 ^P0000）及机构自定义改写提示
+- 已自动剔除的平台稀疏元数据列（auto_dropped_metadata）与多余系统 ID 列（auto_dropped_redundant_id）
+- 疑似仍可剔除的稀疏/元数据列（WARN: CANDIDATE_DROP_META，明确提示加进 0_1.1kept_col.py 的 EXCLUDE）
+- FIRST_QUESTION / KEEP / EXCLUDE / RENAME 配置错误
 """
 from collections import Counter
 from difflib import get_close_matches
+import re
 import pandas as pd
+from helperfunction import (
+    AUTO_DROP_METADATA,
+    AUTO_DROP_REDUNDANT_IDS,
+    DEFAULT_DROP_COLS,
+    PPID_VALUE_PATTERN,
+    detect_ppid_column,
+    find_auto_drop_columns,
+)
+
+_SUSPICIOUS_META_RE = re.compile(
+    r"(timestamp|date|time|browser|device|os\b|url|link|token|collector|invite|custom\s*field|channel|geo|region|zip)",
+    re.IGNORECASE,
+)
 
 
-def diagnose_select_columns(df, first=None, keep=(), exclude=(), rename=None, id_col="ppid"):
+def diagnose_select_columns(
+    df,
+    first=None,
+    keep=(),
+    exclude=(),
+    rename=None,
+    id_col="ppid",
+    ppid_pattern=PPID_VALUE_PATTERN,
+    auto_drop_metadata=AUTO_DROP_METADATA,
+    default_drop_cols=DEFAULT_DROP_COLS,
+    auto_drop_redundant_ids=AUTO_DROP_REDUNDANT_IDS,
+    protected=(),
+):
     """逐列及逐配置项审查 1.1select_col 参数，返回含 flag 与 suggestion 的诊断表。"""
     raw_cols = [str(c).strip() for c in df.columns]
     raw_set = set(raw_cols)
@@ -21,7 +47,26 @@ def diagnose_select_columns(df, first=None, keep=(), exclude=(), rename=None, id
 
     rows = []
 
-    # 1) 检查 FIRST_QUESTION
+    # 1) 自动 ppid 识别检查
+    auto_ppid = detect_ppid_column(df, id_col=id_col, pattern=ppid_pattern, rename=rename_map)
+    if auto_ppid:
+        if auto_ppid not in keep_list:
+            keep_list.append(auto_ppid)
+        rename_map[auto_ppid] = id_col
+        rows.append({
+            "check_scope": "auto:PPID",
+            "raw_column": auto_ppid,
+            "action": "auto_detected_ppid",
+            "final_column": id_col,
+            "flag": "OK (auto-detected ppid)",
+            "suggestion": (
+                f"已按默认正则 PPID_VALUE_PATTERN={ppid_pattern!r} 自动将该列识别并重命名为 {id_col!r}；"
+                "若贵校主键格式不同，可在 src/0.setup/0_1.1kept_col.py 覆盖 PPID_VALUE_PATTERN 或直接填写 RENAME。"
+            ),
+            "_sev": 2,
+        })
+
+    # 2) 检查 FIRST_QUESTION
     matches = []
     if first:
         matches = [c for c in raw_cols if c.startswith(first)]
@@ -48,7 +93,7 @@ def diagnose_select_columns(df, first=None, keep=(), exclude=(), rename=None, id
                 "_sev": 0,
             })
 
-    # 2) 检查 KEEP / EXCLUDE 中不存在的列名
+    # 3) 检查 KEEP / EXCLUDE 中不存在的列名
     for k in keep_list:
         if k not in raw_set:
             near = get_close_matches(k, raw_cols, n=2, cutoff=0.4)
@@ -74,14 +119,34 @@ def diagnose_select_columns(df, first=None, keep=(), exclude=(), rename=None, id
                 "_sev": 0,
             })
 
-    # 3) 模拟保留列与改名后的列名冲突
+    # 4) 模拟保留列、自动剔除列与最终列名
     if first and len(matches) == 1:
         start_idx = raw_cols.index(matches[0])
         selected = list(dict.fromkeys([*(k for k in keep_list if k in raw_set), *raw_cols[start_idx:]]))
     else:
         selected = list(raw_cols)
-    selected_after_ex = [c for c in selected if c not in set(exclude_list)]
-    final_names = [rename_map.get(c, c) for c in selected_after_ex]
+
+    has_id = bool(id_col and (id_col in raw_cols or id_col in rename_map.values()))
+    df_clean = df.copy()
+    df_clean.columns = raw_cols
+    meta_drops, redundant_id_drops = find_auto_drop_columns(
+        df_clean.loc[:, selected],
+        keep=keep_list,
+        exclude=exclude_list,
+        rename=rename_map,
+        protected=protected,
+        id_col=id_col,
+        auto_drop_metadata=auto_drop_metadata,
+        default_drop_cols=default_drop_cols,
+        auto_drop_redundant_ids=auto_drop_redundant_ids,
+        has_id=has_id,
+    )
+    meta_drop_set = set(meta_drops)
+    red_id_set = set(redundant_id_drops)
+    all_drop_set = set(exclude_list) | meta_drop_set | red_id_set
+
+    selected_after_drop = [c for c in selected if c not in all_drop_set]
+    final_names = [rename_map.get(c, c) for c in selected_after_drop]
     final_counts = Counter(final_names)
 
     if id_col and id_col not in final_names:
@@ -94,25 +159,41 @@ def diagnose_select_columns(df, first=None, keep=(), exclude=(), rename=None, id
             "flag": "WARN: ID_NOT_PRESENT_AFTER_1.1",
             "suggestion": (
                 f"当前 0_0filepath.py 设置 ID={id_col!r}，但 1.1 后表中不含该列；"
-                f"请在 0_1.1kept_col.py 的 KEEP + RENAME 映射主键（疑似 ID 列：{id_like[:4]}），或在 1.4 COLUMN_RENAME 映射。"
+                f"请在 0_1.1kept_col.py 的 KEEP + RENAME 映射主键（疑似 ID 列：{id_like[:4]}），或调整 PPID_VALUE_PATTERN。"
             ),
             "_sev": 1,
         })
 
-    # 4) 逐列一览
-    selected_set = set(selected_after_ex)
+    # 5) 逐列一览
+    selected_set = set(selected_after_drop)
     for idx, col in enumerate(raw_cols, start=1):
         if col in set(exclude_list):
-            action, final_col, flag, sugg, sev = "excluded", "", "OK", "", 2
+            action, final_col, flag, sugg, sev = "excluded_by_config", "", "OK", "", 2
+        elif col in meta_drop_set:
+            action = "auto_dropped_metadata"
+            final_col = ""
+            flag = "OK (auto-dropped metadata)"
+            sugg = "已按 DEFAULT_DROP_COLS 自动剔除；如需保留请加入 0_1.1kept_col.py 的 KEEP（或设 AUTO_DROP_METADATA = False）。"
+            sev = 2
+        elif col in red_id_set:
+            action = "auto_dropped_redundant_id"
+            final_col = ""
+            flag = "OK (auto-dropped redundant ID)"
+            sugg = f"已存在主键 {id_col!r}，自动剔除多余唯一 ID 列；如需保留请加入 0_1.1kept_col.py 的 KEEP。"
+            sev = 2
         elif col not in selected_set:
             action, final_col, flag, sugg, sev = "dropped_before_first_q", "", "OK", "", 2
         else:
             final_col = rename_map.get(col, col)
-            action = "renamed" if final_col != col else "kept"
+            action = "auto_detected_ppid" if col == auto_ppid else ("renamed" if final_col != col else "kept")
             if final_counts[final_col] > 1:
                 flag = f"ERROR: DUPLICATE_AFTER_RENAME ({final_counts[final_col]} cols -> {final_col!r})"
                 sugg = f"在 src/0.setup/0_1.1kept_col.py 检查 RENAME，避免多列同时映射为 {final_col!r}。"
                 sev = 0
+            elif final_col != id_col and _SUSPICIOUS_META_RE.search(col):
+                flag = "WARN: CANDIDATE_DROP_META"
+                sugg = f"疑似平台元数据/辅助列；如确认无分析价值，请将 {col!r} 加入 src/0.setup/0_1.1kept_col.py 的 EXCLUDE = [...] 即可剔除。"
+                sev = 1
             else:
                 flag, sugg, sev = "OK", "", 2
 
@@ -131,7 +212,20 @@ def diagnose_select_columns(df, first=None, keep=(), exclude=(), rename=None, id
 
 def run_select_col_prep(p):
     """由流水线在 1.1select_col.py 之前自动调用，导出 data/1.1_0select_col_prep.xlsx。"""
-    diag = diagnose_select_columns(p.df, p.FIRST_QUESTION, p.KEEP, p.EXCLUDE, p.RENAME, p.ID)
+    extra_prot = [c for c in [getattr(p, "SURVEY_KEY", None), *getattr(p, "PROTECTED", ())] if c]
+    diag = diagnose_select_columns(
+        p.df,
+        p.FIRST_QUESTION,
+        p.KEEP,
+        p.EXCLUDE,
+        p.RENAME,
+        id_col=p.ID,
+        ppid_pattern=getattr(p, "PPID_VALUE_PATTERN", PPID_VALUE_PATTERN),
+        auto_drop_metadata=getattr(p, "AUTO_DROP_METADATA", AUTO_DROP_METADATA),
+        default_drop_cols=getattr(p, "DEFAULT_DROP_COLS", DEFAULT_DROP_COLS),
+        auto_drop_redundant_ids=getattr(p, "AUTO_DROP_REDUNDANT_IDS", AUTO_DROP_REDUNDANT_IDS),
+        protected=extra_prot,
+    )
     p.record("1.1_0select_col_prep.xlsx", diag)
     n_err = int(diag["flag"].str.startswith("ERROR:").sum())
     if n_err:

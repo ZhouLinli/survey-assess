@@ -261,7 +261,7 @@ Before any high-risk cleaning, merging, or matching step executes, `survey-asses
 
 | Diagnostic Table (in `data/`) | Runs Before | What It Flags & Suggests (`flag` + `suggestion`) |
 |---|---|---|
-| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` | Unmatched/ambiguous `FIRST_QUESTION`, invalid `KEEP`/`EXCLUDE` names, duplicate `RENAME` targets, missing `ID` after selection. |
+| **`1.1_0select_col_prep.xlsx`** | `1.1select_col.py` | Auto-detected `ppid` (`PPID_VALUE_PATTERN`, default `^P0000`), auto-dropped platform metadata (`Time Started`, `IP Address`, `Country`, `Is Manager`, `Job Title`, `Source`, etc.) & redundant IDs, `FIRST_QUESTION`/`KEEP`/`EXCLUDE` errors, plus `CANDIDATE_DROP_META` hints. |
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col.py` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with ready-to-paste `QUAL_COLUMNS` / `COLUMN_RENAME` fixes. |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp.py` | Roster-survey column overlaps, duplicate roster keys, missing merge keys, and low match rates (runs when `POP_FILE` is set). |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q.py` & `3.0_3dedupppid.py` | Missing `MULTI`/`NUMERIC` column names (with fuzzy-matched suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, missing/null `ID` rows, and duplicate ID counts. |
@@ -384,14 +384,6 @@ Want to maintain **one** local repository for both open-source updates and your 
    Yes. In `examples/retention_modeling/config.py`, give longitudinal waves of the same instrument the **same `prefix`** (stacked vertically on `(ppid, cohort_year)`) and give distinct surveys in the same year **different `prefix`** values (merged horizontally with automatic prefixes). Always keep the official Enrollment/Retention table as the left table (`how="left"`) so non-respondents are preserved and non-response bias is explicitly modeled.
 9. **How do I update shared rules once and have all my projects inherit the change?**
    Install in editable mode (`pip install -e ".[all]"`). Any edits to `helperfunction/0.setup/` or step modules immediately apply to every survey project on your machine without reinstalling.
-10. **After upgrading `survey-assess`, do I need to delete and recreate existing survey projects?**
-    **No.** Existing projects are thin shells containing only your configuration (`src/0.setup/`, `step_options.py`) and raw data—all pipeline steps execute dynamically from the installed `survey-assess` package. After upgrading (or pulling the latest code in editable mode), simply `cd` into your existing project and re-run:
-    ```bash
-    survey run --dry-run --through 7   # Confirm new built-in steps (e.g., *_prep.py) appear automatically
-    survey run --through 7             # Recomputes cleanly from raw data and refreshes all checkpoints
-    ```
-    *(Note: Any project-specific `[local]` override script you manually created under `src/` will still take precedence over the shared step.)*
-
 
 ---
 

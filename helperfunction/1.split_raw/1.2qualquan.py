@@ -9,7 +9,7 @@ QUAL_PATTERNS = (
     "^In what situations",
     "^Please type",
     "^Feedback",
-    r"(?i)^Other\s*-\s*Write\s*In",
+    r"(?i)^Other\s*-\s*Write\s*In\s*\(Required\)",
 )
 
 
@@ -31,10 +31,7 @@ def split_qualquan(df, forced=(), protected=(), patterns=(), max_length=MAX_ANSW
 
 
 def run_split_qualquan(p):
-    """由项目 src/1.split_raw/1.2qualquan.py 调用。p 为本次项目状态。
-    下列调用使用项目设置，并按所示文件名保存中间表或更新 p，返回 None。
-    各算法参数、注意事项和原始文件见本模块的 split_qualquan 说明。
-    """
+    """由项目 src/1.split_raw/1.2qualquan.py 调用。p 为本次项目状态。"""
     from helperfunction import raw_protected_columns
     p.protect = list(dict.fromkeys(c for c in [p.ID, p.SURVEY_KEY, *p.PROTECTED, *p.NUMERIC] if c))
     p.protect.extend(raw_protected_columns(p.df, p.protect, p.COLUMN_RENAME))

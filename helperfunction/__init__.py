@@ -219,6 +219,14 @@ _MODULES['run_merge_gp_prep'] = '2.add_var/2.1_2_0merge_gp_prep.py'
 _MODULES['diagnose_step3_setup'] = '3.calc_pct/3.0_0setup_prep.py'
 _MODULES['run_step3_setup_prep'] = '3.calc_pct/3.0_0setup_prep.py'
 
+# 1.1 智能裁列、ppid 值正则识别与平台元数据自动剔除默认值
+_MODULES['PPID_VALUE_PATTERN'] = '0.setup/0_1.1kept_col.py'
+_MODULES['AUTO_DROP_METADATA'] = '0.setup/0_1.1kept_col.py'
+_MODULES['DEFAULT_DROP_COLS'] = '0.setup/0_1.1kept_col.py'
+_MODULES['AUTO_DROP_REDUNDANT_IDS'] = '0.setup/0_1.1kept_col.py'
+_MODULES['detect_ppid_column'] = '1.split_raw/1.1select_col.py'
+_MODULES['find_auto_drop_columns'] = '1.split_raw/1.1select_col.py'
+
 @lru_cache(maxsize=None)
 def _module(relative_path):
     """内部加载器。由 __getattr__ 调用；每进程只加载一次编号文件，返回 Python 模块。"""

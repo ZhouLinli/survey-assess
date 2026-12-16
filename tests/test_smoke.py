@@ -263,3 +263,38 @@ def test_diagnostic_prep_steps_flag_and_suggestions(tmp_path: Path):
     assert prep14_file.is_file()
     p14 = pd.read_excel(prep14_file)
     assert p14["flag"].str.startswith("ERROR: DUPLICATE_NEW_NAME").sum() == 2
+
+
+def test_smart_cleaning_likert_guard_metadata_drop_and_ppid_pattern():
+    import helperfunction as hf
+
+    # 1) Auto-detect P0000... as ppid, auto-drop metadata & redundant Response ID
+    raw = pd.DataFrame({
+        "Response ID": [str(i) for i in range(1, 21)],
+        "Time Started": ["2026-10-01"] * 20,
+        "IP Address": ["10.0.0.1"] * 20,
+        "Country": ["US"] * 20,
+        "Is Manager": ["No"] * 20,
+        "Job Title": ["Staff"] * 20,
+        "Source": ["Email"] * 20,
+        "Institution ID": [f"P0000{100 + i}" for i in range(20)],
+        "Likert 1-5": ["1", "2", "3", "4", "5"] * 4,
+        "Numeric Score 1-200": [str(10 + i * 5) for i in range(20)],
+        "Other - Write In (Required): Services": ["Comment"] * 20,
+    })
+    selected = hf.select_col(raw, id_col="ppid")
+    assert "ppid" in selected.columns
+    assert selected["ppid"].iloc[0] == "P0000100"
+    for dropped in ("Response ID", "Time Started", "IP Address", "Country", "Is Manager", "Job Title", "Source"):
+        assert dropped not in selected.columns
+
+    # 2) Other - Write In (Required) automatically routed to qual
+    qual, quan = hf.split_qualquan(selected, protected=["ppid"])
+    assert "Other - Write In (Required): Services" in qual.columns
+    assert "Other - Write In (Required): Services" not in quan.columns
+
+    # 3) Likert-safe recode guard: 1-5 Likert recodes to Yes/No, while 1..200 numeric col is untouched!
+    recoded = hf.recode_value(quan, protected=["ppid"])
+    assert set(recoded["Likert 1-5"].dropna().unique()) <= {"Yes", "No"}
+    assert recoded["Numeric Score 1-200"].iloc[0] == "10"
+    assert recoded["Numeric Score 1-200"].iloc[-1] == "105"
