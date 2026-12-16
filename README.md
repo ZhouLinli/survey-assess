@@ -384,6 +384,14 @@ Want to maintain **one** local repository for both open-source updates and your 
    Yes. In `examples/retention_modeling/config.py`, give longitudinal waves of the same instrument the **same `prefix`** (stacked vertically on `(ppid, cohort_year)`) and give distinct surveys in the same year **different `prefix`** values (merged horizontally with automatic prefixes). Always keep the official Enrollment/Retention table as the left table (`how="left"`) so non-respondents are preserved and non-response bias is explicitly modeled.
 9. **How do I update shared rules once and have all my projects inherit the change?**
    Install in editable mode (`pip install -e ".[all]"`). Any edits to `helperfunction/0.setup/` or step modules immediately apply to every survey project on your machine without reinstalling.
+10. **After upgrading `survey-assess`, do I need to delete and recreate existing survey projects?**
+    **No.** Existing projects are thin shells containing only your configuration (`src/0.setup/`, `step_options.py`) and raw data—all pipeline steps execute dynamically from the installed `survey-assess` package. After upgrading (or pulling the latest code in editable mode), simply `cd` into your existing project and re-run:
+    ```bash
+    survey run --dry-run --through 7   # Confirm new built-in steps (e.g., *_prep.py) appear automatically
+    survey run --through 7             # Recomputes cleanly from raw data and refreshes all checkpoints
+    ```
+    *(Note: Any project-specific `[local]` override script you manually created under `src/` will still take precedence over the shared step.)*
+
 
 ---
 

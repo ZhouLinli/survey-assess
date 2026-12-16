@@ -382,6 +382,13 @@ survey-assess/
    可以。在 `examples/retention_modeling/config.py` 的 `SURVEY_SOURCES` 中：同份问卷跨学年用**相同 `prefix`**（自动纵向叠加后按 `(ppid, cohort_year)` 匹配），同学年多份不同问卷用**不同 `prefix`**（自动横向合并加前缀）。始终以官方 Enrollment/Retention 表为左表（`how="left"`），保留未作答学生以检验无回答偏差。
 9. **如何改一次共享规则让所有本地问卷项目立刻生效？**
    使用可编辑模式安装（`pip install -e ".[all]"`）。之后修改 `helperfunction/0.setup/` 或任意步骤算法并保存，本机全部项目下次运行立即生效。
+10. **升级 `survey-assess` 后，之前已经建好的项目需要删掉重新创建吗？**
+    **完全不需要。** 已建好的项目只是一个薄壳，里面只保存了你的配置（`src/0.setup/`、`step_options.py`）和原始数据，所有流水线步骤都会实时从已安装的 `survey-assess` 包读取。升级包（或在可编辑安装模式下 `git pull` / 解压补丁）后，直接 `cd` 进入原项目目录重跑即可：
+    ```bash
+    survey run --dry-run --through 7   # 确认新增的内置步骤（如 *_prep.py 诊断表）已自动生效
+    survey run --through 7             # 每次运行都会从原始数据完整重算并刷新所有检查表
+    ```
+    *（注：仅当你在某项目 `src/` 下手动建过本地单步覆写脚本 `[local]` 时，该步骤会继续优先执行你的本地脚本。）*
 
 ---
 
