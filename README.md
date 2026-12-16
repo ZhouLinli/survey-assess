@@ -155,13 +155,14 @@ Running `python examples/retention_modeling/run_retention.py --demo` stacks 2 sy
 
 ---
 
-## Step-by-Step Guide (Running Your Own Survey)
+## Step-by-Step Operational Manual (Running Your Own Survey)
 
-Follow a clean 6-step linear workflow from raw export to final deliverables:
+Follow an end-to-end **8-step linear workflow** from raw export to final reports, slide decks, qualitative integration, and retention modeling (Steps 5, 7, and 8 are optional per project):
 
 ```text
-Step 1 Create Project → Step 2 Inspect & Configure → Step 3 Pre-Flight Check → Step 4 Clean & Run Stages 1–3
-    → Step 5 (Optional) Add Historical Data & Match Items → Step 6 Export Tableau, Word Chart Books & Regression Prep
+Step 1 Create Project → Step 2 Inspect & Configure Files → Step 3 Pre-Flight Check → Step 4 Clean & Finalize (Stages 1–3)
+  → Step 5 (Optional) Add Historical Data (Stage 4) → Step 6 Tableau & Grouped Chart Books (Stages 5–8)
+  → Step 7 (Optional) Reports, Slides & Qualitative Integration (Stages 9–11) → Step 8 (Optional) Regression Prep & Retention (Stage 12)
 ```
 
 ---
@@ -189,28 +190,18 @@ cd 2027_student_survey
 - **Important:** Always `cd` into the newly created project folder before running the commands below.
 
 <details>
-<summary><strong>How <code>--template</code> works & where to make incremental edits</strong></summary>
+<summary><strong>How <code>--template</code> works &amp; which annual files still need updates</strong></summary>
 
 `--template` uses **"Fresh Package Skeleton + Whitelisted Rule Inheritance"** rather than blindly copying an old directory:
 1. Builds the skeleton from the latest built-in template so parameters and docs always match your installed package version.
 2. Statically parses 9 whitelisted rule files via Python AST (`0_1.1`, `0_1.2`, `0_1.3`, `0_3.0`, `0_5.1`, `0_6.2`, `0_7`, `0_8`, and `step_options.py`) without executing old code—inheriting only non-empty uppercase variables that exist in the new template, and never copying old `data/` or `output/`.
-
-**Quick edit map** (unchanged rules are inherited; only update what changed this year):
-
-| Change Type | File to Edit | Key Settings |
-|---|---|---|
-| Raw file / respondent ID | `src/0.setup/0_0filepath.py` | `RAW_FILE`, `ID` |
-| Annual roster / history tables | `src/0.setup/0_2population.py`, `0_4history.py` | `POP_FILE`, `HISTORY_FILE`, `QA_MAP_FILE` |
-| Column selection / renaming | `src/0.setup/0_1.1kept_col.py` | `RENAME`, `KEEP`, `EXCLUDE` |
-| Recoding / duplicate stems | `src/0.setup/0_1.3recode_options.py` | `RECODE`, `RECODE_BY_QUESTION`, `COLUMN_RENAME` |
-| Multi-select / numeric / sections / tests | `0_3.0`, `0_5.1`, `0_7` | `MULTI`, `NUMERIC`, `SECTIONS`, `TEST_GROUPS` |
-| Derived vars / positive rollups / PCA dims | Root `step_options.py` | `DERIVED_ITEMS`, `POSITIVE_ANSWERS`, `REG_COMPOSITES` |
+3. **Annual files to update for this year:** `0_0filepath.py` (if `--raw`/`--year` were omitted), `0_2population.py` (this year's `POP_FILE`), `0_4history.py` (`HISTORY_FILE`), and any newly added survey items—see the **Project File-by-File Manual** in Step 2 below.
 
 </details>
 
 ---
 
-### Step 2: Profile Your Raw Export & Adjust Configuration
+### Step 2: Profile Your Raw Export & Configure Project Files
 
 ```bash
 survey inspect
@@ -220,7 +211,32 @@ This read-only scan creates two helper files in `output/`:
 - **`output/0_raw_profile.csv`:** Missing rates, unique counts, and sample values for every raw column.
 - **`output/0_setup_draft.txt`:** Auto-detected `ID`, metadata drops, open-ended text items, numeric items, and multi-select groups.
 
-Use both files to refine `src/0.setup/` and `step_options.py` (if merging an institutional roster, place the roster in `data/` and set `POP_FILE` in `0_2population.py`).
+Use both files together with the file-by-file reference below—**only edit files relevant to your survey** (everything else inherits shared defaults from `helperfunction`), then proceed to **Step 3**.
+
+<details>
+<summary><strong>Project File-by-File Manual (Every file in <code>src/0.setup/*</code>, <code>step_options.py</code>, and <code>src/9pdf–11qual</code> &amp; what to do)</strong></summary>
+
+| File Path in Your Project | Stage | Purpose | What You Should Do (Action) |
+|---|---|---|---|
+| `src/0.setup/0_0filepath.py` | Global | Raw filename, year, ID key, and stage toggles | **Verify first:** confirm `RAW_FILE`, integer `YEAR`, and `ID`; enable `CHARTS` (`True` by default), `REPORT_FORMATS`, `SLIDES`, or `REG_PREP` when ready. |
+| `src/0.setup/0_1contact.py` | 1 (Fielding) | *Optional:* generate non-respondent reminder lists during survey collection | Populate `CONTACT_ROSTER` / `CONTACT_RESPONSES` only during active survey fielding; leave `None` to skip. |
+| `src/0.setup/0_1.1kept_col.py` | 1.1 Columns | Column selection, exclusions, and ID renaming | Use `0_setup_draft.txt` to set `RENAME` (e.g., map ID column to `ppid`), `EXCLUDE`, or `FIRST_QUESTION`; override `PPID_VALUE_PATTERN` if needed. |
+| `src/0.setup/0_1.2name_qual.py` | 1.2 Split | Manual overrides for open-ended vs. quantitative routing | Usually leave empty (auto-detected); add columns to `QUAL_COLUMNS` or `QUANT_COLUMNS` only if Stage 1 misroutes an item. |
+| `src/0.setup/0_1.3recode_options.py` | 1.3–1.5 Clean | Value recoding, duplicate stem renames, and display-logic suffixes | Set `RECODE` / `RECODE_BY_QUESTION`, `RECODE_EXCLUDE` (keep raw scales), `COLUMN_RENAME` (resolve duplicate stems), or `LOGIC_PATTERNS`. |
+| `src/0.setup/0_2population.py` | 2 Roster | *Optional:* merge institutional demographic roster & grouping vars | Drop roster into `data/` and configure `POP_FILE`, `POP_KEY`, `SURVEY_KEY`, `POP_COLUMNS` (plus optional `GROUP_COLUMNS`, `LOOKUP_FILE`). |
+| `src/0.setup/0_3.0setup_questions.py` | 3 Stats | Define multi-select groups and continuous numeric items (others auto-single) | Fill `MULTI` and `NUMERIC` using `0_setup_draft.txt` and Stage 1's `data/3.0numeric_candidates.csv`. |
+| `src/0.setup/0_4history.py` | 4 History | *Optional:* connect prior-year summary table & QA mapping | Configure right after Stages 1–3 stabilize (see **Step 5**): set `HISTORY_FILE`, `HISTORY_LAYOUT = "auto"`, and `QA_MAP_FILE`. |
+| `src/0.setup/0_5.1nameOrder_sec.py` | 5 Order | Group items into report `SECTIONS` and customize sort orders | Add keyword rules to `SECTIONS`; answer/group orders inherit shared defaults unless overridden. |
+| `src/0.setup/0_6.2renameRegp_Q.py` | 6 Format | Shorten verbose question/answer labels via regex | Add `QUESTION_PATTERNS` or `ANSWER_PATTERNS` if labels wrap awkwardly in Tableau or charts. |
+| `src/0.setup/0_7tableau.py` | 7 Tableau | Privacy masking, significance tests, and display group labels | Set `TEST_GROUPS` (mutually exclusive subgroups only), `PRACTICAL_GROUPS`, `GROUP_LABELS`; `MASK_N` defaults to `5`. |
+| `src/0.setup/0_8viz.py` | 8 Charts | Grouped PNG charts, stale-image cleanup, and Word chart books | `AUTO_CHART_DEMO_GROUPS = True` and `CHART_DOC = True` by default; customize `CHART_GROUPS` or `SIG_CHARTS_ONLY` as needed. |
+| `step_options.py` | 2/3/6–10/12 | Advanced step-level options (derived scores, positive rollups, PCA dims) | Leave defaults for standard surveys; edit `DERIVED_ITEMS`, `POSITIVE_ANSWERS`, `REG_COMPOSITES`, etc. when needed. |
+| `src/9pdf/9.1_1rawtxt.txt` & `9.1_2dynamic.ipynb` | 9 Report | *Optional:* draft narrative notes & Quarto report source notebook | Edit after verifying Stage 8 charts, set `REPORT_FORMATS`, and run `survey run --through 9` (see **Step 7**). |
+| `src/10ppt/10.1_1rawtxt.txt` & `10.1dynamic.ipynb` | 10 Slides | *Optional:* slide outline notes & structured `slides` list | Fill slide titles, bullets, and `output/` image paths, set `SLIDES = True`, and run `survey run --through 10` (see **Step 7**). |
+| `src/11qual/11.1_1rawtx.txt` | 11 Qual | *Optional:* open-ended theme cards & anonymized quotes workspace | Summarize relevant comments from `data/1.2qual.csv`, fold them into Stage 9 & 10 notebooks, and re-render (see **Step 7**). |
+| `CHECKLIST.md` / `REG_PREP_GUIDE.md` | QA / Stage 12 | Project QA & privacy checklist / Stage 12 regression prep manual | Check off before delivery; follow `REG_PREP_GUIDE.md` for two-round `survey reg-prep`. |
+
+</details>
 
 ---
 
@@ -307,12 +323,11 @@ Follow these **4 straightforward steps**:
 </details>
 ---
 
-### Step 6: Export Tableau Tables, Grouped Word Chart Books & Regression Prep
+### Step 6: Export Tableau Tables & Grouped PNG Charts / Word Chart Books (Stages 5–8)
 
 ```bash
 survey run --through 7    # Export output/7.1tableau.xlsx (privacy-masked + Wilson 95% CI + Fisher fallback)
 survey run --through 8    # Export grouped Altair PNGs + Word chart books (report_for_<group>.docx)
-survey reg-prep           # Optional (Stage 12): export output/12_student_regression_ready.xlsx
 survey status             # Check generated deliverables & next recommended step
 ```
 
@@ -320,12 +335,80 @@ survey status             # Check generated deliverables & next recommended step
   - `output/overall/`: overall PNG charts + `report_for_overall.docx`
   - `output/year/`: multi-year trend PNG charts + `report_for_year.docx`
   - `output/<group>/`: separate comparison charts + `report_for_<group>.docx` automatically generated for every demographic/crosstab `group_sec` (customize in `src/0.setup/0_8viz.py`)
-- **Stage 12 two-round workflow:** After Round 1 (`survey reg-prep`), review `PCA_Loadings` and `Encoding_Audit` in `output/12_student_regression_ready.xlsx`; confirm cleanly named `REG_COMPOSITES` in `step_options.py`, then re-run `survey reg-prep` for the final regression workbook.
-- **Optional — Connect to Downstream Retention Modeling (`examples/retention_modeling/`):**
-  1. Place your official enrollment/retention table in `examples/retention_modeling/data/`.
-  2. Point `SURVEY_SOURCES` in `examples/retention_modeling/config.py` to `../2026_student_survey/output/12_student_regression_ready.xlsx` (use the **same `prefix`** to stack longitudinal waves of one survey vertically; use **different `prefix`** values to merge multiple distinct surveys horizontally).
-  3. Run `python examples/retention_modeling/run_retention.py --check`, then `python examples/retention_modeling/run_retention.py`.
+- **What to do next:** Spot-check key counts, denominators, masked subgroups, and multi-year trends in `output/7.1tableau.xlsx` and the Word chart books before writing narrative reports. If Tableau + chart books are your final deliverables, you are done; to build formatted reports, slides, or qualitative synthesis, continue to **Step 7**.
 
+---
+
+### Step 7 (Optional): Formatted Reports, Executive Slides & Qualitative Synthesis (Stages 9–11)
+
+This step uses the **`src/9pdf/`, `src/10ppt/`, and `src/11qual/`** workspaces inside your project. **Recommended order: draft the quantitative report (Stage 9) → distill executive slides (Stage 10) → integrate anonymized open-ended student quotes and re-render final deliverables (Stage 11).**
+
+> **System tool prerequisite:** Rendering PDF/DOCX in Stage 9 and PPTX in Stage 10 requires **Quarto** (plus LaTeX / TinyTeX for PDF). Without Quarto, you can still deliver Stage 8's pure-Python Word chart books (`report_for_<group>.docx`).
+
+#### 7A. Stage 9: Author & Render Formal PDF / DOCX Reports (`src/9pdf/`)
+
+1. **Draft findings (`src/9pdf/9.1_1rawtxt.txt`):** Outline survey metadata, verified numbers from `output/7.1tableau.xlsx`, and chart interpretations (see `helperfunction/9pdf/9.0note_report.txt` and `9.0_0prompt_report.txt` for ready-to-use AI chart-narrative prompts).
+2. **Edit report source (`src/9pdf/9.1_2dynamic.ipynb`):** Place your verified Executive Summary, Findings, and Recommendations in the Markdown cells. Embed Stage 8 figures using relative paths `![](../../output/<group>/<filename>.png)`, citing numerators, denominators, and small-cell masking rules.
+3. **Enable & render:**
+   - In `src/0.setup/0_0filepath.py`, set `REPORT_FORMATS = ("docx", "pdf")` (or just `("pdf",)` / `("docx",)`).
+   - Run:
+     ```bash
+     survey run --through 9
+     ```
+   - **Outputs:** `output/<SURVEY_NAME>.pdf` and/or `.docx` (automatically prefers `local_overrides/assets/IR.png` and `report.tex`; per-project override via `PDF_TEMPLATE` in `step_options.py`).
+
+#### 7B. Stage 10: Build Editable Executive PowerPoint Decks (`src/10ppt/`)
+
+1. **Draft slide outlines (`src/10ppt/10.1_1rawtxt.txt`):** Condense Stage 9 findings into concise Growth / Opportunity / Action bullets (see `helperfunction/10ppt/10.0note.txt` for an AI prompt that outputs structured slide dictionaries).
+2. **Populate slide definitions (`src/10ppt/10.1dynamic.ipynb`):** Edit `survey_title`, `author`, `author_email`, and `slides` in the code cell:
+   ```python
+   survey_title = "2026 Student Experience Survey"
+   author = "Office of Institutional Research"
+   author_email = "ir@university.edu"
+   slides = [
+       {
+           "title": "Advising satisfaction rose 6pp",
+           "points": [
+               "62% satisfied overall (n = 310), up from 56% in 2025.",
+               "Opportunity: Sophomore satisfaction trails at 50%.",
+               "Action: Expand peer advising outreach before spring registration.",
+           ],
+           "image": "year/regular_1_Advising_satisfaction.png",  # Path relative to project output/; "" for text-only
+       },
+   ]
+   ```
+3. **Enable & render:**
+   - In `src/0.setup/0_0filepath.py`, set `SLIDES = True`.
+   - Run:
+     ```bash
+     survey run --through 10
+     ```
+   - **Output:** `output/<survey_title>.pptx` (automatically prefers `local_overrides/assets/reference.pptx`; per-project override via `REFERENCE_PPTX` in `step_options.py`).
+
+#### 7C. Stage 11: Qualitative Comment Integration (`src/11qual/`, Human + AI-Assisted)
+
+Stage 11 is an analyst-driven workflow that adds "why" context from open-ended responses directly into your Stage 9 report and Stage 10 slides:
+
+1. **List quantitative findings needing explanation:** Record key findings from Stages 9–10 in **`src/11qual/11.1_1rawtx.txt`**.
+2. **Extract & de-identify comments:** Search the corresponding open-ended columns in **`data/1.2qual.csv`** (note: each column is compacted independently—**row numbers do not represent respondent IDs**). Use the prompt in `helperfunction/11qual/11.0note.txt` one finding at a time to summarize themes and illustrative quotes into `11.1_1rawtx.txt`, strictly stripping names, emails, or identifying subgroup combinations.
+3. **Fold into report/slides & re-render finals:** Insert the verified qualitative paragraphs into the matching sections of `src/9pdf/9.1_2dynamic.ipynb` and `src/10ppt/10.1dynamic.ipynb` (removing redundant "gather future student feedback" action items), then re-run `survey run --through 10` to generate final deliverables.
+
+---
+
+### Step 8 (Optional): Student-Level Regression Prep & Retention Modeling (Stage 12)
+
+Run this stage when merging survey attitudes with official **Enrollment / GPA / Retention** panels (see `REG_PREP_GUIDE.md` inside your project for full methodology):
+
+1. **Round 1 — Explore dimensions:** After running at least Stage 3, execute:
+   ```bash
+   survey reg-prep
+   ```
+   Open `output/12_student_regression_ready.xlsx` to inspect `Encoding_Audit` (verify Likert direction and `REG_REVERSE_ITEMS`), `PCA_Loadings`, and `High_Corr_Pairs`, alongside the copy-paste draft in `output/12_reg_prep_guide.txt`.
+2. **Round 2 — Finalize composites:** Confirm cleanly named `REG_COMPOSITES` and `REG_KEEP_STANDALONE` in root `step_options.py`, re-run `survey reg-prep` (~1 second), and verify `Dimension_Reliability` (Cronbach's α) and `Variable_Dictionary` (VIF < 5).
+3. **Connect to downstream retention modeling (`examples/retention_modeling/`):**
+   - Place your official enrollment/retention table in `examples/retention_modeling/data/`.
+   - Point `SURVEY_SOURCES` in `examples/retention_modeling/config.py` to `../2026_student_survey/output/12_student_regression_ready.xlsx` (use the **same `prefix`** to stack longitudinal waves of one survey vertically; use **different `prefix`** values to merge distinct surveys horizontally).
+   - Run `python examples/retention_modeling/run_retention.py --check`, then `python examples/retention_modeling/run_retention.py`.
 ---
 
 ## Python API Usage (Jupyter Notebook / Scripts)

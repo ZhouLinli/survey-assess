@@ -155,13 +155,14 @@ python examples/retention_modeling/run_retention.py --demo
 
 ---
 
-## Step-by-Step 真实问卷使用指南
+## Step-by-Step 真实问卷操作手册
 
-全流程按线性 6 步推进，每一步都有明确的输入、命令和检查点：
+全流程按线性 **8 步** 推进，涵盖从原始数据拆洗到正式报告/PPT/质性整合与回归建模的完整闭环（第 5、7、8 步按项目需求选用）：
 
 ```text
-Step 1 创建项目 → Step 2 扫描表头并配置 → Step 3 开跑前体检 → Step 4 清洗并跑通第 1–3 步
-    → Step 5（可选）接入历年数据并匹配题干 → Step 6 输出 Tableau、Word 图册与回归宽表
+Step 1 创建项目 → Step 2 扫描表头 & 按文件填配置 → Step 3 开跑前体检 → Step 4 清洗定型（第 1–3 步）
+  → Step 5（可选）接入历年数据（第 4 步）→ Step 6 出 Tableau 与分组图册（第 5–8 步）
+  → Step 7（可选）正式报告 / PPT / 开放题质性整合（第 9–11 步）→ Step 8（可选）回归宽表与留存建模（第 12 步）
 ```
 
 ---
@@ -189,28 +190,18 @@ cd 2027_student_survey
 - **注意**：后续所有 `survey` 命令都需先 `cd` 进入新建的项目目录后执行。
 
 <details>
-<summary><strong>使用 <code>--template</code> 时继承了什么？今年新增变动在哪里改？</strong></summary>
+<summary><strong>使用 <code>--template</code> 时继承了什么？哪些文件仍需按今年更新？</strong></summary>
 
 `--template` 采用**“最新包骨架 + 规则字典精准继承”**机制，绝不照搬旧脚本或旧数据：
 1. 先用当前安装的最新模板生成项目骨架（保证参数结构最新）。
 2. 通过 Python AST 静态读取旧项目 9 个白名单规则文件（`0_1.1`、`0_1.2`、`0_1.3`、`0_3.0`、`0_5.1`、`0_6.2`、`0_7`、`0_8` 与 `step_options.py`），只继承与新版同名且非空的大写配置变量，绝不复制旧 `data/` 与 `output/`。
-
-**增量修改速查表**（往年不变的规则无需重填，仅按今年变动补充）：
-
-| 变动类型 | 修改文件 | 关键配置项 |
-|---|---|---|
-| 原始文件 / 主键列名 | `src/0.setup/0_0filepath.py` | `RAW_FILE`、`ID` |
-| 今年人口名册 / 历史趋势表 | `src/0.setup/0_2population.py`、`0_4history.py` | `POP_FILE`、`HISTORY_FILE`、`QA_MAP_FILE` |
-| 新增筛选列 / 列改名 | `src/0.setup/0_1.1kept_col.py` | `RENAME`、`KEEP`、`EXCLUDE` |
-| 选项重编码 / 题干改名 | `src/0.setup/0_1.3recode_options.py` | `RECODE`、`RECODE_BY_QUESTION`、`COLUMN_RENAME` |
-| 多选 / 数值 / 分节 / 显著性分组 | `0_3.0`、`0_5.1`、`0_7` | `MULTI`、`NUMERIC`、`SECTIONS`、`TEST_GROUPS` |
-| 派生变量 / 正向合并 / 回归维度 | 项目根目录 `step_options.py` | `DERIVED_ITEMS`、`POSITIVE_ANSWERS`、`REG_COMPOSITES` |
+3. **今年仍需按需更新的年度文件**：`0_0filepath.py`（若未传 `--raw`/`--year`）、`0_2population.py`（今年名册 `POP_FILE`）、`0_4history.py`（今年历史表 `HISTORY_FILE`）及今年新增题目的规则增量——完整逐文件指引见下方 **Step 2 逐文件操作手册一览表**。
 
 </details>
 
 ---
 
-### Step 2：扫描原始表头并微调配置
+### Step 2：扫描原始表头并按文件填写配置
 
 ```bash
 survey inspect
@@ -220,7 +211,32 @@ survey inspect
 - **`output/0_raw_profile.csv`**：全量列的缺失率、唯一值个数与样例值。
 - **`output/0_setup_draft.txt`**：自动推断的 `ID`、元数据剔除项、开放题、数值题与多选题组草稿。
 
-对照这两份文件，按需微调 `src/0.setup/` 与 `step_options.py`（如有人口名册表，同时将名册放进 `data/` 并在 `0_2population.py` 填好 `POP_FILE`）。
+对照这两份文件，打开下方一览表，**只需改与本项目相关的配置文件**（未改的项全部自动使用 `helperfunction` 共享默认值），改完直接进入 **Step 3** 体检。
+
+<details>
+<summary><strong>新建项目逐文件操作手册一览表（<code>src/0.setup/*</code>、<code>step_options.py</code>、<code>src/9pdf–11qual</code> 每个文件干什么 &amp; 何时改）</strong></summary>
+
+| 项目内文件路径 | 对应阶段 | 文件作用 | 你需要做什么（Action） |
+|---|---|---|---|
+| `src/0.setup/0_0filepath.py` | 全局总控 | 原始文件名、年份、主键名与各阶段总开关 | **必查**：确认 `RAW_FILE`、`YEAR`（锁定整数）、`ID`；按需开启 `CHARTS`（默认 `True`）、`REPORT_FORMATS`、`SLIDES`、`REG_PREP`。 |
+| `src/0.setup/0_1contact.py` | 1（催填名单） | *可选*：问卷发放期间生成未作答催填名单 | 仅在催填阶段需要时填写 `CONTACT_ROSTER` / `CONTACT_RESPONSES`；平时分析留默认 `None` 自动跳过。 |
+| `src/0.setup/0_1.1kept_col.py` | 1.1 筛列 | 控制保留/剔除哪些原始列及主键改名 | 对照 `0_setup_draft.txt` 填写 `RENAME`（如把主键改为 `ppid`）、`EXCLUDE` 或 `FIRST_QUESTION`；其他机构可覆盖 `PPID_VALUE_PATTERN`。 |
+| `src/0.setup/0_1.2name_qual.py` | 1.2 分流 | 强制指定开放题 / 定量题边界 | 一般留空走自动识别；仅当第 1 步分流有误时，把列名加进 `QUAL_COLUMNS` 或 `QUANT_COLUMNS`。 |
+| `src/0.setup/0_1.3recode_options.py` | 1.3–1.5 清洗 | 选项重编码、重名题干改名与跳转题拼接 | 按需填 `RECODE` / `RECODE_BY_QUESTION`、`RECODE_EXCLUDE`（不折叠原量表）、`COLUMN_RENAME`（解重名题干）、`LOGIC_PATTERNS`。 |
+| `src/0.setup/0_2population.py` | 2 名册合并 | *可选*：横向拼接校内人口名册与分组变量 | 如需按人口分组，把名册放入 `data/`，填 `POP_FILE`、`POP_KEY`、`SURVEY_KEY`、`POP_COLUMNS`（及可选 `GROUP_COLUMNS`、`LOOKUP_FILE`）。 |
+| `src/0.setup/0_3.0setup_questions.py` | 3 题型统计 | 指定多选题组与连续数值题（其余自动作单选） | 对照草稿与第 1 步生成的 `data/3.0numeric_candidates.csv` 填写 `MULTI` 与 `NUMERIC`。 |
+| `src/0.setup/0_4history.py` | 4 历年对齐 | *可选*：接入往年历史数据与题干映射表 | 跑完第 1–3 步后再配（见 **Step 5**）：填 `HISTORY_FILE`、`HISTORY_LAYOUT = "auto"` 与 `QA_MAP_FILE`。 |
+| `src/0.setup/0_5.1nameOrder_sec.py` | 5 排序分节 | 划分报告章节 `SECTIONS` 与自定义选项顺序 | 填写 `SECTIONS` 关键词归类；答案/分组顺序默认继承共享配置，仅需特殊排序时覆盖。 |
+| `src/0.setup/0_6.2renameRegp_Q.py` | 6 格式化 | 缩短过长题干/选项标签、正则替换显示名 | 如 Tableau 或图表里题干/选项过长，填 `QUESTION_PATTERNS`、`ANSWER_PATTERNS`。 |
+| `src/0.setup/0_7tableau.py` | 7 Tableau | 小样本隐私掩码、显著性检验与展示分组 | 填写 `TEST_GROUPS`（仅放互斥独立人群）、`PRACTICAL_GROUPS`、`GROUP_LABELS`；`MASK_N` 默认 `5`。 |
+| `src/0.setup/0_8viz.py` | 8 图表图册 | 分组 PNG 图表、旧图清理与 Word 图册开关 | 默认已开 `AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`；仅需筛选特定分组或仅画显著题（`SIG_CHARTS_ONLY`）时修改。 |
+| `step_options.py` | 2/3/6/7/8/9/10/12 | 进阶步骤参数（派生变量、正向合并、PCA 维度等） | 常规问卷可保持默认；需要派生指标（`DERIVED_ITEMS`）、正向合并（`POSITIVE_ANSWERS`）或第 12 步命名维度（`REG_COMPOSITES`）时编辑。 |
+| `src/9pdf/9.1_1rawtxt.txt` & `9.1_2dynamic.ipynb` | 9 正式报告 | *可选*：报告文字草稿 & Quarto 可渲染报告源稿 | 第 8 步核对图表无误后编辑，开 `REPORT_FORMATS` 跑 `--through 9` 导出 PDF/DOCX（见 **Step 7**）。 |
+| `src/10ppt/10.1_1rawtxt.txt` & `10.1dynamic.ipynb` | 10 演示 PPT | *可选*：PPT 逐页草稿 & `slides` 结构化配置 | 填入每页标题、要点与 `output/` 图路径，开 `SLIDES = True` 跑 `--through 10` 导出 PPTX（见 **Step 7**）。 |
+| `src/11qual/11.1_1rawtx.txt` | 11 质性整合 | *可选*：开放题主题卡片与匿名原话底稿 | 从 `data/1.2qual.csv` 提炼对应定量发现的质性解释，回填至第 9/10 步笔记本再重渲染（见 **Step 7**）。 |
+| `CHECKLIST.md` / `REG_PREP_GUIDE.md` | 验收 / 第 12 步 | 项目质量与隐私验收清单 / 回归降维操作指引 | 交付前逐项打勾验收；做留存建模时按 `REG_PREP_GUIDE.md` 执行两轮 `survey reg-prep`。 |
+
+</details>
 
 ---
 
@@ -307,25 +323,92 @@ survey run --through 3    # 名册拼接、衍生变量与今年全部百分比�
 </details>
 ---
 
-### Step 6：导出 Tableau 宽表、分组图表 / Word 图册与回归宽表
+### Step 6：导出 Tableau 宽表与分组 PNG 图表 / Word 图册（第 5–8 步）
 
 ```bash
 survey run --through 7    # 产出 output/7.1tableau.xlsx（小样本掩码 + Wilson 95% 区间 + Fisher 回退）
 survey run --through 8    # 产出各分组 Altair PNG 图表 + Word 图册（report_for_<group>.docx）
-survey reg-prep           # 可选（第 12 步）：产出 output/12_student_regression_ready.xlsx
 survey status             # 随时查看已生成文件清单与下一步建议
 ```
 
-- **第 8 步分组图册输出结构**（模板默认已开启 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True` 与 `CHART_DOC = True`）：
+- **第 8 步分组图册输出结构**（新项目模板默认已开启 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True` 与 `CHART_DOC = True`）：
   - `output/overall/`：总体 PNG 图表 + `report_for_overall.docx`
   - `output/year/`：历年趋势 PNG 图表 + `report_for_year.docx`
   - `output/<人口或交叉分组>/`：为每个有效人口/交叉分组自动生成的对比图 + `report_for_<group>.docx`（可在 `src/0.setup/0_8viz.py` 自定义 `CHART_GROUPS` 或关闭自动分组）
-- **第 12 步回归宽表两轮用法**：第 1 轮运行 `survey reg-prep` 后，打开 `output/12_student_regression_ready.xlsx` 查看 `PCA_Loadings` 与 `Encoding_Audit`；在 `step_options.py` 确认命名清晰的 `REG_COMPOSITES` 后重跑 `survey reg-prep` 导出定稿。
-- **可选：衔接下游留存预测建模（`examples/retention_modeling/`）**：
-  1. 将校内官方 Enrollment/GPA/Retention 主表放入 `examples/retention_modeling/data/`。
-  2. 在 `examples/retention_modeling/config.py` 中配置 `SURVEY_SOURCES` 指向 `../2026_student_survey/output/12_student_regression_ready.xlsx`（同份问卷跨学年用**相同 `prefix`** 纵向叠加；同学年多份不同问卷用**不同 `prefix`** 横向合并）。
-  3. 执行 `python examples/retention_modeling/run_retention.py --check`，通过后运行 `python examples/retention_modeling/run_retention.py`。
+- **下一步做什么**：先对照 `output/7.1tableau.xlsx` 与 Word 图册抽查关键数字（分子、分母、掩码与历年趋势），确认数据与图表完全无误后再撰写正式报告或 PPT。如果只需 Tableau 与图册，至此即可交付；如需出排版报告、汇报 PPT 或开放题质性解读，继续 **Step 7**。
 
+---
+
+### Step 7（可选）：生成正式报告、汇报 PPT 与开放题质性整合（第 9–11 步）
+
+这一步对应新建项目中的 **`src/9pdf/`、`src/10ppt/` 与 `src/11qual/`** 三个工作目录。**推荐工作顺序：先定稿定量报告（第 9 步）→ 提炼管理层 PPT（第 10 步）→ 按需用开放题原话补充关键发现并回填重渲染（第 11 步）。**
+
+> **前置工具提示**：第 9 步渲染 PDF/DOCX 与第 10 步渲染 PPTX 需本机已安装 **Quarto**（渲染 PDF 另需 LaTeX / TinyTeX）；若未安装，可直接先交付第 8 步的纯 Python Word 图册 `report_for_<group>.docx`。
+
+#### 7A. 第 9 步：撰写并渲染正式 PDF / DOCX 报告（`src/9pdf/`）
+
+1. **整理草稿（`src/9pdf/9.1_1rawtxt.txt`）**：围绕 `output/<group>/*.png` 与 `output/7.1tableau.xlsx` 记录调查概况、核心发现与行动建议（可配合仓库内 `helperfunction/9pdf/9.0note_report.txt` 与 `9.0_0prompt_report.txt` 中的 AI 提示词批量生成图表解读初稿）。
+2. **编写报告源稿（`src/9pdf/9.1_2dynamic.ipynb`）**：将核对后的执行摘要、分节解读与结论填入 Markdown 单元格，插图使用相对路径 `![](../../output/<分组目录>/<图片名>.png)`，并注明分子/分母与小样本掩码规则。
+3. **开启开关并一键渲染**：
+   - 在 `src/0.setup/0_0filepath.py` 中设置 `REPORT_FORMATS = ("docx", "pdf")`（或单选 `("pdf",)` / `("docx",)`）。
+   - 执行：
+     ```bash
+     survey run --through 9
+     ```
+   - **产出位置**：`output/<SURVEY_NAME>.pdf` 与 `.docx`（自动优先套用 `local_overrides/assets/IR.png` 与 `report.tex`；单项目定制可在 `step_options.py` 设 `PDF_TEMPLATE`）。
+
+#### 7B. 第 10 步：生成可编辑管理层 PPTX（`src/10ppt/`）
+
+1. **提炼逐页要点（`src/10ppt/10.1_1rawtxt.txt`）**：将第 9 步报告段落压缩为每页 2–4 条行动导向要点（亮点 / 改进机会 / 建议行动，可参考 `helperfunction/10ppt/10.0note.txt` 的 AI 提示词直接生成结构化字典）。
+2. **填入结构化幻灯片清单（`src/10ppt/10.1dynamic.ipynb`）**：编辑代码单元格中的 `survey_title`、`author`、`author_email` 与 `slides` 列表：
+   ```python
+   survey_title = "2026 Student Experience Survey"
+   author = "Office of Institutional Research"
+   author_email = "ir@university.edu"
+   slides = [
+       {
+           "title": "Advising satisfaction rose 6pp",
+           "points": [
+               "62% satisfied overall (n = 310), up from 56% in 2025.",
+               "Opportunity: Sophomore satisfaction trails at 50%.",
+               "Action: Expand peer advising outreach before spring registration.",
+           ],
+           "image": "year/regular_1_Advising_satisfaction.png",  # 相对本项目 output/ 的路径；纯文字页留 ""
+       },
+   ]
+   ```
+3. **开启开关并一键渲染**：
+   - 在 `src/0.setup/0_0filepath.py` 中设置 `SLIDES = True`。
+   - 执行：
+     ```bash
+     survey run --through 10
+     ```
+   - **产出位置**：`output/<survey_title>.pptx`（自动优先套用 `local_overrides/assets/reference.pptx` 机构母版；单项目定制可在 `step_options.py` 设 `REFERENCE_PPTX`）。
+
+#### 7C. 第 11 步：开放题质性解读与回填定稿（`src/11qual/`，人工 + AI 辅助）
+
+第 11 步不是自动脚本，而是**用学生开放题原话解释第 9/10 步定量发现**的质量加分步骤：
+
+1. **列出待解释的定量发现**：打开 **`src/11qual/11.1_1rawtx.txt`**，记下报告/PPT 中需要追问“为什么”的重点定量发现。
+2. **提取并匿名化原始评论**：打开第 1 步生成的 **`data/1.2qual.csv`**（注意：每列评论已独立压紧，**行号不代表受访者编号**），按主题检索对应开放题列，参考 `helperfunction/11qual/11.0note.txt` 的提示词逐条发现提炼核心主题与代表原话，写回 `11.1_1rawtx.txt`。**务必剔除姓名、邮箱及可反推个人的小群体组合**。
+3. **回填报告与 PPT 并重渲染定稿**：将确认后的质性解释段落插入 `src/9pdf/9.1_2dynamic.ipynb` 与 `src/10ppt/10.1dynamic.ipynb` 的对应章节（同时删掉“后续收集学生反馈”类重复建议），重新运行 `survey run --through 10` 输出最终交付版。
+
+---
+
+### Step 8（可选）：学生级回归特征准备与留存预测建模（第 12 步）
+
+需要将问卷结果与校内官方 **Enrollment / GPA / Retention** 数据横向合并做预测分析时执行（详尽方法见项目内 `REG_PREP_GUIDE.md`）：
+
+1. **第 1 轮探索维度**：确保至少已跑通第 3 步，执行：
+   ```bash
+   survey reg-prep
+   ```
+   打开 `output/12_student_regression_ready.xlsx` 检查 `Encoding_Audit`（核对编码方向与 `REG_REVERSE_ITEMS`）、`PCA_Loadings` 与 `High_Corr_Pairs`，并参考 `output/12_reg_prep_guide.txt` 提供的配置草稿。
+2. **第 2 轮定稿导出**：在根目录 `step_options.py` 中确认业务命名清晰的 `REG_COMPOSITES` 与 `REG_KEEP_STANDALONE`，重跑 `survey reg-prep`（约 1 秒完成），核查 `Dimension_Reliability`（Cronbach's α）与 `Variable_Dictionary`（VIF < 5）。
+3. **衔接下游留存预测建模（`examples/retention_modeling/`）**：
+   - 将校内官方 Enrollment/GPA/Retention 主表放入 `examples/retention_modeling/data/`。
+   - 修改 `examples/retention_modeling/config.py` 的 `SURVEY_SOURCES` 指向 `../2026_student_survey/output/12_student_regression_ready.xlsx`（同份问卷跨学年用**相同 `prefix`** 纵向叠加；同学年多份不同问卷用**不同 `prefix`** 横向合并）。
+   - 执行 `python examples/retention_modeling/run_retention.py --check`，通过后运行 `python examples/retention_modeling/run_retention.py`。
 ---
 
 ## Python API 调用示例（Jupyter Notebook / 脚本）
