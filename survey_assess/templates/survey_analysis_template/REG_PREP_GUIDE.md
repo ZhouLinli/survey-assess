@@ -7,10 +7,10 @@
 ## 两轮标准流程（强烈推荐）
 
 ### 第 1 轮：自动探索与生成维度草稿
-前提：已跑过至少第 3 步（`python run.py --through 3` 或 `--through 7`）。
+前提：已跑过至少第 3 步（`survey run --through 3` 或 `--through 7`）。
 
 ```bash
-python run.py --only-reg-prep
+survey reg-prep
 ```
 
 打开生成的两份文件查看：
@@ -37,14 +37,18 @@ REG_KEEP_STANDALONE = ["Weekly study hours", "Overall satisfaction"]
 重新运行（跳过前 11 步，约 1 秒完成）：
 
 ```bash
-python run.py --only-reg-prep
+survey reg-prep
 ```
+
+> 兼容提示：也可使用 `python run.py --only-reg-prep` 运行。
 
 核查 `Variable_Dictionary` 页签中所有预测变量的 **VIF < 5** 以及 `Dimension_Reliability` 中的 **Cronbach's α**，无误即可直接用于下游合并建模！
 
 ---
 
 ## 横向合并与留存预测回归代码模板（Python）
+
+如需直接开箱体验完整的多学年留存建模流程（含无回答偏差检验、5 折分层 LASSO 交叉验证、OR/AME 逻辑回归与分学院协变量标准化对比），可直接参考仓库内的 **`examples/retention_modeling/`** 模板；也可按下方最小脚本快速接入：
 
 ```python
 import numpy as np
@@ -92,4 +96,4 @@ summary = pd.DataFrame({
 print(summary.round(3))
 ```
 
-> 更多细节（包括缺失值处理原则、与官方人口列去重建议、R 语言对应思路）请见 `../helperfunction/12.reg_prep/12.0note_reg_prep.txt`。
+> 更多方法论细节（包括缺失值处理原则、与官方人口列去重建议、R 语言对应思路）请见 `survey-assess` 仓库内的 `helperfunction/12.reg_prep/12.0note_reg_prep.txt`。
