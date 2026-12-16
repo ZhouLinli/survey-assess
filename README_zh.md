@@ -148,39 +148,99 @@ python examples/retention_modeling/run_retention.py --demo
 
 ## Step-by-Step 真实问卷使用指南
 
-1. **初始化干净的新项目**（自动锁定年份 `YEAR`、复制原始数据到 `data/`、写入 `RAW_FILE`；跨年复用同类问卷时可加 `--template`：始终用最新包骨架建项目，仅通过 AST 静态解析按白名单继承往年规则字典，绝不覆写 `0_0filepath.py` 与年度路径）：
-   ```bash
-   survey new 2026_student_survey --raw path/to/raw_export.xlsx
-   # 或直接复用往年同类问卷配置作为模板：
-   # survey new 2027_student_survey --template ./2026_student_survey --raw path/to/2027_raw.xlsx
-   cd 2026_student_survey
-   ```
-2. **只读扫描原始表头**（导出 `output/0_raw_profile.csv` 与 `output/0_setup_draft.txt`）：
-   ```bash
-   survey inspect
-   ```
-3. **对照草稿填写配置**：
-   - 在 `src/0.setup/` 中按需填写 `0_0filepath.py`、`0_1.1kept_col.py`、`0_1.2name_qual.py`、`0_1.3recode_options.py`、`0_2population.py`、`0_3.0setup_questions.py`、`0_5.1nameOrder_sec.py`、`0_7tableau.py`。
-   - 在根目录 `step_options.py` 中配置派生变量、正向合并、出图阈值、机构母版路径以及第 12 步合成维度（`REG_COMPOSITES`）。
-4. **开跑前体检 & 执行计划预览**：
-   ```bash
-   survey check
-   survey run --dry-run --through 7
-   ```
-5. **分阶段运行与检查点复核**：
-   ```bash
-   survey run --through 1    # 核对 data/1.2qual.csv、1.2quan.csv 与 3.0numeric_candidates.csv
-   survey run --through 7    # 产出 output/7.1tableau.xlsx（含掩码 + Wilson 95% 区间 + Fisher 回退）
-   survey run --through 8    # 产出 Altair 图表 + Word 图册（需先在 0_0filepath.py 设 CHARTS = True）
-   survey reg-prep           # 第 12 步（第 1 轮看 PCA/α 草稿；第 2 轮确认 REG_COMPOSITES 导出定稿）
-   survey status             # 查看当前产出进度与下一步建议
-   ```
-6. **衔接下游留存回归建模（`examples/retention_modeling/`）**：
-   - 将校内官方 Enrollment/GPA/Retention 主表放入 `examples/retention_modeling/data/`。
-   - 修改 `examples/retention_modeling/config.py` 中的 `SURVEY_SOURCES`，指向 `../2026_student_survey/output/12_student_regression_ready.xlsx`：
-     - **多学年同一份问卷纵向叠加**：设为**相同的 `prefix`**（如 `"entry_survey"`），自动纵向拼接后按 `(ppid, cohort_year)` 左连接。
-     - **同学年多份不同问卷横向合并**：设为**不同的 `prefix`**（如 `"entry_survey"` 与 `"end_of_year"`），自动加前缀防重名。
-   - 执行 `python examples/retention_modeling/run_retention.py --check` 与 `python examples/retention_modeling/run_retention.py`。
+### 第 1 步：一键创建干净的新项目
+
+在电脑上你想存放调研项目的**任意目录**执行：
+
+```bash
+# 方式 A：从内置极简空白模板创建全新问卷项目
+survey new 2026_student_survey --raw path/to/raw_export.xlsx
+cd 2026_student_survey
+
+# 方式 B：复用去年同类项目配置 + 导入今年原始数据 + 锁定今年年份
+survey new 2027_student_survey \
+  --template path/to/2026_student_survey \
+  --raw path/to/2027_raw.csv \
+  --year 2027
+cd 2027_student_survey
+```
+
+- **自动复制内置极简骨架**：仅 ~25 个文件、零冗余空壳脚本，所有步骤直接由共享引擎 `helperfunction` 驱动。
+- **年度周期性问卷一键复用（`--template`）**：对于每年重复开展的同类调研（例如年度学生满意度、校园氛围、新生体验调查），无需从空白模板重新填写 `RECODE`、`COLUMN_RENAME`、`SECTIONS` 或 `step_options.py`，直接用 `--template` 指定去年项目目录即可。
+- **自动导入原始表（`--raw`）**：传入 `--raw` 时自动将 `.xlsx` / `.csv` 原始文件拷入 `data/` 并写好 `RAW_FILE`（也支持建完项目后手动放进 `data/`）。
+- **自动锁定年份（`--year`）**：自动从项目名识别并锁定整数 `YEAR`（防止跨年重跑发生年份漂移）；若项目名年份与实际分析年份不一致（例如文件夹含 `2027` 但分析的是 `2026` 年问卷），直接用 `--year 2026` 显式覆盖。
+- **注意**：后续所有 `survey` 命令都必须先 `cd` 进入新建的项目文件夹后再执行。
+
+#### `--template` 的运行逻辑与规则配置说明
+
+使用 `survey new <新项目名> --template <往年项目路径>` 创建新项目时，程序采用**“最新包骨架 + 规则字典精准继承”**的两步机制，而不是整目录照搬旧项目：
+
+1. **先用 `survey-assess` 内置最新模板搭建项目骨架**：确保 `0_0filepath.py`、`run.py`、`step_options.py` 参数结构与文档均为最新版本，绝不会因旧项目缺少新参数或遗留旧路径而报错。
+2. **再对旧项目的 9 个白名单规则文件做 Python AST 静态解析**（`0_1.1`、`0_1.2`、`0_1.3`、`0_3.0`、`0_5.1`、`0_6.2`、`0_7`、`0_8` 与 `step_options.py`，不执行旧代码）：只提取与新版**变量名一致且非空**的大写配置变量写入新项目，完整保留新版模板的新增参数与注释，且绝不复制旧项目的 `data/` 与 `output/`。
+
+**用了 `--template` 后，什么时候还需要手动改字典？在哪里改？**
+往年不变的题目规则已经自动继承，你只需针对**今年的新变动**做增量修改：
+
+- **原始文件与主键（`src/0.setup/0_0filepath.py`）**：若建项目时未传 `--raw`，填入今年 `data/` 下的 `RAW_FILE`；若主键不是 `'ppid'`，修改 `ID`。
+- **年度人口名册与历史表（`src/0.setup/0_2population.py` / `0_4history.py`）**：按需填入今年的人口名册表（`POP_FILE`）和历史趋势表（`HISTORY_FILE`、`QA_MAP_FILE`）文件名（年度数据路径不会自动照搬去年）。
+- **原始列筛选与主键改名（`src/0.setup/0_1.1kept_col.py`）**：编辑 `RENAME` / `KEEP` / `EXCLUDE`：
+  ```python
+  RENAME = {
+      "Response ID": "ppid",
+      # 在已继承的旧规则下方，继续追加今年新增的列名映射
+  }
+  ```
+- **选项重编码与解决重名题干（`src/0.setup/0_1.3recode_options.py`）**：如第 1.4 步报错 `重名题干`（例如两道题清理后都叫 `"Other"`），编辑 `COLUMN_RENAME` / `RECODE` / `RECODE_BY_QUESTION`：
+  ```python
+  COLUMN_RENAME = {
+      # 往年继承过来的规则会保留在这里，直接按需增删改即可
+      "原始重名列1": "Other_Academic",
+      "原始重名列2": "Other_Support",
+  }
+  ```
+- **多选题组 / 数值题 / 分节顺序 / 分组标签**：分别在 `0_3.0setup_questions.py`（`MULTI`、`NUMERIC`）、`0_5.1nameOrder_sec.py`（`SECTIONS`）、`0_7tableau.py`（`TEST_GROUPS`、`GROUP_LABELS` 等）中直接增改对应字典条目。
+- **派生变量、正向合并与回归维度**：在项目根目录 `step_options.py` 中直接编辑对应字典或列表。
+
+---
+
+### 第 2 步：只读扫描原始表头（生成配置草稿）
+
+```bash
+survey inspect
+```
+
+对照导出的 `output/0_raw_profile.csv`（全量列画像）与 `output/0_setup_draft.txt`（配置草稿），核对唯一 ID 列、元数据列、开放题、数值题与多选题组后再微调配置。
+
+---
+
+### 第 3 步：修改完成后务必先体检再预览执行计划
+
+```bash
+survey check
+survey run --dry-run --through 7
+```
+
+---
+
+### 第 4 步：分阶段运行与检查点复核
+
+```bash
+survey run --through 1    # 核对 data/1.2qual.csv、1.2quan.csv 与 3.0numeric_candidates.csv
+survey run --through 7    # 产出 output/7.1tableau.xlsx（含小样本掩码 + Wilson 95% 区间 + Fisher 回退）
+survey run --through 8    # 产出 Altair 图表 + Word 图册（需先在 0_0filepath.py 设 CHARTS = True）
+survey reg-prep           # 第 12 步（第 1 轮看 PCA/α 草稿；第 2 轮确认 step_options.py 的 REG_COMPOSITES 导出定稿）
+survey status             # 查看当前产出进度与下一步建议
+```
+
+---
+
+### 第 5 步：衔接下游留存回归建模（`examples/retention_modeling/`）
+
+- 将校内官方 Enrollment/GPA/Retention 主表放入 `examples/retention_modeling/data/`。
+- 修改 `examples/retention_modeling/config.py` 中的 `SURVEY_SOURCES`，指向 `../2026_student_survey/output/12_student_regression_ready.xlsx`：
+  - **多学年同一份问卷纵向叠加**：设为**相同的 `prefix`**（如 `"entry_survey"`），自动纵向拼接后按 `(ppid, cohort_year)` 左连接。
+  - **同学年多份不同问卷横向合并**：设为**不同的 `prefix`**（如 `"entry_survey"` 与 `"end_of_year"`），自动加前缀防重名。
+- 执行 `python examples/retention_modeling/run_retention.py --check`，通过后运行 `python examples/retention_modeling/run_retention.py`。
 
 ---
 
@@ -249,12 +309,19 @@ survey-assess/
 
 > **提示**：运行 `survey check` 时会自动显示当前本机已生效的 `local_overrides/` 项；如采用非 `-e` 方式安装，也可通过环境变量 `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides` 指定私有目录。
 
+#### 日常私有文件使用方式与 `.gitignore` 维护说明
+
+- **日常使用无需修改 `.gitignore`**：仓库根目录 `.gitignore` 已默认屏蔽 `local_overrides/*`（仅放行公开说明 `local_overrides/README.md` 与示例模板 `local_overrides/recode_rules.example.py`），同时也屏蔽了 `examples/**/data/*` 与 `examples/**/output/*`。
+- **新增私有笔记/资产放哪里**：新写的任何机构内部笔记、备忘录、Prompt 直接存入 `local_overrides/notes/`；机构 Logo 与母版放入 `local_overrides/assets/`；机构专属重编码规则写入 `local_overrides/recode_rules.py`。本地可随时查阅并自动生效，且永远不会被 `git push` 或 `pip wheel` 打包。
+- **推送前快速核查**：每次 `git commit` / `git push` 前顺手执行 `git status -uall`，确认 `local_overrides/` 下没有出现你的私有文件；**切勿**对私有目录执行 `git add -f`。
+- **什么时候才需要更新 `.gitignore`、怎么改**：只有当你在 `local_overrides/` **之外**额外新建了私有文件或目录时，才需要打开仓库根目录 `.gitignore` 在末尾追加对应路径（例如追加一行 `my_private_folder/`）。如果某个文件在加入 `.gitignore` 之前已经被 Git 追踪过，需先执行 `git rm --cached <文件路径>`（只移出 Git 追踪，不删除本地文件）再提交，新的忽略规则才会生效。
+
 ---
 
 ## 常见问题与排错（FAQ & Troubleshooting）
 
 1. **运行 `survey` 或留存 Demo 会不会不小心把真实学生数据提交到 GitHub？**
-   不会。仓库根目录 `.gitignore` 与每个新建项目的 `.gitignore` 均已默认忽略 `data/*`、`output/*`、`examples/**/data/*` 与 `examples/**/output/*`（仅保留 `.gitkeep`）。**切勿使用 `git add -f` 强行提交真实学生 PII**；对外发布开放题总结（`1.2qual.csv`）前，务必复查是否含间接身份识别信息。
+   不会。仓库根目录 `.gitignore` 与每个新建项目的 `.gitignore` 均已默认忽略 `data/*`、`output/*`、`examples/**/data/*`、`examples/**/output/*`（仅保留 `.gitkeep`），以及 `local_overrides/*`（仅保留 `README.md` 与 `recode_rules.example.py`）。**切勿使用 `git add -f` 强行提交真实学生 PII**；对外发布开放题总结（`1.2qual.csv`）前，务必复查是否含间接身份识别信息。
 2. **学生编号 `ppid` 带前导零（如 `001042`），会不会被 Excel 吞掉？**
    工具包在读取时强制使用文本类型，并在 `12_student_regression_ready.xlsx` 中对 `ppid` 显式写入文本单元格格式（`@`）；下游 `examples/retention_modeling/` 同样按字符串读取主键。若需手动用 Excel 打开 CSV，请通过“数据 → 从文本导入”将 ID 列设为文本格式。
 3. **为什么我的 1–6 分李克特量表在第 1–7 步被折成了 `Yes`/`No`？**

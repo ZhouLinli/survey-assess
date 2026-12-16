@@ -148,39 +148,101 @@ Running `python examples/retention_modeling/run_retention.py --demo` stacks 2 sy
 
 ## Step-by-Step Guide (Running Your Own Survey)
 
-1. **Create a clean survey project** (locks `YEAR`, copies your raw file into `data/`, sets `RAW_FILE`; optionally pass `--template` to inherit whitelisted rule dictionaries from a prior year's project via static AST parsing—always keeping the latest clean skeleton & never overwriting `0_0filepath.py` or annual paths):
-   ```bash
-   survey new 2026_student_survey --raw path/to/raw_export.xlsx
-   # Or reuse last year's configured survey project as template:
-   # survey new 2027_student_survey --template ./2026_student_survey --raw path/to/2027_raw.xlsx
-   cd 2026_student_survey
-   ```
-2. **Profile your raw columns** (read-only; generates `output/0_raw_profile.csv` & `output/0_setup_draft.txt`):
-   ```bash
-   survey inspect
-   ```
-3. **Fill in project configuration:**
-   - Edit `src/0.setup/` (`0_0filepath.py`, `0_1.1kept_col.py`, `0_1.2name_qual.py`, `0_1.3recode_options.py`, `0_2population.py`, `0_3.0setup_questions.py`, `0_5.1nameOrder_sec.py`, `0_7tableau.py`).
-   - Edit `step_options.py` for optional derived items, positive-answer rollups, Stage 8 chart filters, custom PDF/PPT templates, and Stage 12 composite dimensions (`REG_COMPOSITES`).
-4. **Run pre-flight checks & preview execution plan:**
-   ```bash
-   survey check
-   survey run --dry-run --through 7
-   ```
-5. **Run in stages and verify checkpoints:**
-   ```bash
-   survey run --through 1    # Inspect data/1.2qual.csv, 1.2quan.csv & 3.0numeric_candidates.csv
-   survey run --through 7    # Export output/7.1tableau.xlsx (masked + Wilson 95% CI + Fisher)
-   survey run --through 8    # Export Altair PNGs + Word chart book (requires CHARTS = True)
-   survey reg-prep           # Run Stage 12 (Round 1: inspect PCA/α; Round 2: confirm REG_COMPOSITES)
-   survey status             # Inspect generated artifacts & next recommended step
-   ```
-6. **Connect to downstream retention modeling (`examples/retention_modeling/`):**
-   - Place your official enrollment/retention table in `examples/retention_modeling/data/`.
-   - Point `SURVEY_SOURCES` in `examples/retention_modeling/config.py` to `../2026_student_survey/output/12_student_regression_ready.xlsx`.
-     - **Multi-year longitudinal stacking:** use the **same `prefix`** (e.g., `"entry_survey"`) for 2025 + 2026 files to stack vertically before left-joining on `(ppid, cohort_year)`.
-     - **Multiple surveys in the same year:** use **different `prefix`** values (e.g., `"entry_survey"` + `"end_of_year"`) to merge horizontally without column collisions.
-   - Run `python examples/retention_modeling/run_retention.py --check` then `python examples/retention_modeling/run_retention.py`.
+### Step 1: Create a Clean New Project
+
+Run the command from **any directory** where you want to store your survey project:
+
+```bash
+# Option A: Start from the built-in minimal template
+survey new 2026_student_survey --raw path/to/raw_export.xlsx
+cd 2026_student_survey
+
+# Option B: Reuse a prior year's survey rules + import this year's raw data + lock the year
+survey new 2027_student_survey \
+  --template path/to/2026_student_survey \
+  --raw path/to/2027_raw.csv \
+  --year 2027
+cd 2027_student_survey
+```
+
+- **Minimal skeleton (~25 files, zero boilerplate step scripts):** Automatically scaffolds a clean project backed by the shared `helperfunction` engine.
+- **Annual survey reuse (`--template`):** For recurring annual instruments (e.g., Student Satisfaction, Campus Climate, First-Year Experience), you do not need to re-enter `RECODE`, `COLUMN_RENAME`, `SECTIONS`, or `step_options.py` from scratch—pass last year's project directory via `--template`.
+- **Automatic raw data import (`--raw`):** Copies your raw `.xlsx` / `.csv` export into `data/` and writes `RAW_FILE` automatically (or you can place it in `data/` manually later).
+- **Year locking (`--year`):** Automatically infers and locks the integer `YEAR` from the folder name (preventing cross-year drift on reruns). Pass `--year` explicitly whenever the folder name differs from the analysis year (e.g., folder named `2027_...` analyzing a `2026` survey).
+- **Important:** Always `cd` into the newly created project folder before running the commands below.
+
+#### How `--template` Works & Where to Make Incremental Edits
+
+`survey new <new_project> --template <prior_project>` uses a two-step **"Fresh Package Skeleton + Whitelisted Rule Inheritance"** mechanism instead of blindly copying an old directory:
+
+1. **Always builds the skeleton from the latest built-in template** so `0_0filepath.py`, `run.py`, `step_options.py`, and documentation stay 100% aligned with your installed `survey-assess` version (never carrying over outdated scripts or missing parameters).
+2. **Statically parses 9 whitelisted rule files via Python AST** (`0_1.1`, `0_1.2`, `0_1.3`, `0_3.0`, `0_5.1`, `0_6.2`, `0_7`, `0_8`, and `step_options.py`) without executing old code—inheriting only uppercase configuration variables that exist in the new template and are non-empty, while preserving all new defaults and comments and never copying old `data/` or `output/`.
+
+**What to review/edit incrementally after using `--template`:**
+Unchanged rules from last year are already inherited; you only need to adjust **this year's changes**:
+
+- **Raw file & respondent ID (`src/0.setup/0_0filepath.py`):** If you omitted `--raw`, set `RAW_FILE` to your file in `data/`; if your respondent key is not `'ppid'`, update `ID`.
+- **Annual roster & historical files (`src/0.setup/0_2population.py` & `0_4history.py`):** Point `POP_FILE` / `HISTORY_FILE` / `QA_MAP_FILE` to this year's roster and historical trend files (never copied automatically from last year).
+- **Column selection & ID renaming (`src/0.setup/0_1.1kept_col.py`):** Append new column mappings to `RENAME`, `KEEP`, or `EXCLUDE`:
+  ```python
+  RENAME = {
+      "Response ID": "ppid",
+      # Inherited rules remain above; append any newly added columns for this year below
+  }
+  ```
+- **Value recoding & duplicate question stems (`src/0.setup/0_1.3recode_options.py`):** If Stage 1.4 flags duplicate cleaned stems (e.g., two `"Other"` columns), update `COLUMN_RENAME`, `RECODE`, or `RECODE_BY_QUESTION`:
+  ```python
+  COLUMN_RENAME = {
+      # Inherited mappings from last year are preserved here; add/edit as needed
+      "Original Duplicate Col 1": "Other_Academic",
+      "Original Duplicate Col 2": "Other_Support",
+  }
+  ```
+- **Multi-select groups, numeric items, sections & group labels:** Update `MULTI` / `NUMERIC` in `0_3.0setup_questions.py`, `SECTIONS` in `0_5.1nameOrder_sec.py`, and `TEST_GROUPS` / `GROUP_LABELS` in `0_7tableau.py`.
+- **Derived variables, positive rollups & Stage 12 regression dimensions:** Edit the corresponding dicts/lists directly in root `step_options.py`.
+
+---
+
+### Step 2: Profile Your Raw Export (Read-Only)
+
+```bash
+survey inspect
+```
+
+Inspect `output/0_raw_profile.csv` and `output/0_setup_draft.txt` to verify candidate ID columns, metadata columns, open-ended text items, numeric items, and multi-select column groups before editing your config files.
+
+---
+
+### Step 3: Run Pre-Flight Checks & Preview Execution Plan
+
+Always validate syntax, types, and file paths after editing any configuration file:
+
+```bash
+survey check
+survey run --dry-run --through 7
+```
+
+---
+
+### Step 4: Run in Stages & Verify Checkpoints
+
+```bash
+survey run --through 1    # Clean & split quant/qual; inspect data/1.2qual.csv, 1.2quan.csv & 3.0numeric_candidates.csv
+survey run --through 7    # Export output/7.1tableau.xlsx (privacy-masked + Wilson 95% CI + Fisher fallback)
+survey run --through 8    # Export Altair PNGs + Word chart book (requires CHARTS = True in 0_0filepath.py)
+survey reg-prep           # Run Stage 12 (Round 1: inspect PCA/α; Round 2: confirm REG_COMPOSITES in step_options.py)
+survey status             # Inspect generated artifacts & next recommended step
+```
+
+---
+
+### Step 5: Connect to Downstream Retention Modeling (`examples/retention_modeling/`)
+
+- Place your official enrollment/retention table in `examples/retention_modeling/data/`.
+- Point `SURVEY_SOURCES` in `examples/retention_modeling/config.py` to `../2026_student_survey/output/12_student_regression_ready.xlsx`:
+  - **Multi-year longitudinal stacking:** use the **same `prefix`** (e.g., `"entry_survey"`) for 2025 + 2026 files to stack vertically before left-joining on `(ppid, cohort_year)`.
+  - **Multiple surveys in the same year:** use **different `prefix`** values (e.g., `"entry_survey"` + `"end_of_year"`) to merge horizontally without column collisions.
+- Run `python examples/retention_modeling/run_retention.py --check`, then `python examples/retention_modeling/run_retention.py`.
 
 ---
 
@@ -249,12 +311,19 @@ Want to maintain **one** local repository for both open-source updates and your 
 
 > **Tip:** Run `survey check` in any project to confirm which `local_overrides/` files are active on your machine. For non-editable installs, point `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides` to your private folder.
 
+#### Daily Private Workflow & `.gitignore` Rules
+
+- **No `.gitignore` edits needed for everyday work:** The repository root `.gitignore` already ignores everything under `local_overrides/*` (keeping only `local_overrides/README.md` and `local_overrides/recode_rules.example.py`), as well as `examples/**/data/*` and `examples/**/output/*`.
+- **Where to store new private files:** Drop any new internal `.txt`/`.md` notes or prompts into `local_overrides/notes/`, institutional logos/templates into `local_overrides/assets/`, and custom recode rules into `local_overrides/recode_rules.py`. They stay accessible in your single local repo and are never committed or packaged.
+- **Verify before pushing:** Run `git status -uall` before `git commit` / `git push` — under `local_overrides/`, only `README.md` and `recode_rules.example.py` should ever be tracked. Never use `git add -f` on private files.
+- **When & how to update `.gitignore`:** You only need to edit the root `.gitignore` if you place a new private file or folder *outside* `local_overrides/` (for example, adding `my_internal_docs/` as a new line in `.gitignore`). If a file was already tracked by Git before being added to `.gitignore`, untrack it while keeping your local copy via `git rm --cached <path>`.
+
 ---
 
 ## FAQ & Troubleshooting
 
 1. **Will running `survey` or `run_retention.py --demo` accidentally commit real student data to GitHub?**
-   No—both the repository root `.gitignore` and every scaffolded project's `.gitignore` exclude `data/*`, `output/*`, `examples/**/data/*`, and `examples/**/output/*` (keeping only `.gitkeep`). **Never force-add (`git add -f`) real student files or PII**, and always review open-ended comments (`1.2qual.csv`) for indirect identifiers before sharing externally.
+   No—both the repository root `.gitignore` and every scaffolded project's `.gitignore` exclude `data/*`, `output/*`, `examples/**/data/*`, `examples/**/output/*` (keeping only `.gitkeep`), and `local_overrides/*` (keeping only `README.md` and `recode_rules.example.py`). **Never force-add (`git add -f`) real student files or PII**, and always review open-ended comments (`1.2qual.csv`) for indirect identifiers before sharing externally.
 2. **My student IDs (`ppid`) have leading zeros (e.g., `001042`)—will Excel strip them?**
    `survey-assess` reads raw files with `dtype=object` / `dtype=str`, forces Excel text formatting (`@`) on `ppid` in `12_student_regression_ready.xlsx`, and `examples/retention_modeling/` explicitly reads IDs as strings. When opening CSVs manually in Excel, import IDs as Text rather than double-clicking.
 3. **Why does `survey inspect` or Stage 1 turn my 1–6 numeric Likert items into `Yes`/`No`?**
