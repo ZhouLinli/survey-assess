@@ -255,7 +255,7 @@ Before any high-risk cleaning, merging, or matching step executes, `survey-asses
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with ready-to-paste `QUAL_COLUMNS` or `COLUMN_RENAME` fixes. |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` | Flags roster-survey column overlaps, duplicate roster keys, missing merge keys, and low match rates (runs when `POP_FILE` is set). |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` | Flags missing `MULTI`/`NUMERIC` column names (with fuzzy-matched suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, null `ID`s, and duplicate respondent counts. |
-| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` | Flags unmatched historical question-answer keys with fuzzy-matched `suggested_current_qa` suggestions (runs when `HISTORY_FILE` is set). |
+| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` | Flags unmatched historical keys (`UNMATCHED_HISTORY_QA`), invalid mapped targets (`INVALID_MAPPED_CURRENT_QA`), and **same-year many-to-one collisions (`DUPLICATE_TARGET_SAME_YEAR`)** with actionable fixes (runs when `HISTORY_FILE` is set). |
 
 > **Privacy & Column-Drop Best Practice:** Redundant IDs (`Response ID`), direct PII (`First Name`, `Last Name`, and `Email` when `POP_FILE` is unset), and platform metadata are dropped in Stage 1.1 rather than copied into `1.2qual.csv` (reserved for open-ended comments) or a separate PII workbook—minimizing sensitive data sprawl while `0_raw_profile.csv` and `1.1_0select_col_prep.xlsx` preserve column-level audit logs.
 
@@ -265,13 +265,13 @@ Before any high-risk cleaning, merging, or matching step executes, `survey-asses
 
 > **Why is Stage 4 (right after Stages 1–3) the best time to connect historical data?**
 > - **No historical data?** Skip this step entirely (`HISTORY_FILE = None` by default).
-> - **Have prior-year data?** Stage 4 is the first stage that reads `HISTORY_FILE`, and item matching depends on the finalized current-year `current_qa` catalog produced right after Stage 3 (`data/4.0current.xlsx`). Waiting until Stages 1–3 stabilize avoids rework from late recoding/renaming changes—and Stage 4 automatically resolves exact + case/punctuation-normalized matches first, leaving only truly reworded or retired items for you to confirm.
+> - **Have prior-year data?** Stage 4 is the first stage that reads `HISTORY_FILE`, and item matching depends on the finalized current-year `current_qa` catalog produced right after Stage 3 (`data/4.0current.xlsx`). Waiting until Stages 1–3 stabilize avoids rework—and Stage 4 automatically resolves exact + case/punctuation-normalized matches first, leaving only truly reworded or retired items for you to confirm.
 
-Follow these **4 straightforward actions**:
+Follow these **4 straightforward steps**:
 
 1. **Place your prior-year table inside `data/`** (`.csv` or `.xlsx`):
-   - **Fastest carry-forward (prior year also used `survey-assess`):** Copy last year's **`data/4.3merged.csv`** directly into this year's `data/` folder (e.g., rename to `history_2025.csv`)—it works out of the box with zero reformatting.
-   - **External / legacy tables:** Any file matching one of three layouts works (percentages may be `0.56` or `"56%"`):
+   - **Fastest carry-forward (prior year also used `survey-assess`):** Copy last year's **`data/4.3merged.csv`** directly into this year's `data/` folder (e.g., rename to `history_2025.csv`)—it works out of the box.
+   - **External / legacy tables:** Must be an **overall-by-year summary table** (do NOT pass demographic-expanded files like `4.4full_pct.xlsx` or `7.1tableau.xlsx`). Any of three layouts works (percentages may be `0.56` or `"56%"`):
      - `long`: `question, answer, group, percent` (optional `total_n, count`)
      - `item`: `item, year, prt`
      - `wide`: `item` + 4-digit year columns (e.g., `2024, 2025`)
@@ -281,19 +281,30 @@ Follow these **4 straightforward actions**:
    HISTORY_LAYOUT = "auto"             # Auto-detects long / item / wide
    QA_MAP_FILE = None                  # Leave None on Round 1 to run auto-matching first
    ```
-3. **Run Round 1 auto-matching:**
+3. **Run Round 1 auto-matching & resolve any unmatched items:**
    ```bash
    survey run --through 4
    ```
-   - **If it finishes cleanly:** 100% of historical items matched automatically—proceed directly to **Step 6**!
-   - **If reworded or retired items remain:** The pipeline halts safely at Stage `4.2` and writes ready-to-use helper files in `data/`. Choose the option matching your volume:
-     - **A few unmatched items (quick manual edit):** Open **`data/4.1_2qa_map_template.xlsx`**, review `suggested_current_qa` (fuzzy suggestions), and fill in the exact `current_qa` for reworded items. Leave `current_qa` **blank** for retired items to explicitly exclude them. Save as `data/qa_map.xlsx`.
-     - **Many unmatched items (AI batch matching):** Open **`data/4.1_2ai_match_prompt.txt`**, copy-paste the full prompt to an AI assistant, and save its two-column output (`history_qa`, `current_qa`) as `data/qa_map.xlsx`.
-     *(Inspect `data/4.1_2map_fullqa.xlsx` anytime for similarity scores and full diagnostics.)*
-4. **Point to your mapping file & verify:**
-   - Set `QA_MAP_FILE = "qa_map.xlsx"` in `src/0.setup/0_4history.py`.
-   - Re-run `survey run --through 4` to confirm clean alignment, then continue to Step 6 for multi-year tables and trend charts.
+   - **If it finishes cleanly:** 100% of historical items matched automatically—jump straight to **Step 6**.
+   - **If unmatched items remain:** The pipeline halts safely at Stage `4.2` and writes helper files in `data/` (choose one):
+     - **A few unmatched items (quick manual edit):** Open **`data/4.1_2qa_map_template.xlsx`**, review `suggested_current_qa`, fill in the exact `current_qa` for reworded items (leave retired items **blank** to exclude them), and save as `data/qa_map.xlsx`.
+     - **Many unmatched items (AI generates downloadable Excel directly):** Upload (or copy-paste) **`data/4.1_2ai_match_prompt.txt`** to an AI assistant—the prompt includes **strict 1-to-1 per-year collision-prevention rules** and the list of already-claimed targets, instructing the AI to **generate a ready-to-download `qa_map.xlsx`** (with an optional `notes` column for quick review and blank cells for retired items). **Download `qa_map.xlsx` and drop it straight into `data/`.**
+4. **Update `0_4history.py` & verify:**
+   - Open **`src/0.setup/0_4history.py`**, set `QA_MAP_FILE = "qa_map.xlsx"` (or `"qa_map.csv"` if exported as CSV).
+   - Re-run `survey run --through 4` to confirm clean alignment, then continue to **Step 6** for multi-year tables and trend charts.
 
+<details>
+<summary><strong>Stage 4 Troubleshooting (Same-Year Duplicate Target Collisions, Overlapping Years, Percentage Scale)</strong></summary>
+
+| Error / Diagnostic Flag | Root Cause | Exact Fix |
+|---|---|---|
+| **Stage `4.2` error: `同年多个历史行映射到相同题答` (Same-year many-to-one collision)**<br/>(`ERROR: DUPLICATE_TARGET_SAME_YEAR` at the top of `data/4.1_2map_fullqa.xlsx`) | Two or more `history_qa` rows **from the same historical year** mapped to the same `current_qa` (most commonly: ① an unmatched item was mapped to a `current_qa` **already claimed** by an auto-matched item in that year, or ② the prior year had separate Likert levels like `Strongly Agree` + `Agree` while this year has one collapsed item).<br/>*Note: Mapping different years (e.g., 2024 old wording and 2025 new wording) to the same `current_qa` is completely valid and will NOT collide.* | Open **`data/4.1_2map_fullqa.xlsx`** (the error message also prints the exact colliding year and items):<br/>1. **Extra / retired / split item:** Keep only the single true 1-to-1 match in `data/qa_map.xlsx`, and leave the extra colliding row's `current_qa` **blank** (excluded), then re-run.<br/>2. **Uncollapsed prior-year Likert levels you want to combine:** Never map two rows to one target directly. If both options come from the **same mutually exclusive single-select question with identical `total_n`**, combine them into one row inside your history file first (sum `count`, keep `total_n`, recompute `percent`). Otherwise, leave them blank so incomparable denominators are not mixed. |
+| **Stage `4.1_1` error: duplicate `(year, history_qa)` in source history file** | The source `HISTORY_FILE` itself contains duplicate rows for the same year (commonly caused by accidentally using demographic-expanded `4.4full_pct.xlsx` or `7.1tableau.xlsx`). | Use an overall-by-year summary file (such as last year's `data/4.3merged.csv`), or deduplicate / filter out demographic rows first. |
+| **`ERROR: INVALID_MAPPED_CURRENT_QA`** or **duplicate `history_qa` in `QA_MAP_FILE`** | A mapped `current_qa` does not exist in this year's `data/4.0current.xlsx`, or the same `history_qa` appears twice in `qa_map.xlsx`. | Check the `suggestion` column in `data/4.1_2map_fullqa.xlsx`, fix the exact verbatim string (or leave blank to exclude), and remove duplicate rows from `qa_map.xlsx`. |
+| **Stage `4.2` error: historical percentage outside `[0, 1]`** | Percentages are stored as bare numbers like `56` instead of `0.56` or `"56%"`. | Divide percentages by 100 (`0.56`) or format with `%` (`"56%"`) and re-run. |
+| **Stage `4.3` error: duplicate `(question, answer, year)`** | `HISTORY_FILE` already contains the current year, or `YEAR` in `src/0.setup/0_0filepath.py` was not updated to this year. | Confirm `YEAR` in `0_0filepath.py` matches this year's integer, or remove current-year rows from `HISTORY_FILE`. |
+
+</details>
 ---
 
 ### Step 6: Export Tableau Tables, Grouped Word Chart Books & Regression Prep

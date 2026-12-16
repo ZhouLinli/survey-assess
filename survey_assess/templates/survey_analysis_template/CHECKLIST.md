@@ -22,7 +22,7 @@
 
 ## 四、历年数据接入、排序与 Tableau（`survey run --through 4` → `--through 7`）
 - [ ] 如合并往年数据（`0_4history.py`）：已将历史表（如去年 `data/4.3merged.csv`）放入 `data/` 并运行 `survey run --through 4`
-- [ ] 如存在未匹配历史题答，已通过 `data/4.1_2qa_map_template.xlsx` 或 `data/4.1_2ai_match_prompt.txt` 完成映射（停用题留空），回填 `QA_MAP_FILE` 后重跑通过
+- [ ] 如存在未匹配或同年份多对一冲突（`data/4.1_2map_fullqa.xlsx` 置顶 `ERROR`），已手工编辑 `data/4.1_2qa_map_template.xlsx` 或把 `data/4.1_2ai_match_prompt.txt` 传给 AI 生成并下载 `qa_map.xlsx` 放入 `data/`（保持同年份 1 对 1，停用/多余项留空），在 `0_4history.py` 回填 `QA_MAP_FILE` 后重跑通过
 - [ ] 检查 `0_5.1nameOrder_sec.py` 的 `SECTIONS` 分组和选项顺序无异常
 - [ ] 核对 `0_7tableau.py` 的 `MASK_N`（小样本隐私掩码）、`TEST_GROUPS`（互斥独立人群）、`PRACTICAL_GROUPS`
 - [ ] 抽检 `output/7.1tableau.xlsx`：分母 `< MASK_N` 的分组已标 `masked`，95% Wilson 区间与显著性检验（卡方 / Fisher 回退）结果合理

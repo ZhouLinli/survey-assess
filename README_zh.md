@@ -255,7 +255,7 @@ survey run --through 3    # 名册拼接、衍生变量与今年全部百分比�
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` 之前 | 展示 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values`；自动标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` 或 `COLUMN_RENAME` 修复代码。 |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` 之前 | 检查 `MULTI`/`NUMERIC` 拼写错误（模糊推荐 `1.5clear_q.csv` 中最相近的真实列名）、数值列非法文本、`ID` 空值及重复提交去重提示。 |
-| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 标出未匹配的历史题答并给出模糊推荐 `suggested_current_qa`（配置 `HISTORY_FILE` 时自动运行）。 |
+| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 置顶标出未匹配历史题答（`UNMATCHED_HISTORY_QA`）、映射拼写错误（`INVALID_MAPPED_CURRENT_QA`）及**同年份多对一冲突（`DUPLICATE_TARGET_SAME_YEAR`）**并给出修复建议（配置 `HISTORY_FILE` 时自动运行）。 |
 
 > **隐私与剔除列最佳实践**：多余系统 ID（`Response ID`）、直接个资列（`First Name`、`Last Name`，以及未配名册 `POP_FILE` 时的 `Email`）和平台元数据会在第 1.1 步直接剔除，**不会**写入 `1.2qual.csv`（仅存放开放题评论），也不会另存个资副本，最大限度避免 PII 扩散；列名级审计记录保留在 `0_raw_profile.csv` 与 `1.1_0select_col_prep.xlsx` 中。
 
@@ -263,37 +263,48 @@ survey run --through 3    # 名册拼接、衍生变量与今年全部百分比�
 
 ### Step 5（可选）：接入历年历史数据并匹配新旧题干（第 4 步）
 
-> **为什么这一步放在「跑完第 1–3 步之后、第 4 步」最合适？**
-> - **没有往年数据时**：直接跳过本步（`0_4history.py` 保持默认 `HISTORY_FILE = None` 即可）。
-> - **有往年数据时**：第 4 步才会读取历史表，且新旧匹配依赖第 1–3 步清洗定型后的本年标准题答（`data/4.0current.xlsx` 中的 `current_qa`）。等第 1–3 步确认今年列名与重编码不再大改后再接历史表，程序会先自动完成精确匹配与大小写/标点归一化匹配，**只把真正改写或停用的少数题交给你确认**——工作量最小、零返工。
+> **为什么放在「跑完第 1–3 步之后、第 4 步」最合适？**
+> - **没有往年数据时**：直接跳过本步（`0_4history.py` 保持默认 `HISTORY_FILE = None`）。
+> - **有往年数据时**：第 4 步才首次读取历史表，且匹配依赖第 1–3 步定型后的本年标准题答（`data/4.0current.xlsx`）。先让第 1–3 步稳定再接历史，程序会自动完成精确匹配与大小写/标点归一化匹配，**只把真正改写或停用的少数题交给你确认**，零返工。
 
-按以下 **4 个动作** 照做即可：
+按以下 **4 步** 直接照做：
 
-1. **把往年历史表放进本项目 `data/` 目录**（支持 `.csv` / `.xlsx`）：
-   - **最省事（去年也用 `survey-assess`）**：直接把去年项目的 **`data/4.3merged.csv`** 复制到今年 `data/`（例如改名为 `history_2025.csv`），格式天生兼容，零整理。
-   - **其他来源的历史表**：只要表头满足以下任一格式即可（百分比用 `0.56` 或 `"56%"` 均可）：
+1. **放入历史表到 `data/` 目录**（支持 `.csv` / `.xlsx`）：
+   - **去年也用 `survey-assess`（最省事）**：直接把去年项目的 **`data/4.3merged.csv`** 复制到今年 `data/`（如改名 `history_2025.csv`），格式天生兼容。
+   - **其他来源的历史表**：需为**仅含年度总体的汇总表**（切勿把含人口分组的 `4.4full_pct.xlsx` 或 `7.1tableau.xlsx` 当作历史表），支持三种表头（比例写 `0.56` 或 `"56%"` 均可）：
      - `long`：`question, answer, group, percent`（可选 `total_n, count`）
      - `item`：`item, year, prt`
      - `wide`：`item` + 多个四位年份列（如 `2024, 2025`）
-2. **在 `src/0.setup/0_4history.py` 只改 3 行**：
+2. **修改 `src/0.setup/0_4history.py`（先只填 3 行）**：
    ```python
    HISTORY_FILE = "history_2025.csv"   # 放进 data/ 的文件名
    HISTORY_LAYOUT = "auto"             # 自动识别 long / item / wide
-   QA_MAP_FILE = None                  # 第 1 轮留 None，先让程序自动匹配
+   QA_MAP_FILE = None                  # 第 1 轮留 None，先跑自动匹配
    ```
-3. **运行第 1 轮自动匹配**：
+3. **运行第 1 轮自动匹配，并按结果二选一处理未匹配项**：
    ```bash
    survey run --through 4
    ```
-   - **如果终端直接跑通结束**：说明所有往年题答已 100% 自动匹配，本步完成，直接跳去 **Step 6**！
-   - **如果提示有少量改写或停用的题未匹配**：流水线会在 `4.2` 步安全暂停，并在 `data/` 自动生成干活用的文件，按未匹配数量二选一处理：
-     - **少量未匹配（手工秒填）**：打开 **`data/4.1_2qa_map_template.xlsx`**，对照 `suggested_current_qa`（模糊推荐）把正确的今年题答填入 `current_qa` 列；确认**今年已停用的旧题，把 `current_qa` 留空**（表示显式排除）。另存为 `data/qa_map.xlsx`。
-     - **大量未匹配（AI 批量对齐）**：打开 **`data/4.1_2ai_match_prompt.txt`**，全选粘贴给 AI，把返回的两列表格（`history_qa`、`current_qa`）保存为 `data/qa_map.xlsx`。
-     *(如需查看相似度分数与详细诊断，可辅查 `data/4.1_2map_fullqa.xlsx`。)*
-4. **回填映射文件名并验收**：
-   - 在 `src/0.setup/0_4history.py` 中改为 `QA_MAP_FILE = "qa_map.xlsx"`。
-   - 重跑 `survey run --through 4`，确认通过后即可进入下一步生成多年趋势表与图表。
+   - **终端直接跑通**：全部历史题已自动匹配完毕，直接跳到 **Step 6**。
+   - **若提示存在未匹配项**：流水线在 `4.2` 安全暂停，并在 `data/` 自动生成干活文件（二选一）：
+     - **少量未匹配（手工秒填）**：打开 **`data/4.1_2qa_map_template.xlsx`**，参考 `suggested_current_qa` 填入正确的 `current_qa`（今年已停用的旧题留空表示排除），另存为 `data/qa_map.xlsx`。
+     - **大量未匹配（AI 直接生成可下载表格）**：把 **`data/4.1_2ai_match_prompt.txt`** 上传给 AI（或全选粘贴）——提示词已内置**“同年份 1 对 1 防冲突规则”**与本年已占用题单，AI 会**直接生成可下载的 `qa_map.xlsx`**（附带 `notes` 列方便扫一眼复核，停用题自动留空）；**下载 `qa_map.xlsx` 后直接拖进本项目 `data/` 文件夹即可**。
+4. **回填映射配置并验收**：
+   - 打开 **`src/0.setup/0_4history.py`**，把 `QA_MAP_FILE` 改为 `"qa_map.xlsx"`（若是 CSV 则填 `"qa_map.csv"`）。
+   - 重新运行 `survey run --through 4`，确认零报错后即可进入 **Step 6** 生成多年趋势表与图表。
 
+<details>
+<summary><strong>第 4 步常见报错与一键排错（如同年多个历史行映射到相同题答、年份重复、百分比越界）</strong></summary>
+
+| 报错 / 诊断标志 | 常见原因 | 一步到位处理方式 |
+|---|---|---|
+| **`4.2` 报错：`同年多个历史行映射到相同题答，须核对分子和分母再合并`**<br/>（`4.1_2map_fullqa.xlsx` 置顶标为 `ERROR: DUPLICATE_TARGET_SAME_YEAR`） | **同一历史年份**里有 2 条及以上 `history_qa` 指向了同一个 `current_qa`（常见于：① AI/手工把未匹配项映射到了一个**同年已被自动匹配占用**的 `current_qa`；② 往年拆成多级选项如 `Strongly Agree` + `Agree`，而今年折成了一个合并项）。<br/>*注：不同年份（如 2024 旧措辞与 2025 新措辞）映射到同一 `current_qa` 是完全合法的，不会冲突。* | 打开 **`data/4.1_2map_fullqa.xlsx`**（报错信息也会直接列出冲突年份与冲突项），按场景处理：<br/>1. **多余项/停用项/旧子项**：在 `data/qa_map.xlsx` 中**仅保留真正 1 对 1 对应的 1 行**，把其余冲突行的 `current_qa` **留空**（显式排除）后重跑。<br/>2. **往年未折叠李克特选项想合并**：不能直接把两行百分比硬映射成同一题；若确认它们来自**同一道单选题且分母 `total_n` 完全一致**，请先在源历史表中合并为一行（分子 `count` 相加、`total_n` 不变、重算 `percent`）后再运行；若分母不同或属多选题，请留空排除以免口径失真。 |
+| **`4.1_1` 报错：`历史源文件自身存在重复的 (年份, history_qa) 行`** | 历史表本身在同一年度出现重复题答（最常见：误把含人口分组的 `4.4full_pct.xlsx` 或 `7.1tableau.xlsx` 当成 `HISTORY_FILE`）。 | 改用仅含年度总体的历史汇总表（如去年 `data/4.3merged.csv`），或先去重/筛除人口分组行。 |
+| **`4.1_2` 标为 `ERROR: INVALID_MAPPED_CURRENT_QA`** 或 **`QA_MAP_FILE 含重复 history_qa`** | 映射表中填了不存在于本年 `data/4.0current.xlsx` 的字符串，或同一条 `history_qa` 写了多行。 | 查看 `data/4.1_2map_fullqa.xlsx` 的 `suggestion` 列，改为本年精确原文或留空排除，并删除映射表重复行。 |
+| **`4.2` 报错：`历史百分比应为 0 到 1 的比例`** | 历史表中比例写成了裸数字 `56`（而非 `0.56` 或 `"56%"`）。 | 将比例列除以 100 转为 `0–1` 小数（或加上 `%` 号）后重跑。 |
+| **`4.3` 报错：`题答与年份重复`** | 历史表里已经包含今年年份，或 `src/0.setup/0_0filepath.py` 里的 `YEAR` 忘改导致与去年重号。 | 核对 `0_0filepath.py` 中的 `YEAR` 是否为今年整数，或从历史表中删除本年行。 |
+
+</details>
 ---
 
 ### Step 6：导出 Tableau 宽表、分组图表 / Word 图册与回归宽表

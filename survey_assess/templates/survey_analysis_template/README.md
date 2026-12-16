@@ -23,7 +23,7 @@ survey run --through 3        # 名册拼接、衍生变量与本年全部百分
 
 # 5)（可选）接入历年历史数据并匹配新旧题干
 #    将历史表（或去年 data/4.3merged.csv）放入 data/，配置 src/0.setup/0_4history.py 后运行：
-survey run --through 4        # 未匹配项按 data/4.1_2qa_map_template.xlsx 或 4.1_2ai_match_prompt.txt 回填
+survey run --through 4        # 未匹配项手工填 4.1_2qa_map_template.xlsx，或传 4.1_2ai_match_prompt.txt 给 AI 生成 qa_map.xlsx 拖入 data/
 
 # 6) 导出最终 Tableau 宽表、分组图表 / Word 图册与回归特征宽表（交付前对照 CHECKLIST.md 验收）
 survey run --through 7        # 生成 output/7.1tableau.xlsx（小样本掩码 + Wilson 95% CI + Fisher 回退）

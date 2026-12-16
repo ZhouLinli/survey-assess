@@ -506,3 +506,131 @@ def test_v130_stage8_image_cleanup_grouped_doc_and_stage4_history_matching(tmp_p
     fmap2 = hf.prep_fullmap(cur, hist_clean, mapping=tpl_df)
     assert (fmap2["match_status"] == "unmatched").sum() == 0
     assert fmap2.loc[fmap2["history_qa"].str.startswith("Retired"), "match_status"].iloc[0] == "excluded"
+def test_stage4_history_collision_detection_prompt_and_guards(tmp_path: Path):
+    from types import SimpleNamespace
+    import pytest
+    import helperfunction as hf
+
+    # 1) prep_history cleans float years (2025.0 -> year:2025) and rejects duplicate source rows
+    dup_src = pd.DataFrame({
+        "question": ["Q1", "Q1"],
+        "answer": ["Yes", "Yes"],
+        "group": [2025.0, "2025"],
+        "percent": [0.5, 0.6],
+    })
+    with pytest.raises(ValueError, match="历史源文件自身存在"):
+        hf.prep_history(dup_src, layout="long")
+
+    # 2) Multi-year history with:
+    #    - "Advising satisfaction Satisfied" (2025) -> auto-matched
+    #    - "Advising satisfaction Somewhat satisfied" (2025) -> unmatched (must NOT collide with Satisfied in 2025!)
+    #    - "Old advising 2024 Satisfied" (2024) -> unmatched (CAN validly map to Satisfied in 2024!)
+    #    - "Retired Q Yes" (2025) -> unmatched (should be excluded via blank or placeholder)
+    hist_raw = pd.DataFrame({
+        "question": [
+            "Advising satisfaction",
+            "Advising satisfaction",
+            "Old advising 2024",
+            "Retired Q",
+        ],
+        "answer": ["Satisfied", "Somewhat satisfied", "Satisfied", "Yes"],
+        "group": [2025.0, 2025.0, 2024.0, 2025.0],
+        "percent": ["56%", "20%", "52%", "40%"],
+    })
+    hist_clean = hf.prep_history(hist_raw, layout="auto")
+    assert set(hist_clean["group"]) == {"year:2025", "year:2024"}
+
+    cur = pd.DataFrame({
+        "current_qa": ["Advising satisfaction Satisfied", "Campus belonging Agree"],
+        "question": ["Advising satisfaction", "Campus belonging"],
+        "answer": ["Satisfied", "Agree"],
+        "question_type": ["regular question", "regular question"],
+        "group": ["year:2026", "year:2026"],
+        "percent": [0.61, 0.70],
+        "total_n": [100, 100],
+        "count": [61, 70],
+    })
+
+    proj = tmp_path / "hist_collision_proj"
+    (proj / "data").mkdir(parents=True)
+
+    class _DummyP(SimpleNamespace):
+        def record(self, fn, df):
+            p = self.PROJECT / "data" / fn
+            df.to_excel(p, index=False)
+            return df
+
+    p_obj = _DummyP(PROJECT=proj, HISTORY_FILE="h.csv", QA_MAP_FILE=None, current=cur, history=hist_clean)
+    hf.run_prep_fullmap(p_obj)
+
+    # Verify AI prompt includes collision-prevention rules, qa_map.xlsx export, and already-claimed year context
+    prompt_txt = (proj / "data" / "4.1_2ai_match_prompt.txt").read_text(encoding="utf-8")
+    assert "qa_map.xlsx" in prompt_txt
+    assert "STRICT 1-TO-1 PER YEAR" in prompt_txt
+    assert "Advising satisfaction Satisfied  [already claimed in: 2025]" in prompt_txt
+    assert "Advising satisfaction Somewhat satisfied  [years: 2025]" in prompt_txt
+    assert "Old advising 2024 Satisfied  [years: 2024]" in prompt_txt
+
+    # 3) If AI/user STILL maps "Somewhat satisfied" (2025) to already-claimed "Satisfied" (2025),
+    #    prep_fullmap flags ERROR: DUPLICATE_TARGET_SAME_YEAR and update_history reports exact colliding items!
+    bad_map = pd.DataFrame({
+        "history_qa": [
+            "Advising satisfaction Somewhat satisfied",
+            "Old advising 2024 Satisfied",
+            "Retired Q Yes",
+        ],
+        "current_qa": [
+            "Advising satisfaction Satisfied",
+            "Advising satisfaction Satisfied",
+            "N/A",
+        ],
+    })
+    fmap_bad = hf.prep_fullmap(cur, hist_clean, mapping=bad_map)
+    dup_rows = fmap_bad.loc[fmap_bad["flag"].eq("ERROR: DUPLICATE_TARGET_SAME_YEAR")]
+    assert set(dup_rows["history_qa"]) == {
+        "Advising satisfaction Satisfied",
+        "Advising satisfaction Somewhat satisfied",
+    }
+    # 2024 mapping to the SAME current_qa is NOT a collision because it is in a different year!
+    assert fmap_bad.loc[fmap_bad["history_qa"].eq("Old advising 2024 Satisfied"), "flag"].iloc[0] == "OK"
+    # "N/A" placeholder is cleanly treated as excluded
+    assert fmap_bad.loc[fmap_bad["history_qa"].eq("Retired Q Yes"), "match_status"].iloc[0] == "excluded"
+
+    with pytest.raises(ValueError, match=r"\[year:2025\] 'Advising satisfaction Satisfied'"):
+        hf.update_history(hist_clean, fmap_bad)
+
+    # 4) Fixed map: leave 2025 Somewhat satisfied blank, keep 2024 mapping -> passes 4.2 and 4.3 cleanly!
+    good_map = pd.DataFrame({
+        "history_qa ": [
+            "Advising satisfaction Somewhat satisfied",
+            "Old advising 2024 Satisfied",
+            "Retired Q Yes",
+        ],
+        "current_qa": [
+            "",
+            "Advising satisfaction Satisfied",
+            "",
+        ],
+        "notes": ["Uncollapsed option in 2025 - excluded", "2024 reworded match", "Retired"],
+    })
+    fmap_good = hf.prep_fullmap(cur, hist_clean, mapping=good_map)
+    assert (fmap_good["flag"].str.startswith("ERROR:")).sum() == 0
+    hist_updated = hf.update_history(hist_clean, fmap_good)
+    merged = hf.merge_history_current(cur, hist_updated)
+    assert set(merged.loc[merged["question"].eq("Advising satisfaction"), "group"]) == {
+        "year:2024", "year:2025", "year:2026"
+    }
+
+    # 5) Invalid manual current_qa is flagged distinctly as ERROR: INVALID_MAPPED_CURRENT_QA
+    typo_map = pd.DataFrame({
+        "history_qa": ["Old advising 2024 Satisfied"],
+        "current_qa": ["Totally invented wording"],
+    })
+    fmap_typo = hf.prep_fullmap(cur, hist_clean, mapping=typo_map)
+    assert fmap_typo.loc[fmap_typo["history_qa"].eq("Old advising 2024 Satisfied"), "flag"].iloc[0] == "ERROR: INVALID_MAPPED_CURRENT_QA"
+
+    # 6) Current year accidentally present in history triggers clear YEAR-overlap hint in 4.3
+    hist_same_yr = hist_updated.copy()
+    hist_same_yr["group"] = "year:2026"
+    with pytest.raises(ValueError, match="YEAR 是否已更新为今年"):
+        hf.merge_history_current(cur, hist_same_yr.drop_duplicates(["question", "answer", "group"]))
