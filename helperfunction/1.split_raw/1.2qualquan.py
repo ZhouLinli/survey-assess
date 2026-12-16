@@ -2,7 +2,16 @@ from helperfunction import MAX_ANSWER_LENGTH
 import pandas as pd
 import re
 
-QUAL_PATTERNS = ("^Comments", "^Comment or Example", "^What, if any,", "^In what situations", "^Please type", "^Feedback")
+QUAL_PATTERNS = (
+    "^Comments",
+    "^Comment or Example",
+    "^What, if any,",
+    "^In what situations",
+    "^Please type",
+    "^Feedback",
+    r"(?i)^Other\s*-\s*Write\s*In",
+)
+
 
 def split_qualquan(df, forced=(), protected=(), patterns=(), max_length=MAX_ANSWER_LENGTH):
     """
