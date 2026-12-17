@@ -91,7 +91,7 @@ pip install "git+https://github.com/ZhouLinli/survey-assess.git"
 > **选哪种安装方式？**
 > - **GitHub 直接安装**：适合直接套用默认流程（如同时使用 `local_overrides/`，配一条 `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides` 即可）。
 > - **本地可编辑安装（`-e ".[all,dev]"`）**：**强烈推荐**给需要在 `local_overrides/` 存放机构 Logo/PPT 母版/专属重编码规则，或希望修改 `helperfunction/` 后立即对本机所有项目生效的团队使用。
-> - 需要核查生效版本或干净升级？请见 [FAQ #3](#常见问题与排错faq--troubleshooting)。
+> - 需要核查生效版本或干净升级？请见 [FAQ #7](#常见问题与排错faq--troubleshooting)。
 
 ---
 
@@ -185,9 +185,14 @@ cd 2027_student_survey
 ```
 
 - **极简骨架**：仅 ~25 个文件、零冗余空壳脚本，由共享引擎 `helperfunction` 驱动。
-- **`--raw`**：自动将原始 `.xlsx` / `.csv` 拷入 `data/` 并写好 `RAW_FILE`（也可之后手动放入 `data/`）。
-- **`--year`**：锁定整数 `YEAR` 防止跨年重跑漂移（默认从目录名推断，如目录名与分析年份不一致可显式指定 `--year 2026`）。
-- **注意**：后续所有 `survey` 命令都需先 `cd` 进入新建的项目目录后执行。
+- **注意**：后续所有 `survey` 命令都需先 `cd` 进入新建的项目目录后执行；若目标文件夹已存在，`survey new` 会安全中止而不会覆盖已有文件。
+
+**如果建项目时忘了加 `--raw` / `--year` / `--template`，后面怎么补？**
+- **忘了 `--raw`（或后续要换更新后的原始表）**：直接把 `.xlsx` / `.csv` 放进本项目 **`data/`**，打开 **`src/0.setup/0_0filepath.py`** 改 `RAW_FILE = "你的文件名.xlsx"`（多 Sheet Excel 同步改 `SHEET = "工作表名"`），然后运行 `survey inspect && survey check`。
+- **忘了 `--year`（或文件夹年份与调研年份不一致）**：打开 **`src/0.setup/0_0filepath.py`**，把 `YEAR` 改成固定整数（如 `YEAR = 2026`，避免留 `date.today().year` 导致跨年漂移）。
+- **忘了 `--template`**：
+  - *还没改新目录内容*：删掉刚建的空目录，直接补上 `--template` 重新执行一次 `survey new` 最快。
+  - *已放入数据或已开始修改*：新建一个带 `--template` 的新目录（如 `2027_student_survey_v2`）再把 `data/` 拷过去；或者直接打开去年项目的 `src/0.setup/`，把需要复用的规则字典（`RECODE`、`MULTI`、`SECTIONS`、`TEST_GROUPS` 及 `step_options.py`）复制进今年对应文件（**切勿覆盖今年的 `0_0filepath.py`**）。
 
 <details>
 <summary><strong>使用 <code>--template</code> 时继承了什么？哪些文件仍需按今年更新？</strong></summary>
@@ -498,15 +503,44 @@ survey-assess/
 > - 仅在 `local_overrides/` **之外**新建私有目录时，才需在根目录 `.gitignore` 末尾追加路径（若文件此前已被 Git 追踪，先执行 `git rm --cached <文件路径>` 再提交）。
 > - 运行 `survey check` 可查看当前生效的 `local_overrides/` 项；推送前顺手跑 `git status -uall` 核查，切勿对私有目录使用 `git add -f`。
 
+<details>
+<summary><strong>单项目独立设置速查表（只改当前这一份问卷，绝不影响其他项目与共享默认）</strong></summary>
+
+所有配置按 **单项目 `src/0.setup/` & `step_options.py` ＞ `local_overrides/` ＞ `helperfunction/` 共享默认** 生效。只需改动单项目文件即可独立生效：
+
+| 独立定制需求 | 修改当前项目哪个文件 | 怎么写（示例） |
+|---|---|---|
+| **覆盖任意共享常量**（掩码阈值、答案顺序、标签缩写、默认重编码、去重策略等） | 对应 `src/0.setup/0_*.py` | 注释掉 `from helperfunction import ...` 并直接赋字面量，如 `MASK_N = 10`、`SHORTEN_ANSWERS = False`、`DEDUP_KEEP = "first"`。 |
+| **仅保留 1–2 道核心题的原始李克特梯度**（其余题照常合并） | `src/0.setup/0_1.3recode_options.py` | 保持 `USE_DEFAULT_RECODE = True`，仅将该题原始列名加入 `RECODE_EXCLUDE = ["Overall satisfaction"]`。 |
+| **仅对某一道题单独改重编码**（如某题把 `Acceptable` 算 `Yes`） | `src/0.setup/0_1.3recode_options.py` | `RECODE_BY_QUESTION = {"原题干": {"Acceptable": "Yes"}}` 或配单项目 `RECODE_MAP_FILE = "recode_patch.xlsx"`（高优先级自动锁定）。 |
+| **独立控制本项目展示的历史年份** | `src/0.setup/0_4history.py` | `HISTORY_RECENT_YEARS = 3`（只留最近 3 年含本年）或 `HISTORY_EXCLUDE_YEARS = [2022]`。 |
+| **独立控制出图分组 / 仅画显著差异题 / Word 每图分页** | `src/0.setup/0_8viz.py` | `AUTO_CHART_DEMO_GROUPS = False`、自定义 `CHART_GROUPS`、`SIG_CHARTS_ONLY = ["class_level"]`、`CHART_DOC_PAGE_BREAK = True`。 |
+| **独立指定多 Sheet Excel、主键正则或空行阈值** | `0_0filepath.py`、`0_1.1kept_col.py` | `SHEET = "Sheet2"`、`PPID_VALUE_PATTERN = r"^U\d{7}$"`、`MIN_ROW_VALUES = 2`。 |
+| **单项目专属 PDF 模板 / Logo / PPT 母版** | 项目根目录 `step_options.py` | 设置 `PDF_TEMPLATE`、`PDF_LOGO` 或 `REFERENCE_PPTX` 路径。 |
+| **单项目彻底覆写某一步算法** | 新建 `src/<步骤路径>.py` | 定义 `def run(p): ...`，流水线自动优先执行并在日志中标注 `[local]`。 |
+
+</details>
+
 ---
 
 ## 常见问题与排错（FAQ & Troubleshooting）
 
-1. **为什么只跑 `--through 7` 时 `output/` 里没有 `.docx` 图册？或第 8 步报错缺少 `vl-convert-python` / `python-docx`？**
+1. **升级或大改 `survey-assess` 软件包之后，已有的旧问卷项目需要删掉重新 `survey new` 吗？**
+   **绝大多数情况不需要。** 因为采用“薄壳项目 + 共享引擎”架构，旧项目每次运行时都会直接调用最新版 `helperfunction` 的算法、诊断表（如新增的 `1.3_0recode_prep.xlsx`、第 4 步同年份碰撞检查、第 8 步视觉统一）以及新增的共享默认值（可编辑安装 `-e` 在 `git pull` 后立刻生效，普通安装执行 `pip install --upgrade ...` 后立刻生效）。仅在两种情况下需要微调：
+   - **想在旧项目里启用新版新增的可选参数**（如 `HISTORY_RECENT_YEARS = 3` 或 `RECODE_MAP_FILE = "recode_patch.xlsx"`）：直接在旧项目对应 `src/0.setup/*.py` 文件末尾追加那一行即可，无需重建项目。
+   - **想把很老的项目升级为新版注释与文档骨架**：用一条命令无损迁移——`survey new 2026_survey_v2 --template ./2026_survey --raw ./2026_survey/data/raw.xlsx --year 2026`，再把 `data/` 里的名册、历史表与映射表拷进新目录即可。
+2. **调查延期补收了新问卷（更换原始表），或原始 Excel 有多个 Sheet 怎么办？**
+   - **多 Sheet Excel**：在 `src/0.setup/0_0filepath.py` 中设 `SHEET = "Sheet2"`（或工作表序号，从 `0` 开始）。
+   - **补收更新原始表**：把新导出放入 `data/`（覆盖原文件或更新 `RAW_FILE`），直接重跑 `survey run --through 8` 即可一键全量刷新所有检查表、Tableau 与图表；已有配置、历史映射不会被改动，旧 PNG 图片也会自动清理。
+3. **调试配置时，如何跳过耗时的第 8 步出图、只跑前面步骤或只跑第 12 步？**
+   调整清洗、名册或历史配置时，使用 `survey run --through 1` / `--through 4` / `--through 7`（纯表格秒级跑完）；只调第 12 步回归维度时直接运行 `survey reg-prep`（跳过前 11 步，约 1 秒）；也可临时把 `0_0filepath.py` 中的 `CHARTS = False`。
+4. **单项目想独立调整某项设置（如改 `MASK_N`、保留某题原始量表、只看最近 3 年），会不会影响其他项目？**
+   不会。作用域严格分层：**项目内 `src/0.setup/` 与 `step_options.py`** 仅对当前项目生效；**`local_overrides/`** 对本机全部项目生效且不入 Git；**`helperfunction/`** 为开源共享默认值。具体写法见上方 [单项目独立设置速查表](#机构私有配置定制单仓库--gitignore-隔离-local_overrides)。
+5. **为什么只跑 `--through 7` 时 `output/` 里没有 `.docx` 图册？或第 8 步报错缺少 `vl-convert-python` / `python-docx`？**
    PNG 图表与 Word 图册（`output/<group>/report_for_<group>.docx`）都在 **第 8 步** 生成，请运行 `survey run --through 8`（新项目模板默认已设 `CHARTS = True`）。如果你安装时用的是推荐的完整安装（`[all]`），第 8 步开箱即用；仅在当初选择了轻量核心安装时，才需补装可视化扩展：`pip install "survey-assess[viz]"`（若旧项目里被手动改过，请一并确认 `src/0.setup/0_0filepath.py` 中 `CHARTS = True`）。
-2. **重跑第 8 步时，旧图片会残留吗？会不会把我已有的 `.docx` 或 `.xlsx` 删掉？**
+6. **重跑第 8 步时，旧图片会残留吗？会不会把我已有的 `.docx` 或 `.xlsx` 删掉？**
    不会。默认 `CLEAR_OLD_CHART_IMAGES = True`（见 `src/0.setup/0_8viz.py`），每次重跑第 8 步时**仅清除对应输出子目录里上一次残留的 `.png` / `.jpg` / `.jpeg` 图片**，绝不删除 `.docx`、`.xlsx` 或 `.pdf` 文件。
-3. **如何核查当前生效的 `survey-assess` 版本与源码路径，或干净升级？**
+7. **如何核查当前生效的 `survey-assess` 版本与源码路径，或干净升级？**
    在多虚拟环境 / Conda 环境下，可用以下命令核实当前激活路径：
    ```bash
    pip show survey-assess
@@ -514,23 +548,23 @@ survey-assess/
    python -c "import survey_assess as sa, helperfunction as hf; print('version:', sa.__version__); print('pkg:', sa.__file__); print('helper:', hf.__file__); print('overrides:', hf.describe_active_local_overrides())"
    ```
    若指向旧路径或需要干净升级，先执行 `pip uninstall -y survey-assess`，再重新运行安装命令即可。
-4. **运行 `survey` 或留存 Demo 会不会不小心把真实学生数据提交到 GitHub？**
+8. **运行 `survey` 或留存 Demo 会不会不小心把真实学生数据提交到 GitHub？**
    不会。仓库根目录及每个新建项目的 `.gitignore` 均已默认忽略 `data/*`、`output/*`、`examples/**/data/*`、`examples/**/output/*` 与 `local_overrides/*`。**切勿使用 `git add -f` 强行提交真实学生 PII**；对外发布开放题总结（`1.2qual.csv`）前，务必复查是否含间接身份识别信息。
-5. **学生编号 `ppid` 带前导零（如 `001042`），会不会被 Excel 吞掉？**
+9. **学生编号 `ppid` 带前导零（如 `001042`），会不会被 Excel 吞掉？**
    工具包在读取时强制使用文本类型，并在 `12_student_regression_ready.xlsx` 中对 `ppid` 显式写入文本单元格格式（`@`）；下游 `examples/retention_modeling/` 同样按字符串读取主键。若需手动用 Excel 打开 CSV，请通过“数据 → 从文本导入”将 ID 列设为文本格式。
-6. **为什么我的 1–6 分李克特量表在第 1–7 步被折成了 `Yes`/`No`？第 12 步会受影响吗？**
+10. **为什么我的 1–6 分李克特量表在第 1–7 步被折成了 `Yes`/`No`？第 12 步会受影响吗？**
    默认 `USE_DEFAULT_RECODE = True` 会将常见量表折叠以便管理层快速读图。如需保留原始级别或连续数值，把对应列名加入 `RECODE_EXCLUDE`（`0_1.3recode_options.py`）或 `NUMERIC`（`0_3.0setup_questions.py`）。第 12 步默认从重编码前的 `1.2quan.csv` 读取（`REG_USE_RAW_LIKERT = True`），不会受折叠影响，自动保留完整李克特方差。
-7. **为什么 `7.1tableau.xlsx` 里部分行显示 `masked`，部分检验显示 `fisher_mc`？**
+11. **为什么 `7.1tableau.xlsx` 里部分行显示 `masked`，部分检验显示 `fisher_mc`？**
    有效人数 `total_n < MASK_N`（默认 `5`）的亚组会自动隐藏比例以保护隐私，并在显著性检验中排除以免单个极小亚组阻断其余大组的比较。其余未屏蔽亚组中，只要出现任意观察或期望频数 `< 5`，即自动从卡方回退至 Fisher 精确检验（2×2 为 `fisher_exact`，R×2 为 `fisher_mc`）。
-8. **第 12 步的 `Variable_Dictionary` 里为什么 `survey_completion_rate` 或 `multi_cnt_*` 提示 `High (VIF ≥ 5)`？**
+12. **第 12 步的 `Variable_Dictionary` 里为什么 `survey_completion_rate` 或 `multi_cnt_*` 提示 `High (VIF ≥ 5)`？**
    当所有学生都答完了单选题、缺失差异几乎全部来自多选题时，`survey_completion_rate` 与 `multi_cnt_*` 可能高度线性相关。建模前核查 `Variable_Dictionary` 的 VIF 列，剔除冗余特征或在 `REG_EXCLUDE_COLS` / `REG_COMPOSITES` 中调整即可。
-9. **没有安装 Quarto 或 LaTeX 能用吗？**
+13. **没有安装 Quarto 或 LaTeX 能用吗？**
    完全可以。第 1–8 步（含 PNG 图表与 Word `.docx` 图册）、第 12 步与 `examples/retention_modeling/` 均 100% 纯 Python 运行；仅第 9 步渲染 PDF/DOCX 报告和第 10 步渲染 PPTX 幻灯片时需要系统安装 Quarto（PDF 另需 LaTeX）。
-10. **同时支持 Alchemer 和 Qualtrics 导出吗？**
+14. **同时支持 Alchemer 和 Qualtrics 导出吗？**
     支持。`survey inspect` 同时识别 Alchemer（`选项:题干`）与 Qualtrics（`题干 - 选项` / `题干:选项`）多选题结构。若 Qualtrics 导出表包含第二行题目元信息行（ImportId），放到 `data/` 前先删掉多余表头行即可。
-11. **下游留存模型能否同时合并多个学年、多份不同问卷？**
+15. **下游留存模型能否同时合并多个学年、多份不同问卷？**
     可以。在 `examples/retention_modeling/config.py` 的 `SURVEY_SOURCES` 中：同份问卷跨学年用**相同 `prefix`**（自动纵向叠加后按 `(ppid, cohort_year)` 匹配），同学年多份不同问卷用**不同 `prefix`**（自动横向合并加前缀）。始终以官方 Enrollment/Retention 表为左表（`how="left"`），保留未作答学生以检验无回答偏差。
-12. **如何改一次共享规则让所有本地问卷项目立刻生效？**
+16. **如何改一次共享规则让所有本地问卷项目立刻生效？**
     使用可编辑模式安装（`pip install -e ".[all,dev]"`）。之后修改 `helperfunction/0.setup/` 或任意步骤算法并保存，本机全部项目下次运行立即生效。
 
 ---
@@ -551,7 +585,7 @@ survey-assess/
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.3.0},
+  version      = {1.4.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

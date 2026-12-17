@@ -13,7 +13,7 @@
      encoded, audit, meta = sa.encode_student_responses(df, id_col="ppid", year=2026)
      res = sa.explore_dimension_reduction(encoded, meta["encoded_item_cols"])
 """
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 from .project_ops import (
     check_project,

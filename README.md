@@ -91,7 +91,7 @@ pip install "git+https://github.com/ZhouLinli/survey-assess.git"
 > **Which installation method should I choose?**
 > - **Standard GitHub install:** Best if you only run the default pipeline (if you also use `local_overrides/`, set `export SURVEY_ASSESS_LOCAL_DIR=/path/to/local_overrides`).
 > - **Editable install (`-e ".[all,dev]"`):** **Recommended** if you store institutional logos/masters/rules in `local_overrides/`, or want edits to `helperfunction/` to take effect immediately across all projects.
-> - Need to verify your active version/path or cleanly upgrade? See [FAQ #3](#faq--troubleshooting).
+> - Need to verify your active version/path or cleanly upgrade? See [FAQ #7](#faq--troubleshooting).
 
 ---
 
@@ -185,9 +185,14 @@ cd 2027_student_survey
 ```
 
 - **Minimal skeleton:** ~25 files, zero boilerplate step scripts, backed by the shared `helperfunction` engine.
-- **`--raw`:** Copies your `.xlsx` / `.csv` export into `data/` and sets `RAW_FILE` automatically (or place it in `data/` manually later).
-- **`--year`:** Locks integer `YEAR` to prevent cross-year drift on reruns (inferred from the folder name by default; override explicitly when needed).
-- **Important:** Always `cd` into the newly created project folder before running the commands below.
+- **Important:** Always `cd` into the newly created project folder before running the commands below; if the target folder already exists, `survey new` aborts safely without overwriting files.
+
+**Forgot `--raw`, `--year`, or `--template` when creating the project? Here is how to add them later:**
+- **Forgot `--raw` (or swapping in an updated raw export):** Drop your `.xlsx` / `.csv` file into **`data/`**, open **`src/0.setup/0_0filepath.py`** and update `RAW_FILE = "your_export.xlsx"` (for multi-sheet Excel files, also set `SHEET = "Sheet2"`), then run `survey inspect && survey check`.
+- **Forgot `--year` (or folder name uses a different year):** Open **`src/0.setup/0_0filepath.py`** and set `YEAR` to a fixed integer (e.g., `YEAR = 2026` instead of `date.today().year`).
+- **Forgot `--template`:**
+  - *No edits made in the new folder yet:* Delete the empty folder and re-run `survey new` with `--template`.
+  - *Already added data or edits:* Scaffold a fresh sibling folder with `--template` (e.g., `2027_student_survey_v2`) and move your `data/` files over—or copy only the needed rule dictionaries (`RECODE`, `MULTI`, `SECTIONS`, `TEST_GROUPS`, and `step_options.py`) from last year's `src/0.setup/` into this year's matching files (**never overwrite this year's `0_0filepath.py`**).
 
 <details>
 <summary><strong>How <code>--template</code> works &amp; which annual files still need updates</strong></summary>
@@ -498,15 +503,44 @@ Maintain **one** local repository for both open-source updates and your institut
 > - Only edit the root `.gitignore` if you add a private folder *outside* `local_overrides/` (if a file was already tracked before being ignored, untrack it safely with `git rm --cached <path>`).
 > - Run `survey check` to inspect active `local_overrides/` files, check `git status -uall` before pushing, and never use `git add -f` on private directories.
 
+<details>
+<summary><strong>Per-Project Standalone Settings Cheat Sheet (Customize ONE survey without affecting other projects or shared defaults)</strong></summary>
+
+Precedence is strictly **Project `src/0.setup/` & `step_options.py` > `local_overrides/` > shared `helperfunction/` defaults**. Edit only the project file below to override independently:
+
+| Standalone Customization Need | Project File to Edit | Example Setting |
+|---|---|---|
+| **Override any shared imported constant** (mask threshold, answer order, label shortening, default recode, dedup keep) | Matching `src/0.setup/0_*.py` | Comment out `from helperfunction import ...` and assign a literal: `MASK_N = 10`, `SHORTEN_ANSWERS = False`, `DEDUP_KEEP = "first"`. |
+| **Keep raw uncollapsed Likert scale on 1–2 items only** (collapse everything else normally) | `src/0.setup/0_1.3recode_options.py` | Keep `USE_DEFAULT_RECODE = True` and add column names to `RECODE_EXCLUDE = ["Overall satisfaction"]`. |
+| **Override recode for ONE specific question only** (e.g., treat `Acceptable` as `Yes` on one item) | `src/0.setup/0_1.3recode_options.py` | Set `RECODE_BY_QUESTION = {"Question": {"Acceptable": "Yes"}}` or use a project-local `RECODE_MAP_FILE = "recode_patch.xlsx"` (cell-locked at high priority). |
+| **Filter historical years for this project only** | `src/0.setup/0_4history.py` | `HISTORY_RECENT_YEARS = 3` (keep recent 3 years incl. current) or `HISTORY_EXCLUDE_YEARS = [2022]`. |
+| **Control chart groups / significant-only charts / Word page breaks** | `src/0.setup/0_8viz.py` | `AUTO_CHART_DEMO_GROUPS = False`, custom `CHART_GROUPS`, `SIG_CHARTS_ONLY = ["class_level"]`, `CHART_DOC_PAGE_BREAK = True`. |
+| **Multi-sheet Excel, custom ID pattern, or sparse-row threshold** | `0_0filepath.py`, `0_1.1kept_col.py` | `SHEET = "Sheet2"`, `PPID_VALUE_PATTERN = r"^U\d{7}$"`, `MIN_ROW_VALUES = 2`. |
+| **Per-project PDF template, logo, or PowerPoint master** | Root `step_options.py` | Set `PDF_TEMPLATE`, `PDF_LOGO`, or `REFERENCE_PPTX`. |
+| **Override an entire pipeline step algorithm** | Create `src/<step_path>.py` | Define `def run(p): ...`; the pipeline auto-runs it first with a `[local]` tag. |
+
+</details>
+
 ---
 
 ## FAQ & Troubleshooting
 
-1. **Why is there no `.docx` chart book after running `--through 7`? Or why did Stage 8 report missing `vl-convert-python` / `python-docx`?**
+1. **After a major upgrade to `survey-assess`, do I need to delete and recreate existing survey projects with `survey new`?**
+   **Usually no.** Because projects are thin configuration shells backed by the shared `helperfunction` engine, existing projects automatically pick up all upgraded algorithms, new diagnostic workbooks (such as `1.3_0recode_prep.xlsx`, Stage 4 collision guards, and unified Stage 8 charts), and new shared defaults immediately after `git pull` (editable `-e` install) or `pip install --upgrade ...`. You only need to touch an old project in two cases:
+   - **You want to explicitly customize a newly added option** (e.g., `HISTORY_RECENT_YEARS = 3` in `0_4history.py` or `RECODE_MAP_FILE = "recode_patch.xlsx"` in `0_1.3recode_options.py`): simply append that 1 line to the file—no need to recreate the project.
+   - **You want the refreshed template comments and checklist skeleton for a legacy project:** migrate cleanly in one command via `survey new 2026_survey_v2 --template ./2026_survey --raw ./2026_survey/data/raw.xlsx --year 2026`, then copy your roster/history/map files from the old `data/` folder.
+2. **We extended survey fielding and got updated raw data, or our Excel file has multiple sheets—what should I do?**
+   - **Multi-sheet Excel:** Set `SHEET = "Sheet2"` (or a 0-based sheet index) in `src/0.setup/0_0filepath.py`.
+   - **Updated raw export:** Replace the file in `data/` (or update `RAW_FILE`) and re-run `survey run --through 8`. Every checkpoint, Tableau table, and PNG chart refreshes cleanly (stale PNGs are auto-cleared) while preserving all rules and history mappings.
+3. **How do I skip slow chart rendering while iterating on cleaning, roster, or history rules?**
+   Use `survey run --through 1`, `--through 4`, or `--through 7` (table-only runs finish in seconds), run `survey reg-prep` directly when tuning Stage 12 composites (~1 second), or temporarily set `CHARTS = False` in `0_0filepath.py`.
+4. **If I customize a setting for one survey (e.g., `MASK_N`, `RECODE_EXCLUDE`, `HISTORY_RECENT_YEARS`), will it affect other projects?**
+   No. Scopes are strictly layered: **project `src/0.setup/` & `step_options.py`** affect only that project; **`local_overrides/`** applies across all projects on your machine (gitignored); **`helperfunction/`** holds shared defaults. See the [Per-Project Standalone Settings Cheat Sheet](#institutional-customization-single-repo--gitignored-local_overrides) above.
+5. **Why is there no `.docx` chart book after running `--through 7`? Or why did Stage 8 report missing `vl-convert-python` / `python-docx`?**
    PNG charts and Word chart books (`output/<group>/report_for_<group>.docx`) are generated in **Stage 8**—run `survey run --through 8` (`CHARTS = True` is already enabled by default in new projects). If you used the recommended full `[all]` install, Stage 8 works out of the box; only if you installed the minimal core package do you need `pip install "survey-assess[viz]"` (and check that `CHARTS = True` in `src/0.setup/0_0filepath.py` if an older project disabled it).
-2. **Will re-running Stage 8 leave stale charts or delete my existing `.docx` / `.xlsx` files?**
+6. **Will re-running Stage 8 leave stale charts or delete my existing `.docx` / `.xlsx` files?**
    No. With `CLEAR_OLD_CHART_IMAGES = True` (default in `src/0.setup/0_8viz.py`), every Stage 8 run removes **only** previous `.png`, `.jpg`, and `.jpeg` files in the target chart subfolders while strictly preserving all `.docx`, `.xlsx`, and `.pdf` deliverables.
-3. **How do I verify which version/path of `survey-assess` is active, or perform a clean upgrade?**
+7. **How do I verify which version/path of `survey-assess` is active, or perform a clean upgrade?**
    If you switch across virtual/Conda environments, run:
    ```bash
    pip show survey-assess
@@ -514,23 +548,23 @@ Maintain **one** local repository for both open-source updates and your institut
    python -c "import survey_assess as sa, helperfunction as hf; print('version:', sa.__version__); print('pkg:', sa.__file__); print('helper:', hf.__file__); print('overrides:', hf.describe_active_local_overrides())"
    ```
    To cleanly replace an older installation, run `pip uninstall -y survey-assess` and then re-run your preferred install command.
-4. **Will running `survey` or `run_retention.py --demo` accidentally commit real student data to GitHub?**
+8. **Will running `survey` or `run_retention.py --demo` accidentally commit real student data to GitHub?**
    No—both the repository root `.gitignore` and every scaffolded project's `.gitignore` exclude `data/*`, `output/*`, `examples/**/data/*`, `examples/**/output/*`, and `local_overrides/*`. **Never force-add (`git add -f`) real student files or PII**, and always review open-ended comments (`1.2qual.csv`) for indirect identifiers before sharing externally.
-5. **My student IDs (`ppid`) have leading zeros (e.g., `001042`)—will Excel strip them?**
+9. **My student IDs (`ppid`) have leading zeros (e.g., `001042`)—will Excel strip them?**
    `survey-assess` reads raw files with `dtype=object` / `dtype=str`, forces Excel text formatting (`@`) on `ppid` in `12_student_regression_ready.xlsx`, and `examples/retention_modeling/` explicitly reads IDs as strings. When opening CSVs manually in Excel, import IDs as Text rather than double-clicking.
-6. **Why does Stage 1 turn my 1–6 numeric Likert items into `Yes`/`No`? Does that affect Stage 12?**
+10. **Why does Stage 1 turn my 1–6 numeric Likert items into `Yes`/`No`? Does that affect Stage 12?**
    By default, `USE_DEFAULT_RECODE = True` collapses common Likert scales for executive percentage reporting. Add any column whose raw scale or numeric sum you want to preserve into `RECODE_EXCLUDE` (`0_1.3recode_options.py`) or `NUMERIC` (`0_3.0setup_questions.py`). **Stage 12 automatically reads pre-recode `1.2quan.csv`** (`REG_USE_RAW_LIKERT = True`), preserving full Likert variance for PCA and regression.
-7. **Why do some rows show `percent_txt = "masked"` and `test_method = "fisher_mc"` in `7.1tableau.xlsx`?**
+11. **Why do some rows show `percent_txt = "masked"` and `test_method = "fisher_mc"` in `7.1tableau.xlsx`?**
    Any subgroup with `total_n < MASK_N` (default `5`) is masked for privacy and excluded from significance tests so one tiny cell does not block testing across larger subgroups. Among unmasked subgroups, whenever any observed or expected cell count is `< 5`, Stage 7 automatically falls back from Pearson chi-square to Fisher's exact test (`fisher_exact` for 2×2, `fisher_mc` for R×2).
-8. **Why did Stage 12 (`survey reg-prep`) flag `High (VIF ≥ 5)` on `survey_completion_rate` or `multi_cnt_*`?**
+12. **Why did Stage 12 (`survey reg-prep`) flag `High (VIF ≥ 5)` on `survey_completion_rate` or `multi_cnt_*`?**
    In synthetic or small surveys where every student answered all single-select items and missingness only varies across multi-select options, `survey_completion_rate` can be linearly collinear with `multi_cnt_*`. Check `Variable_Dictionary` before modeling and drop redundant predictors or adjust `REG_EXCLUDE_COLS` / `REG_COMPOSITES`.
-9. **Do I need Quarto or LaTeX installed to use `survey-assess`?**
+13. **Do I need Quarto or LaTeX installed to use `survey-assess`?**
    No. Stages 1–8 (including PNG charts and Word `.docx` chart books), Stage 12 (`survey reg-prep`), and `examples/retention_modeling/` run 100% in Python. Only Stage 9 (PDF/DOCX rendering) and Stage 10 (PPTX rendering) invoke Quarto/LaTeX.
-10. **Does `survey-assess` work with Qualtrics as well as Alchemer?**
+14. **Does `survey-assess` work with Qualtrics as well as Alchemer?**
     Yes. `survey inspect` recognizes both Alchemer (`Option:Question`) and Qualtrics (`Question - Option` / `Question:Option`) multi-select headers. For Qualtrics exports that include a second metadata row (ImportId/Question text), remove the extra header row before placing the file in `data/`.
-11. **Can I merge multiple academic years AND multiple distinct surveys into `examples/retention_modeling/`?**
+15. **Can I merge multiple academic years AND multiple distinct surveys into `examples/retention_modeling/`?**
     Yes. In `examples/retention_modeling/config.py`, give longitudinal waves of the same instrument the **same `prefix`** (stacked vertically on `(ppid, cohort_year)`) and give distinct surveys in the same year **different `prefix`** values (merged horizontally with automatic prefixes). Always keep the official Enrollment/Retention table as the left table (`how="left"`) so non-respondents are preserved and non-response bias is explicitly modeled.
-12. **How do I update shared rules once and have all my projects inherit the change?**
+16. **How do I update shared rules once and have all my projects inherit the change?**
     Install in editable mode (`pip install -e ".[all,dev]"`). Any edits to `helperfunction/0.setup/` or step modules immediately apply to every survey project on your machine without reinstalling.
 
 ---
@@ -551,7 +585,7 @@ If you use `survey-assess` in institutional assessment reports, conference prese
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.3.0},
+  version      = {1.4.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }
