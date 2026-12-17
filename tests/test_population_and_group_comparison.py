@@ -869,39 +869,53 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     fp = proj / "src" / "0.setup" / "0_0filepath.py"
     fp.write_text(fp.read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"), encoding="utf-8")
 
-    # 1) Run through 3 -> must print Post-Run Review Summary with auto decisions, edit locations, prep checklist & next step!
+    # 1) Run through 3 -> concise terminal summary + rich output/execution_log.md!
     capsys.readouterr()
     sa.run_pipeline(proj, through=3)
     run3_out = capsys.readouterr().out
-    assert "运行审阅摘要" in run3_out
-    assert "本次自动/动态识别明细" in run3_out
-    assert "Banner Person Key->ppid" in run3_out
-    assert "0_2population.py" in run3_out
+    assert "output/execution_log.md" in run3_out
+    assert "重点建议审阅" in run3_out
     assert "2.1_1_0pop_prep.xlsx" in run3_out
     assert "2.3_0crosstab_gp_prep.xlsx" in run3_out
-    assert "下一步建议" in run3_out
+    assert "建议下一步" in run3_out
     assert (proj / "data" / "0_last_run_audit.json").is_file()
 
-    # 2) Run `survey status` -> must display last auto-decision summary + live *_prep.xlsx review dashboard!
+    # Verify output/execution_log.md has sections, tables, current handling, if-ignored & if-solved impact analysis!
+    log_path = proj / "output" / "execution_log.md"
+    assert log_path.is_file()
+    log_txt = log_path.read_text(encoding="utf-8")
+    assert "# Execution Log & Review Guide" in log_txt
+    assert "## 2. 重点审阅与影响评估" in log_txt
+    assert "目前系统如何处理" in log_txt
+    assert "如果不处理会怎样" in log_txt
+    assert "推荐解决方案" in log_txt
+    assert "解决后的影响" in log_txt
+    assert "Quantum Astrobiology" in log_txt
+    assert "Banner Person Key->ppid" in log_txt
+    assert "GROUP_COLUMNS = ['First gen status']" in log_txt
+    assert "## 3. 本次全部动态 / 自动识别明细" in log_txt
+    assert "## 4. 前置诊断核查表全量索引" in log_txt
+
+    # 2) Run `survey status` -> concise pointer to output/execution_log.md + live *_prep.xlsx review dashboard!
     capsys.readouterr()
     assert sa.project_status(proj) == 0
     st_out = capsys.readouterr().out
-    assert "[最近一次运行动态识别摘要]" in st_out
+    assert "[最近一次运行与执行日志]" in st_out
+    assert "output/execution_log.md" in st_out
     assert "[重点核查清单 — data/*_prep.xlsx]" in st_out
     assert "data/2.1_1_0pop_prep.xlsx" in st_out
     assert "未映射专业" in st_out
     assert "data/2.3_0crosstab_gp_prep.xlsx" in st_out
-    assert "src/0.setup/0_2population.py" in st_out
 
-    # 3) Run through 7 -> also logs natural bucket ordering (5.3) & auto TEST_GROUPS (7.1)
+    # 3) Run through 7 -> overwrites output/execution_log.md with Step 5.3 natural sort & Step 7.1 TEST_GROUPS
     capsys.readouterr()
     sa.run_pipeline(proj, through=7)
-    run7_out = capsys.readouterr().out
-    assert "计数/区间题自动自然排序" in run7_out
-    assert "TEST_GROUPS (auto)" in run7_out
-    assert "0_7tableau.py" in run7_out
+    log_txt7 = log_path.read_text(encoding="utf-8")
+    assert "Step 1–7" in log_txt7
+    assert "计数/区间题自动自然排序" in log_txt7
+    assert "TEST_GROUPS (auto)" in log_txt7
 
-    # 4) Failure guidance: introduce an explicit duplicate POP_RENAME collision -> fails at 2.1_1 with exact prep file guidance!
+    # 4) Failure guidance: duplicate POP_RENAME collision -> overwrites execution_log.md & prints concise pointer!
     pop_cfg = proj / "src" / "0.setup" / "0_2population.py"
     pop_cfg.write_text(
         pop_cfg.read_text(encoding="utf-8").replace(
@@ -914,18 +928,19 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     with pytest.raises(ValueError, match="2.1_1_0pop_prep.xlsx"):
         sa.run_pipeline(proj, through=3)
     fail_out = capsys.readouterr().out
+    assert "output/execution_log.md" in fail_out
     assert "请先打开诊断表：data/2.1_1_0pop_prep.xlsx" in fail_out
     assert "ERROR: DUPLICATE_POP_COLUMN" in fail_out
-    assert "修改位置：src/0.setup/0_2population.py" in fail_out
+    fail_log_txt = log_path.read_text(encoding="utf-8")
+    assert "中断于" in fail_log_txt and "DUPLICATE_POP_COLUMN" in fail_log_txt
 
-    # `survey status` after failure also clearly shows failed step & ERROR in prep checklist
+    # `survey status` after failure also clearly shows failed step & ERROR
     capsys.readouterr()
     sa.project_status(proj)
     fail_st_out = capsys.readouterr().out
     assert "失败中断" in fail_st_out
     assert "2.add_var/2.1_1pop_gp.py" in fail_st_out
     assert "ERROR" in fail_st_out
-
 
 def test_please_specify_option_recoded_to_auto_na_and_history_default_5(tmp_path: Path):
     import helperfunction as hf

@@ -1090,33 +1090,25 @@ def project_status(project: str | Path = ".") -> int:
         last_audit = None
         prep_items = []
 
-    if last_audit:
-        st_lbl = "失败中断" if last_audit.get("status") == "failed" else "已完成"
-        scope_lbl = "Step 12 (--only-reg-prep)" if last_audit.get("only_reg_prep") else f"--through {last_audit.get('through', '?')}"
-        print(f"\n[最近一次运行动态识别摘要] ({last_audit.get('timestamp', '')} | {scope_lbl} | {st_lbl})")
-        if last_audit.get("failed_step"):
-            print(f"  ✗ 上次中断于：{last_audit['failed_step']} — {last_audit.get('error_msg', '')[:120]}")
-        notes = last_audit.get("notes") or []
-        if notes:
-            for n in notes:
-                icon = "⚠" if n.get("severity") == "warn" else ("💡" if n.get("severity") == "suggest" else "•")
-                print(f"  {icon} [{n.get('stage', '')}] {n.get('title', '')}：{n.get('detail', '')}")
-                extras = []
-                if n.get("review_file"):
-                    extras.append(f"核查：{n['review_file']}")
-                if n.get("edit_where"):
-                    extras.append(f"如需修改：{n['edit_where']}")
-                if extras:
-                    print(f"      └─ {' | '.join(extras)}")
-        else:
-            print("  (无动态自动识别记录)")
+    exec_log_path = out_dir / "execution_log.md"
+    if last_audit or exec_log_path.is_file():
+        print("\n[最近一次运行与执行日志]")
+        if last_audit:
+            st_lbl = "失败中断" if last_audit.get("status") == "failed" else "已完成"
+            scope_lbl = "Step 12 (--only-reg-prep)" if last_audit.get("only_reg_prep") else f"--through {last_audit.get('through', '?')}"
+            n_notes = len(last_audit.get("notes") or [])
+            print(f"  • 最近运行：{last_audit.get('timestamp', '')} | {scope_lbl} | {st_lbl}（记录 {n_notes} 项动态识别）")
+            if last_audit.get("failed_step"):
+                print(f"  ✗ 上次中断于：{last_audit['failed_step']} — {last_audit.get('error_msg', '')[:120]}")
+        if exec_log_path.is_file():
+            print("  • 完整执行日志：output/execution_log.md（含全部动态识别明细、当前处理方式、不处理/处理后影响与解决方案）")
 
     if prep_items:
         attn = [x for x in prep_items if x["needs_attention"]]
         clean = [x for x in prep_items if not x["needs_attention"]]
         print("\n[重点核查清单 — data/*_prep.xlsx]")
         if attn:
-            for item in attn:
+            for item in attn[:5]:
                 badges = []
                 if item["n_err"]:
                     badges.append(f"✗ {item['n_err']} ERROR")
@@ -1126,14 +1118,12 @@ def project_status(project: str | Path = ".") -> int:
                     badges.append(f"⚠ {item['unmapped_majors_n']} 未映射专业")
                 if item["n_suggest"]:
                     badges.append(f"💡 {item['n_suggest']} SUGGEST")
-                print(f"  • 请打开 {item['rel_path']}  [{', '.join(badges)}] — {item['label']}")
-                if item["top_flag"]:
-                    short_sugg = item["top_suggestion"][:115] + ("..." if len(item["top_suggestion"]) > 115 else "")
-                    print(f"      └─ 首条：{item['top_flag']}" + (f" -> {short_sugg}" if short_sugg else ""))
-                print(f"      └─ 修改位置：{item['edit_where']}")
+                top_part = f" ({item['top_flag']})" if item["top_flag"] else ""
+                print(f"  • {item['rel_path']}  [{', '.join(badges)}]{top_part} — 修改：{item['edit_where']}")
+            if len(attn) > 5:
+                print(f"  ... 其余 {len(attn) - 5} 项详见 output/execution_log.md")
         if clean:
-            ok_names = ", ".join(x["filename"] for x in clean)
-            print(f"  ✓ 其余 {len(clean)} 份诊断表全部通过（0 ERROR / 0 WARN）：{ok_names}")
+            print(f"  ✓ 其余 {len(clean)} 份诊断表全部通过（0 ERROR / 0 WARN）")
 
     print("\n" + "-" * 50)
     if milestones:

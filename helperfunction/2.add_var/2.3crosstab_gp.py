@@ -345,37 +345,23 @@ def run_crosstab_gp(p):
 
     p.df = p.record("2.3crosstab_gp.csv", crosstab_gp(p.df, active_cols))
 
-    # 终端打印精简、可直接复制粘贴到 src/0.setup/0_2population.py 的建议
+    # 终端仅做精简 1 行提示，完整分组建议、代码片段与影响说明写入 data/2.3_0crosstab_gp_prep.xlsx 与 output/execution_log.md
     if auto_suggest and prep_df is not None and not prep_df.empty and not is_auto_mode:
         suggested = prep_df.loc[prep_df["flag"].str.startswith("SUGGEST:")]
         covered = prep_df.loc[prep_df["flag"] == "INFO: COVERED_BY_ROSTER"]
-        constants = prep_df.loc[prep_df["flag"] == "INFO: CONSTANT_SKIP_CANDIDATE"]
-        if not suggested.empty or not covered.empty or not constants.empty:
-            print("\n  [2.3 问卷内分组建议 -> 详见 data/2.3_0crosstab_gp_prep.xlsx]")
-            if not suggested.empty:
-                print(f"    发现 {len(suggested)} 个候选分组列（名册中未覆盖，且均有 >=2 个有效亚组）：")
-                for _, r in suggested.iterrows():
-                    print(
-                        f"      • {r['column']!r} -> {r['n_subgroups']} 组 ({r['sample_counts']}) "
-                        f"[命中: {r['suggested_group_type']}, {r['confidence']}]"
-                    )
-            if not covered.empty:
-                print(f"    已跳过 {len(covered)} 个与名册重复的问卷自填列：")
-                for _, r in covered.iterrows():
-                    print(
-                        f"      • {r['column']!r} -> 名册已有 {r['covered_by_roster']}（如需仅用名册口径，可加入 SKIP_QUESTIONS）"
-                    )
-            if not constants.empty:
-                const_cols = constants["column"].tolist()
-                print(f"    发现单值常量列（可加入 SKIP_QUESTIONS）：{const_cols}")
-            if not suggested.empty:
-                merged_suggestion = list(dict.fromkeys([*explicit_cols, *suggested["column"].tolist()]))
-                high_only = suggested.loc[suggested["confidence"] == "high", "column"].tolist()
-                print("    ▶ 如需采纳，请复制到 src/0.setup/0_2population.py：")
-                print(f"      GROUP_COLUMNS = {merged_suggestion!r}")
-                if high_only:
-                    print(f"      # 如只想作分组、不想再单独作为一道问卷题出图，同时加入：SKIP_QUESTIONS = {high_only!r}")
-                    print('      # 或直接设 GROUP_COLUMNS = "auto" 自动启用全部未与名册重复的高置信候选列')
+        if not suggested.empty:
+            merged_suggestion = list(dict.fromkeys([*explicit_cols, *suggested["column"].tolist()]))
+            cov_note = (
+                f"；已跳过名册重复: {', '.join(covered['covered_by_roster'].tolist())}"
+                if not covered.empty
+                else ""
+            )
+            print(
+                f" [发现 {len(suggested)} 个问卷内候选分组 -> data/2.3_0crosstab_gp_prep.xlsx；"
+                f"可复制到 src/0.setup/0_2population.py: GROUP_COLUMNS = {merged_suggestion!r}{cov_note}]",
+                end="",
+                flush=True,
+            )
 
     if hasattr(p, "add_note") and prep_df is not None:
         sugg_cols = prep_df.loc[prep_df["flag"].str.startswith("SUGGEST:"), "column"].tolist() if not prep_df.empty else []
