@@ -268,12 +268,28 @@ Before any high-risk cleaning, merging, or matching step executes, `survey-asses
 |---|---|---|
 | **`1.1_0select_col_prep.xlsx`** | `1.1select_col` | Auto-detects `ppid` (`PPID_VALUE_PATTERN`, default `^P0000`), drops platform metadata (`Time Started`, `IP Address`, `Country`, `Is Manager`, `Job Title`, `Source`, etc.) & redundant IDs, and flags candidate `EXCLUDE` columns. |
 | **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | Full quant/qual routing audit (`decision`, `reason`, `unique_n`, `unique_ratio`); auto-routes write-in cues (`Please specify`, `self-describe`, `Write In`, `::`), long text, and arbitrary free-text to `1.2qual.csv` while protecting pure checkboxes & numeric items. |
+| **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 3-sheet recode audit (`Column_Recode_Audit`, `Active_Rule_Sources`, `Active_Rules_Detail`); flags **incomplete binary recodes** (`ERROR: PARTIAL_BINARY_RECODE`, e.g., leftover `Acceptable`) and **uncollapsed ordinal scales** (`WARN: UNCOLLAPSED_SCALE`), and writes `data/1.3_0ai_recode_prompt.txt`. |
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with ready-to-paste `QUAL_COLUMNS` or `COLUMN_RENAME` fixes. |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` | Flags roster-survey column overlaps, duplicate roster keys, missing merge keys, and low match rates (runs when `POP_FILE` is set). |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` | Flags missing `MULTI`/`NUMERIC` column names (with fuzzy-matched suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, null `ID`s, and duplicate respondent counts. |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history` | Flags unmatched historical keys (`UNMATCHED_HISTORY_QA`), invalid mapped targets (`INVALID_MAPPED_CURRENT_QA`), and **same-year many-to-one collisions (`DUPLICATE_TARGET_SAME_YEAR`)** with actionable fixes (runs when `HISTORY_FILE` is set). |
 
 > **Privacy & Column-Drop Best Practice:** Redundant IDs (`Response ID`), direct PII (`First Name`, `Last Name`, and `Email` when `POP_FILE` is unset), and platform metadata are dropped in Stage 1.1 rather than copied into `1.2qual.csv` (reserved for open-ended comments) or a separate PII workbook—minimizing sensitive data sprawl while `0_raw_profile.csv` and `1.1_0select_col_prep.xlsx` preserve column-level audit logs.
+
+<details>
+<summary><strong>Where are recode rules stored? How do I fix missed recodes (e.g., <code>Acceptable</code> / <code>Definitely</code>) with AI &amp; keep them for future projects?</strong></summary>
+
+1. **Inspect every active rule transparently (4-layer precedence with cell locking):** Open **`data/1.3_0recode_prep.xlsx`** after `survey run --through 1`:
+   - **`Column_Recode_Audit`:** Shows before/after value mappings per column, sorting **`ERROR: PARTIAL_BINARY_RECODE`** (e.g., `Yes` + leftover `Acceptable`) and **`WARN: UNCOLLAPSED_SCALE`** (uncollapsed Likert scales, while automatically ignoring standalone count/categorical items) to the top.
+   - **`Active_Rule_Sources` & `Active_Rules_Detail`:** Lists every active rule across all 4 layers (① project `RECODE_BY_QUESTION` → ② project `RECODE_MAP_FILE` → ③ persistent institutional `local_overrides/recode_map.xlsx` → ④ project `RECODE` + shared `FIS_RULES` + `local_overrides/recode_rules.py` + `RECODE_PROFILE`).
+2. **Generate a drop-in `recode_patch.xlsx` with AI:**
+   - Upload (or copy-paste) **`data/1.3_0ai_recode_prompt.txt`** to an AI assistant;
+   - Download the generated **`recode_patch.xlsx`** (`question`, `raw_value`, `new_value`, `notes`; blank `question` = global rule, blank `new_value` = drop/exclude option).
+3. **Choose project-only vs. permanent cross-project pickup:**
+   - **Current project only:** Drop `recode_patch.xlsx` into **`data/`**, set `RECODE_MAP_FILE = "recode_patch.xlsx"` in `src/0.setup/0_1.3recode_options.py`, and re-run `survey run --through 1`.
+   - **Auto-picked up by ALL future projects on your machine (recommended):** Place universal rows into **`local_overrides/recode_map.xlsx`** (gitignored, zero Python editing, auto-loaded by every project)—or paste the AI's 2-line `LOCAL_RULES` snippet into `local_overrides/recode_rules.py`.
+
+</details>
 
 ---
 
@@ -316,6 +332,7 @@ Follow these **4 straightforward steps**:
 
 | Error / Diagnostic Flag | Root Cause | Exact Fix |
 |---|---|---|
+| **Stage `4.1_2` flag: `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>(auto-exports `data/4.1_2ai_recode_prompt.txt`) | **Prior year collapsed this item to a binary label** (e.g., `... would you enroll here Yes`), while **this year still has uncollapsed options** (e.g., `Definitely` + `Probably`). | **Do NOT force-map multiple rows in `qa_map.xlsx`!** Upload **`data/4.1_2ai_recode_prompt.txt`** to an AI assistant to download **`recode_patch.xlsx`**, drop it into `data/` (or `local_overrides/recode_map.xlsx` for permanent cross-project pickup), set `RECODE_MAP_FILE = "recode_patch.xlsx"` in `src/0.setup/0_1.3recode_options.py`, and re-run `survey run --through 4`. |
 | **Stage `4.2` error: `同年多个历史行映射到相同题答` (Same-year many-to-one collision)**<br/>(`ERROR: DUPLICATE_TARGET_SAME_YEAR` at the top of `data/4.1_2map_fullqa.xlsx`) | Two or more `history_qa` rows **from the same historical year** mapped to the same `current_qa` (most commonly: ① an unmatched item was mapped to a `current_qa` **already claimed** by an auto-matched item in that year, or ② the prior year had separate Likert levels like `Strongly Agree` + `Agree` while this year has one collapsed item).<br/>*Note: Mapping different years (e.g., 2024 old wording and 2025 new wording) to the same `current_qa` is completely valid and will NOT collide.* | Open **`data/4.1_2map_fullqa.xlsx`** (the error message also prints the exact colliding year and items):<br/>1. **Extra / retired / split item:** Keep only the single true 1-to-1 match in `data/qa_map.xlsx`, and leave the extra colliding row's `current_qa` **blank** (excluded), then re-run.<br/>2. **Uncollapsed prior-year Likert levels you want to combine:** Never map two rows to one target directly. If both options come from the **same mutually exclusive single-select question with identical `total_n`**, combine them into one row inside your history file first (sum `count`, keep `total_n`, recompute `percent`). Otherwise, leave them blank so incomparable denominators are not mixed. |
 | **Stage `4.1_1` error: duplicate `(year, history_qa)` in source history file** | The source `HISTORY_FILE` itself contains duplicate rows for the same year (commonly caused by accidentally using demographic-expanded `4.4full_pct.xlsx` or `7.1tableau.xlsx`). | Use an overall-by-year summary file (such as last year's `data/4.3merged.csv`), or deduplicate / filter out demographic rows first. |
 | **`ERROR: INVALID_MAPPED_CURRENT_QA`** or **duplicate `history_qa` in `QA_MAP_FILE`** | A mapped `current_qa` does not exist in this year's `data/4.0current.xlsx`, or the same `history_qa` appears twice in `qa_map.xlsx`. | Check the `suggestion` column in `data/4.1_2map_fullqa.xlsx`, fix the exact verbatim string (or leave blank to exclude), and remove duplicate rows from `qa_map.xlsx`. |
@@ -470,7 +487,7 @@ Maintain **one** local repository for both open-source updates and your institut
 |---|---|---|
 | **PDF Report Logo & LaTeX Template** | `local_overrides/assets/IR.png` (and optional `report.tex`); auto-loaded in Stage 9 | Set `PDF_TEMPLATE` in `step_options.py` |
 | **PowerPoint Slide Master** | `local_overrides/assets/reference.pptx`; auto-loaded in Stage 10 | Set `REFERENCE_PPTX` in `step_options.py` |
-| **Institutional Recode Rules & Profiles** | Copy `recode_rules.example.py` → `local_overrides/recode_rules.py` (`LOCAL_RULES` / `LOCAL_PROFILES`) | Set `RECODE` in `0_1.3recode_options.py` |
+| **Institutional Recode Rules & Persistent Map** | Drop **`local_overrides/recode_map.xlsx`** (no-code Excel, auto-loaded everywhere) or edit `local_overrides/recode_rules.py` | Set `RECODE_MAP_FILE` / `RECODE` in `0_1.3recode_options.py` |
 | **Private Internal Notes & Prompts** | Store inside `local_overrides/notes/` (never tracked by Git) | Public neutral notes live in `helperfunction/` |
 | **Extend Answer & Group Display Orders** | `ANSWER_ORDER` / `GROUP_ORDER` in `helperfunction/0.setup/0_5.1nameOrder_sec.py` | Override in project `0_5.1nameOrder_sec.py` |
 | **Adjust Privacy & Statistical Thresholds** | `MASK_N`, `WILSON_UNSTABLE_PP`, `USE_FISHER_FALLBACK` in `helperfunction/0.setup/0_7tableau.py` | Override in project `0_7tableau.py` |

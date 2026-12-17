@@ -16,6 +16,7 @@ Place any of the following files into `local_overrides/` (no code edits required
 | `local_overrides/assets/report.tex` | Stage 9 PDF LaTeX template (replaces `helperfunction/9pdf/assets/report.tex`) |
 | `local_overrides/assets/reference.pptx` | Stage 10 PowerPoint slide master (replaces neutral `helperfunction/10ppt/assets/reference.pptx`) |
 | `local_overrides/recode_rules.py` | Extends/overrides shared recode rules (`LOCAL_RULES` / `FIS_RULES`) and custom `RECODE_PROFILE` dictionaries (`LOCAL_PROFILES` / `EARLIER_ADDITIONS`) |
+| `local_overrides/recode_map.xlsx` (or `.csv`) | Persistent no-code institutional recode table (`question`, `raw_value`, `new_value`) automatically picked up by **all** survey projects on this machine |
 | `local_overrides/notes/*.txt` | Private institutional notes, internal runbooks, or institution-specific AI prompts |
 
 ### Optional Environment Variable (Non-Editable Installs)

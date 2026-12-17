@@ -1,5 +1,6 @@
 # 共享设置（对应模板 src/0.setup/0_1.3recode_options.py）。共用替换规则见 1.split_raw/1.3rename_values.py。
 USE_DEFAULT_RECODE = True   # 启用共享替换规则
+RECODE_MAP_FILE = None      # 可选：项目级重编码映射表（如 data/recode_patch.xlsx，含 question/raw_value/new_value）
 
 # 共享替换规则（通用李克特量表、满意度、认同度、意愿、期望、重要性、频率、担忧度、收入分段等）。
 # 由 1.3rename_values.rename_values 使用；保留 FIS_RULES 导出名以兼容历史项目。

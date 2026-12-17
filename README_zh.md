@@ -268,12 +268,28 @@ survey run --through 3    # 名册拼接、衍生变量与今年全部百分比�
 |---|---|---|
 | **`1.1_0select_col_prep.xlsx`** | `1.1select_col` 之前 | 按 `PPID_VALUE_PATTERN`（默认 `^P0000`）识别主键 `ppid`、自动剔除平台元数据（`Time Started`/`IP Address`/`Country`/`Is Manager`/`Job Title`/`Source` 等）及多余 ID，提示可加入 `EXCLUDE` 的候选列。 |
 | **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | 完整记录定性/定量分流依据（`decision`、`reason`、`unique_n`、`unique_ratio`）；结合自述/填空语气（`Please specify`、`self-describe`、`Write In`、`::`）、超长文本与自由文本自动归入 `1.2qual.csv`，同时保护纯勾选列与数值题。 |
+| **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 三页签重编码全透明审计（`Column_Recode_Audit` + `Active_Rule_Sources` + `Active_Rules_Detail`）；自动置顶标出**半残二元重编码**（`ERROR: PARTIAL_BINARY_RECODE`，如漏了 `Acceptable`）与**疑似未合并量表**（`WARN: UNCOLLAPSED_SCALE`），并导出 `data/1.3_0ai_recode_prompt.txt`。 |
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` 之前 | 展示 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values`；自动标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` 或 `COLUMN_RENAME` 修复代码。 |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` 之前 | 检查 `MULTI`/`NUMERIC` 拼写错误（模糊推荐 `1.5clear_q.csv` 中最相近的真实列名）、数值列非法文本、`ID` 空值及重复提交去重提示。 |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 置顶标出未匹配历史题答（`UNMATCHED_HISTORY_QA`）、映射拼写错误（`INVALID_MAPPED_CURRENT_QA`）及**同年份多对一冲突（`DUPLICATE_TARGET_SAME_YEAR`）**并给出修复建议（配置 `HISTORY_FILE` 时自动运行）。 |
 
 > **隐私与剔除列最佳实践**：多余系统 ID（`Response ID`）、直接个资列（`First Name`、`Last Name`，以及未配名册 `POP_FILE` 时的 `Email`）和平台元数据会在第 1.1 步直接剔除，**不会**写入 `1.2qual.csv`（仅存放开放题评论），也不会另存个资副本，最大限度避免 PII 扩散；列名级审计记录保留在 `0_raw_profile.csv` 与 `1.1_0select_col_prep.xlsx` 中。
+
+<details>
+<summary><strong>Recode 规则在哪里看？发现漏 Recode（如 <code>Acceptable</code> 或 <code>Definitely</code>）如何用 AI 一键补齐并永久生效？</strong></summary>
+
+1. **一眼看清所有生效规则（4 层优先级，高优先级锁定不被覆盖）**：运行 `survey run --through 1` 后打开 **`data/1.3_0recode_prep.xlsx`**：
+   - **`Column_Recode_Audit`**：逐列展示重编码前后的取值对照，并自动置顶 **`ERROR: PARTIAL_BINARY_RECODE`**（例如某题已含 `Yes` 却残留 `Acceptable`）与 **`WARN: UNCOLLAPSED_SCALE`**（例如量表题未折叠为二元，同时自动放过人数/频次/单一分类题）。
+   - **`Active_Rule_Sources` & `Active_Rules_Detail`**：完整列出本轮从 4 层加载的每一条规则来源（① 项目 `RECODE_BY_QUESTION` → ② 项目 `RECODE_MAP_FILE` → ③ 机构持久化 `local_overrides/recode_map.xlsx` → ④ 项目 `RECODE` + 共享 `FIS_RULES` + `local_overrides/recode_rules.py` + `RECODE_PROFILE`）。
+2. **用 AI 一键生成可下载的 `recode_patch.xlsx`**：
+   - 直接把自动生成的 **`data/1.3_0ai_recode_prompt.txt`** 上传给 AI（或全选粘贴）；
+   - AI 会直接生成可下载的 **`recode_patch.xlsx`**（列：`question`、`raw_value`、`new_value`、`notes`；`question` 留空=全局生效，`new_value` 留空=剔除该选项）。
+3. **怎么放才能「只管本项目」还是「以后所有项目自动 Pickup」？**
+   - **仅对当前项目生效**：下载 `recode_patch.xlsx` 放入 **`data/`**，在 `src/0.setup/0_1.3recode_options.py` 填 `RECODE_MAP_FILE = "recode_patch.xlsx"`，重跑 `survey run --through 1` 即可。
+   - **让以后所有本机项目永远自动 Pickup（推荐）**：把通用规则行放进仓库根目录 **`local_overrides/recode_map.xlsx`**（已被 `.gitignore` 忽略、绝不泄露到 GitHub，无需写 Python 代码，以后新建或重跑任何项目都会自动加载）；或者把 AI 附带的 2 行字典粘贴进 `local_overrides/recode_rules.py` 的 `LOCAL_RULES`。
+
+</details>
 
 ---
 
@@ -316,6 +332,7 @@ survey run --through 3    # 名册拼接、衍生变量与今年全部百分比�
 
 | 报错 / 诊断标志 | 常见原因 | 一步到位处理方式 |
 |---|---|---|
+| **`4.1_2` 标为 `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>（自动生成 `data/4.1_2ai_recode_prompt.txt`） | **往年该题已合并为二元标签**（如 `... would you enroll here Yes`），但**本年同题漏了重编码**仍保留多级选项（如 `Definitely` + `Probably`）。 | **切勿在 `qa_map.xlsx` 硬映射多行！**直接把 **`data/4.1_2ai_recode_prompt.txt`** 上传给 AI 生成并下载 **`recode_patch.xlsx`**，拖入 `data/`（或放进 `local_overrides/recode_map.xlsx` 永久对所有项目生效），在 `src/0.setup/0_1.3recode_options.py` 设 `RECODE_MAP_FILE = "recode_patch.xlsx"` 后重跑 `survey run --through 4` 即可自动对齐。 |
 | **`4.2` 报错：`同年多个历史行映射到相同题答，须核对分子和分母再合并`**<br/>（`4.1_2map_fullqa.xlsx` 置顶标为 `ERROR: DUPLICATE_TARGET_SAME_YEAR`） | **同一历史年份**里有 2 条及以上 `history_qa` 指向了同一个 `current_qa`（常见于：① AI/手工把未匹配项映射到了一个**同年已被自动匹配占用**的 `current_qa`；② 往年拆成多级选项如 `Strongly Agree` + `Agree`，而今年折成了一个合并项）。<br/>*注：不同年份（如 2024 旧措辞与 2025 新措辞）映射到同一 `current_qa` 是完全合法的，不会冲突。* | 打开 **`data/4.1_2map_fullqa.xlsx`**（报错信息也会直接列出冲突年份与冲突项），按场景处理：<br/>1. **多余项/停用项/旧子项**：在 `data/qa_map.xlsx` 中**仅保留真正 1 对 1 对应的 1 行**，把其余冲突行的 `current_qa` **留空**（显式排除）后重跑。<br/>2. **往年未折叠李克特选项想合并**：不能直接把两行百分比硬映射成同一题；若确认它们来自**同一道单选题且分母 `total_n` 完全一致**，请先在源历史表中合并为一行（分子 `count` 相加、`total_n` 不变、重算 `percent`）后再运行；若分母不同或属多选题，请留空排除以免口径失真。 |
 | **`4.1_1` 报错：`历史源文件自身存在重复的 (年份, history_qa) 行`** | 历史表本身在同一年度出现重复题答（最常见：误把含人口分组的 `4.4full_pct.xlsx` 或 `7.1tableau.xlsx` 当成 `HISTORY_FILE`）。 | 改用仅含年度总体的历史汇总表（如去年 `data/4.3merged.csv`），或先去重/筛除人口分组行。 |
 | **`4.1_2` 标为 `ERROR: INVALID_MAPPED_CURRENT_QA`** 或 **`QA_MAP_FILE 含重复 history_qa`** | 映射表中填了不存在于本年 `data/4.0current.xlsx` 的字符串，或同一条 `history_qa` 写了多行。 | 查看 `data/4.1_2map_fullqa.xlsx` 的 `suggestion` 列，改为本年精确原文或留空排除，并删除映射表重复行。 |
@@ -470,7 +487,7 @@ survey-assess/
 |---|---|---|
 | **PDF 报告机构 Logo / 模板** | `local_overrides/assets/IR.png`（及可选 `report.tex`），第 9 步自动优先加载 | 在 `step_options.py` 设 `PDF_TEMPLATE` |
 | **PPT 幻灯片母版** | `local_overrides/assets/reference.pptx`，第 10 步自动优先加载 | 在 `step_options.py` 设 `REFERENCE_PPTX` |
-| **机构专属重编码规则 / 历史 Profile** | 复制 `recode_rules.example.py` 为 `local_overrides/recode_rules.py`，定义 `LOCAL_RULES` / `LOCAL_PROFILES` | 在项目 `0_1.3recode_options.py` 设 `RECODE` |
+| **机构专属重编码规则 / 持久化映射表** | 放入 **`local_overrides/recode_map.xlsx`**（免代码 Excel，全机项目自动生效）或编辑 `local_overrides/recode_rules.py` | 在项目 `0_1.3recode_options.py` 设 `RECODE_MAP_FILE` / `RECODE` |
 | **内部操作笔记 / 机构专属 Prompt** | 放入 `local_overrides/notes/`，本地随时查阅且永不被 Git 追踪 | 通用脱敏笔记位于 `helperfunction/` |
 | **扩展答案与分组显示顺序** | `helperfunction/0.setup/0_5.1nameOrder_sec.py` 的 `ANSWER_ORDER` / `GROUP_ORDER` | 在项目同名文件中覆盖 |
 | **调整隐私阈值与显著性开关** | `helperfunction/0.setup/0_7tableau.py` 的 `MASK_N`、`WILSON_UNSTABLE_PP`、`USE_FISHER_FALLBACK` | 在项目同名文件中覆盖 |

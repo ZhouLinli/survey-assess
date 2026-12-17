@@ -1,8 +1,8 @@
-# 共用替换规则在 helperfunction/1.split_raw/1.3rename_values.py。FIS 将部分量表折为 Yes/No。
-# 共享默认（helperfunction/0.setup/0_1.defaults.py）：USE_DEFAULT_RECODE=True。覆盖请注释导入并设字面量。
+# 共享重编码规则在 helperfunction/0.setup/0_1.3recode_options.py（FIS_RULES）；
+# 本机机构持久化规则可放 local_overrides/recode_rules.py 或 local_overrides/recode_map.xlsx（对所有项目自动生效）。
 from helperfunction import USE_DEFAULT_RECODE
 
-RECODE = {}                 # 如 {r"^Excellent$": "High"}；项目规则优先于共享规则
+RECODE = {}                 # 正则替换，如 {r"^Excellent$": "High"}；项目规则优先于共享规则
 RECODE_EXCLUDE = []         # 清理前的列名，例如需要保留原量表或数值求和的问题
 COLUMN_RENAME = {}          # 1.4 额外的精确列名替换
 LOGIC_PATTERNS = []         # 1.5 含这些片段的追问题追加前一题题干
@@ -10,3 +10,7 @@ RECODE_PROFILE = None       # 可选预设规则集，例如 "example_student_sa
 
 # 按题干指定的精确选项值替换，优先于共享正则规则执行
 RECODE_BY_QUESTION = {}     # {原始题干: {原始选项: 新选项}}
+
+# 可选：由第 1.3 步或第 4 步 AI 提示词生成的重编码映射表（放入 data/ 后填文件名，如 "recode_patch.xlsx"）
+# 表格需含 raw_value, new_value（可选 question 留空表示全局规则；new_value 留空表示剔除该选项）
+RECODE_MAP_FILE = None

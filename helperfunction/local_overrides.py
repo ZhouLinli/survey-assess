@@ -9,13 +9,15 @@
 1. `local_overrides/assets/IR.png`         → 第 9 步 PDF 报告机构 Logo
 2. `local_overrides/assets/report.tex`     → 第 9 步 PDF 自定义 LaTeX 模板
 3. `local_overrides/assets/reference.pptx` → 第 10 步 PPTX 机构母版
-4. `local_overrides/recode_rules.py`       → 扩展/覆盖共享重编码规则与历史项目 profile
+4. `local_overrides/recode_rules.py`       → 扩展/覆盖共享重编码正则规则与历史项目 profile
    （可定义 `LOCAL_RULES` / `FIS_RULES` 与 `LOCAL_PROFILES` / `EARLIER_ADDITIONS`）
-5. `local_overrides/notes/`                → 存放机构内部操作笔记、提示词等参考文本
+5. `local_overrides/recode_map.xlsx`（或 `.csv`）→ 机构持久化 Excel/CSV 重编码映射表（所有本机项目自动生效）
+6. `local_overrides/notes/`                → 存放机构内部操作笔记、提示词等参考文本
 """
 from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
+import pandas as pd
 
 
 def get_local_overrides_dir() -> Path | None:
@@ -62,8 +64,32 @@ def load_local_recode_overrides() -> tuple[dict, dict]:
     return extra_rules, extra_profiles
 
 
+def find_local_recode_map_path() -> Path | None:
+    """查找 local_overrides/ 下的机构持久化重编码表（优先 recode_map.xlsx，其次 recode_map.csv）。"""
+    local_dir = get_local_overrides_dir()
+    if local_dir is None:
+        return None
+    for fname in ("recode_map.xlsx", "recode_map.csv"):
+        candidate = local_dir / fname
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def load_local_recode_map() -> tuple[pd.DataFrame | None, Path | None]:
+    """若存在 local_overrides/recode_map.xlsx（或 .csv），读取并返回 (DataFrame, Path)；否则 (None, None)。"""
+    path = find_local_recode_map_path()
+    if path is None:
+        return None, None
+    if path.suffix.lower() == ".csv":
+        df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    else:
+        df = pd.read_excel(path, dtype=object, keep_default_na=False)
+    return df, path
+
+
 def describe_active_local_overrides() -> list[str]:
-    """列出当前生效的本地覆写项（供 survey check 展示，不暴露任何敏感内容）。"""
+    """列出当前生效的本地覆写项（供 survey check 与 1.3_0recode_prep.xlsx 展示，不暴露任何敏感内容）。"""
     local_dir = get_local_overrides_dir()
     if local_dir is None:
         return []
@@ -73,6 +99,8 @@ def describe_active_local_overrides() -> list[str]:
         ("assets/report.tex", "PDF LaTeX Template (local_overrides/assets/report.tex)"),
         ("assets/reference.pptx", "PPTX Slide Master (local_overrides/assets/reference.pptx)"),
         ("recode_rules.py", "Custom Recode Rules/Profiles (local_overrides/recode_rules.py)"),
+        ("recode_map.xlsx", "Persistent Institutional Recode Map (local_overrides/recode_map.xlsx)"),
+        ("recode_map.csv", "Persistent Institutional Recode Map (local_overrides/recode_map.csv)"),
     ]:
         if (local_dir / rel).is_file():
             active.append(label)

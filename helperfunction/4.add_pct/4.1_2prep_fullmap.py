@@ -22,6 +22,40 @@ _EXCLUDE_PLACEHOLDERS = {
     "排除",
 }
 
+# 按长度降序排列，避免 "Not satisfied" 被截成 "Satisfied"
+_BINARY_HISTORY_ENDINGS = sorted(
+    [
+        "Above expectations",
+        "Below expectations",
+        "Not more appealing",
+        "Not more likely",
+        "More appealing",
+        "Not concerned",
+        "Not interested",
+        "Not Comfortable",
+        "Not important",
+        "Not confident",
+        "Not certain",
+        "More likely",
+        "Not likely",
+        "Dissatisfied",
+        "Comfortable",
+        "Interested",
+        "Satisfied",
+        "Concerned",
+        "Important",
+        "Confident",
+        "Disagree",
+        "Certain",
+        "Likely",
+        "Agree",
+        "Yes",
+        "No",
+    ],
+    key=len,
+    reverse=True,
+)
+
 
 def _norm_qa_key(text) -> str:
     """大小写、空格、NBSP 与标点不敏感的归一化匹配键（兼容往年题干末尾带 `?`/`:` 与今年去掉标点的差异）。"""
@@ -29,6 +63,52 @@ def _norm_qa_key(text) -> str:
     s = re.sub(r"[^\w\u4e00-\u9fff]+", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
+
+
+def _split_history_binary_ending(hqa: str) -> tuple[str, str] | None:
+    """若 history_qa 以常见二元重编码标签结尾（如 '... would you enroll here Yes'），返回 (题干, 目标标签)。"""
+    s = str(hqa).strip()
+    low = s.lower()
+    for ending in _BINARY_HISTORY_ENDINGS:
+        el = ending.lower()
+        if low.endswith(" " + el):
+            stem = s[: len(s) - len(ending)].strip()
+            if stem:
+                return stem, ending
+    return None
+
+
+def _detect_recode_mismatch_target(
+    hqa: str,
+    current_by_norm_q: dict[str, tuple[str, list[str]]],
+) -> tuple[str, str, list[str]] | None:
+    """检测往年已二元重编码但本年漏重编码的题目。
+    返回 (本年题干, 往年目标标签, 本年未合并选项列表) 或 None。
+    """
+    split_res = _split_history_binary_ending(hqa)
+    if not split_res:
+        return None
+    hist_stem, hist_target = split_res
+    nk = _norm_qa_key(hist_stem)
+
+    matched_entry = current_by_norm_q.get(nk)
+    if matched_entry is None and current_by_norm_q:
+        near = get_close_matches(nk, list(current_by_norm_q.keys()), n=1, cutoff=0.86)
+        if near:
+            matched_entry = current_by_norm_q[near[0]]
+    if matched_entry is None:
+        return None
+
+    cur_q, cur_answers = matched_entry
+    cur_ans_low = {str(a).strip().casefold() for a in cur_answers}
+    if hist_target.casefold() in cur_ans_low:
+        return None
+    if len(cur_answers) >= 2:
+        return cur_q, hist_target, cur_answers
+    # 单一残留项且非二元（如仅保留了 Definitely）
+    if len(cur_answers) == 1 and next(iter(cur_ans_low)) not in {e.lower() for e in _BINARY_HISTORY_ENDINGS}:
+        return cur_q, hist_target, cur_answers
+    return None
 
 
 def build_ai_match_prompt(
@@ -91,10 +171,45 @@ def build_ai_match_prompt(
     )
 
 
+def build_history_recode_prompt(mismatches: list[dict]) -> str:
+    """针对第 4 步发现的「往年已二元重编码、本年未合并」题项，生成可直接传给 AI 输出 recode_patch.xlsx 的提示词。"""
+    blocks = []
+    for item in mismatches:
+        raw_line = (
+            f"  Full raw options in 1.2quan.csv (incl. negative/neutral): {item['raw_options']}\n"
+            if item.get("raw_options")
+            else ""
+        )
+        blocks.append(
+            f"- Question (this year): {item['current_question']}\n"
+            f"  Historical target answer(s): {item['history_targets']}\n"
+            f"  Current displayed option(s) in Stage 4: {item['current_answers']}\n"
+            f"{raw_line}".rstrip()
+        )
+    body = "\n".join(blocks)
+    return (
+        "Task: The survey questions below were collapsed to binary labels in prior years (e.g., `Yes` / `Agree` / `Satisfied`), "
+        "but this year's responses are still uncollapsed (e.g., `Definitely`, `Probably`, `Probably not`). "
+        "Generate a ready-to-download Excel file named `recode_patch.xlsx` so I can drop it into `data/` "
+        "(and set `RECODE_MAP_FILE = 'recode_patch.xlsx'` in `src/0.setup/0_1.3recode_options.py`), "
+        "OR drop it into `local_overrides/recode_map.xlsx` to apply permanently across all future projects.\n\n"
+        "Output format (REQUIRED):\n"
+        "- Generate and provide a downloadable Excel file named `recode_patch.xlsx` (first sheet).\n"
+        "  (If your environment cannot export `.xlsx`, provide a downloadable `recode_patch.csv` instead.)\n"
+        "- Required exact column headers: `question`, `raw_value`, `new_value`, `notes`.\n"
+        "  - `question`: copy `Question (this year)` verbatim if the mapping is question-specific, "
+        "OR leave BLANK if the rule is universal across surveys (e.g., `Definitely -> Yes`, `Definitely not -> No`).\n"
+        "  - `raw_value`: copy EVERY raw option (both positive AND negative/neutral) verbatim.\n"
+        "  - `new_value`: target binary label matching `Historical target answer(s)` for positive options, its natural binary opposite (`No` / `Disagree` / `Dissatisfied`) for negative options, "
+        "or leave COMPLETELY BLANK to drop/exclude non-substantive options (e.g., `Unsure`, `Not applicable`, `Neutral`).\n"
+        "  - `notes`: brief rationale for human review.\n"
+        "- In chat, also provide a 2-line Python `RECODE` / `RECODE_BY_QUESTION` alternative snippet.\n\n"
+        f"=== Questions needing Stage 1.3 recode alignment ({len(mismatches)} questions) ===\n{body}\n"
+    )
+
+
 def _find_same_year_collisions(history: pd.DataFrame, mapped_keys: pd.DataFrame) -> dict[str, list[str]]:
-    """检测同一历史年份(group)下多个不同 history_qa 映射到同一个 current_qa 的冲突。
-    返回 {history_qa: [冲突描述字符串, ...]}。
-    """
+    """检测同一历史年份(group)下多个不同 history_qa 映射到同一个 current_qa 的冲突。"""
     matched = mapped_keys.loc[mapped_keys["match_status"].eq("matched"), ["history_qa", "current_qa"]].copy()
     if matched.empty or "group" not in history.columns:
         return {}
@@ -119,6 +234,7 @@ def prep_fullmap(current, history, mapping=None):
     2. 精确字符串匹配；
     3. 大小写/空格/标点归一化唯一匹配（自动解决轻微措辞或大小写漂移）。
     同时前置检测：
+    - 本年漏重编码导致与历史二元标签口径不一致 (`ERROR: RECODE_MISMATCH_WITH_HISTORY`)；
     - 未匹配项 (`ERROR: UNMATCHED_HISTORY_QA`)；
     - 手工/AI 映射指向不存在的 `current_qa` (`ERROR: INVALID_MAPPED_CURRENT_QA`)；
     - 同年份多个历史题答映射到同一 `current_qa` (`ERROR: DUPLICATE_TARGET_SAME_YEAR`)。
@@ -140,6 +256,13 @@ def prep_fullmap(current, history, mapping=None):
     for cqa in exact_set:
         norm_buckets.setdefault(_norm_qa_key(cqa), []).append(cqa)
     unique_norm_map = {k: vals[0] for k, vals in norm_buckets.items() if len(vals) == 1}
+
+    # 按归一化题干索引本年每道题下的所有展示答案，供反向检测漏重编码
+    current_by_norm_q: dict[str, tuple[str, list[str]]] = {}
+    for q_str, sub in current_keys.groupby("question", sort=False):
+        ans_list = [str(a).strip() for a in sub["answer"].dropna().unique().tolist() if str(a).strip()]
+        if ans_list:
+            current_by_norm_q[_norm_qa_key(q_str)] = (str(q_str), ans_list)
 
     override_dict = {}
     if mapping is not None:
@@ -173,7 +296,6 @@ def prep_fullmap(current, history, mapping=None):
             elif s.lower() in _EXCLUDE_PLACEHOLDERS:
                 cleaned_targets.append(pd.NA)
             else:
-                # 容错恢复：AI/Excel 轻微弯引号、多余空格或标点差异自动归一化回精确 current_qa
                 nk = _norm_qa_key(s)
                 cleaned_targets.append(unique_norm_map.get(nk, s))
         m["current_qa"] = cleaned_targets
@@ -202,13 +324,14 @@ def prep_fullmap(current, history, mapping=None):
     out.loc[out.question.isna(), "match_status"] = "unmatched"
     out.loc[out.match_method.eq("excluded_by_map"), "match_status"] = "excluded"
 
-    # 检测同年份多对一冲突（多个 history_qa 映射到同一个 current_qa）
     hist_clean_keys = history.copy()
     hist_clean_keys["history_qa"] = hist_clean_keys["history_qa"].astype(str).str.strip()
     collisions = _find_same_year_collisions(hist_clean_keys, out)
 
     all_current = sorted(exact_set)
     flags, suggestions, best_cands, sims, sevs = [], [], [], [], []
+    recode_mismatch_map: dict[str, tuple[str, str, list[str]]] = {}
+
     for _, row in out.iterrows():
         st = row["match_status"]
         method = row["match_method"]
@@ -220,6 +343,7 @@ def prep_fullmap(current, history, mapping=None):
             sim = round(SequenceMatcher(None, _norm_qa_key(query_str), _norm_qa_key(top)).ratio(), 2) if top else 0.0
             best_cands.append(top)
             sims.append(sim)
+
             if method == "manual_map":
                 flags.append("ERROR: INVALID_MAPPED_CURRENT_QA")
                 suggestions.append(
@@ -227,15 +351,26 @@ def prep_fullmap(current, history, mapping=None):
                     + (f"（最相近：{top!r}）；请改为精确原文或留空排除" if top else "；请对照 data/4.0current.xlsx 修正或留空排除")
                 )
             else:
-                flags.append("ERROR: UNMATCHED_HISTORY_QA")
-                if near:
+                rm = _detect_recode_mismatch_target(hqa, current_by_norm_q)
+                if rm is not None:
+                    cur_q, hist_target, cur_ans = rm
+                    recode_mismatch_map[hqa] = rm
+                    flags.append("ERROR: RECODE_MISMATCH_WITH_HISTORY")
                     suggestions.append(
-                        f"打开 data/4.1_2qa_map_template.xlsx 将该行 current_qa 改为 {top!r}（其他相近：{near[1:]}；若今年已停用则留空），另存后在 0_4history.py 配置 QA_MAP_FILE"
+                        f"往年该题已重编码为 {hist_target!r}，但本年同题仍为未合并选项 {cur_ans}！"
+                        "请先补 Recode：将 data/4.1_2ai_recode_prompt.txt 传给 AI 生成 data/recode_patch.xlsx，"
+                        "在 0_1.3recode_options.py 设 RECODE_MAP_FILE = 'recode_patch.xlsx'（或放进 local_overrides/recode_map.xlsx 永久生效）后重跑 survey run --through 4。"
                     )
                 else:
-                    suggestions.append(
-                        "未找到高相似项；对照 data/4.0current.xlsx 或将 data/4.1_2ai_match_prompt.txt 传给 AI 直接生成可下载的 data/qa_map.xlsx（停用题留空表示排除）"
-                    )
+                    flags.append("ERROR: UNMATCHED_HISTORY_QA")
+                    if near:
+                        suggestions.append(
+                            f"打开 data/4.1_2qa_map_template.xlsx 将该行 current_qa 改为 {top!r}（其他相近：{near[1:]}；若今年已停用则留空），另存后在 0_4history.py 配置 QA_MAP_FILE"
+                        )
+                    else:
+                        suggestions.append(
+                            "未找到高相似项；对照 data/4.0current.xlsx 或将 data/4.1_2ai_match_prompt.txt 传给 AI 直接生成可下载的 data/qa_map.xlsx（停用题留空表示排除）"
+                        )
             sevs.append(0)
         elif hqa in collisions:
             best_cands.append(str(row["current_qa"]))
@@ -265,7 +400,28 @@ def prep_fullmap(current, history, mapping=None):
     out["flag"] = flags
     out["suggestion"] = suggestions
     out["_sev"] = sevs
-    return out.sort_values(["_sev", "history_qa"], kind="stable").drop(columns="_sev").reset_index(drop=True)
+    res = out.sort_values(["_sev", "history_qa"], kind="stable").drop(columns="_sev").reset_index(drop=True)
+    res.attrs["recode_mismatch_map"] = recode_mismatch_map
+    return res
+
+
+def _lookup_raw_options_from_quan(project_dir, question_stem: str) -> list[str]:
+    """若项目 data/1.2quan.csv 存在，补充该题在 Step 3.5 过滤前的完整原始选项列表供 AI 一次性写全正负向 Recode。"""
+    quan_path = project_dir / "data" / "1.2quan.csv"
+    if not quan_path.is_file():
+        return []
+    try:
+        df = pd.read_csv(quan_path, dtype=str)
+    except Exception:
+        return []
+    target_norm = _norm_qa_key(question_stem)
+    for col in df.columns:
+        c_norm = _norm_qa_key(col)
+        if c_norm == target_norm or (":" in str(col) and _norm_qa_key(str(col).split(":", 1)[1]) == target_norm):
+            vals = df[col].dropna().astype(str).str.strip()
+            vals = vals[vals.ne("")]
+            return sorted(vals.unique().tolist())
+    return []
 
 
 def run_prep_fullmap(p):
@@ -274,8 +430,10 @@ def run_prep_fullmap(p):
         mapping = p.read(p.QA_MAP_FILE) if p.QA_MAP_FILE else None
         p.fullmap = p.record("4.1_2map_fullqa.xlsx", prep_fullmap(p.current, p.history, mapping))
         unmatched = p.fullmap.loc[p.fullmap["match_status"].eq("unmatched")]
+        recode_mis = p.fullmap.loc[p.fullmap["flag"].eq("ERROR: RECODE_MISMATCH_WITH_HISTORY")]
         collisions = p.fullmap.loc[p.fullmap["flag"].eq("ERROR: DUPLICATE_TARGET_SAME_YEAR")]
         n_unmatched = int(len(unmatched))
+        n_recode_mis = int(len(recode_mis))
         n_collision = int(len(collisions))
 
         if n_unmatched or n_collision:
@@ -285,12 +443,37 @@ def run_prep_fullmap(p):
             tpl.loc[tpl["match_status"].eq("unmatched"), "current_qa"] = ""
             p.record("4.1_2qa_map_template.xlsx", tpl)
 
-        if n_unmatched:
+        # 若存在「往年已二元重编码、本年漏重编码」的题项，单独生成 data/4.1_2ai_recode_prompt.txt
+        if n_recode_mis:
+            rm_map = p.fullmap.attrs.get("recode_mismatch_map", {})
+            grouped: dict[str, dict] = {}
+            for hqa in recode_mis["history_qa"].astype(str).tolist():
+                if hqa not in rm_map:
+                    continue
+                cur_q, hist_target, cur_ans = rm_map[hqa]
+                entry = grouped.setdefault(
+                    cur_q,
+                    {
+                        "current_question": cur_q,
+                        "history_targets": [],
+                        "current_answers": cur_ans,
+                        "raw_options": _lookup_raw_options_from_quan(p.PROJECT, cur_q),
+                    },
+                )
+                if hist_target not in entry["history_targets"]:
+                    entry["history_targets"].append(hist_target)
+            if grouped:
+                rc_prompt = build_history_recode_prompt(list(grouped.values()))
+                (p.PROJECT / "data" / "4.1_2ai_recode_prompt.txt").write_text(rc_prompt, encoding="utf-8")
+
+        # 其余未匹配项生成 data/4.1_2ai_match_prompt.txt（供题干改写对齐）
+        non_recode_unmatched = unmatched.loc[~unmatched["flag"].eq("ERROR: RECODE_MISMATCH_WITH_HISTORY")]
+        if not non_recode_unmatched.empty:
             hist_df = p.history.copy()
             hist_df["history_qa"] = hist_df["history_qa"].astype(str).str.strip()
             hist_df["_yr"] = hist_df["group"].astype(str).str.replace(r"(?i)^year:\s*", "", regex=True).str.strip()
 
-            unmatched_list = unmatched["history_qa"].astype(str).tolist()
+            unmatched_list = non_recode_unmatched["history_qa"].astype(str).tolist()
             unmatched_set = set(unmatched_list)
             unmatched_years: dict[str, list[str]] = {}
             for hqa, sub in hist_df.loc[hist_df["history_qa"].isin(unmatched_set)].groupby("history_qa"):
@@ -309,12 +492,15 @@ def run_prep_fullmap(p):
                 unmatched_years=unmatched_years,
                 claimed_by_year=claimed_by_year,
             )
-            prompt_path = p.PROJECT / "data" / "4.1_2ai_match_prompt.txt"
-            prompt_path.write_text(prompt_txt, encoding="utf-8")
+            (p.PROJECT / "data" / "4.1_2ai_match_prompt.txt").write_text(prompt_txt, encoding="utf-8")
 
         notices = []
-        if n_unmatched:
-            notices.append(f"{n_unmatched} 条未匹配 -> 已生成 data/4.1_2qa_map_template.xlsx 与 data/4.1_2ai_match_prompt.txt")
+        if n_recode_mis:
+            notices.append(f"{n_recode_mis} 条本年漏重编码 -> 已生成 data/4.1_2ai_recode_prompt.txt")
+        if not non_recode_unmatched.empty:
+            notices.append(
+                f"{len(non_recode_unmatched)} 条未匹配 -> 已生成 data/4.1_2qa_map_template.xlsx 与 data/4.1_2ai_match_prompt.txt"
+            )
         if n_collision:
             notices.append(f"{n_collision} 条同年份多对一冲突 -> 详见 data/4.1_2map_fullqa.xlsx 置顶 ERROR")
         if notices:

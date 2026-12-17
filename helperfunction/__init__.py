@@ -264,6 +264,14 @@ _MODULES['DEFAULT_PALETTE'] = '8.pdf_viz/8.1define_viz.py'
 _MODULES['ANSWER_PALETTE'] = '8.pdf_viz/8.1define_viz.py'
 _MODULES['contrast_text_color'] = '8.pdf_viz/8.1define_viz.py'
 
+_MODULES['RECODE_MAP_FILE'] = '0.setup/0_1.3recode_options.py'
+_MODULES['find_local_recode_map_path'] = 'local_overrides.py'
+_MODULES['load_local_recode_map'] = 'local_overrides.py'
+_MODULES['load_recode_map_table'] = '1.split_raw/1.3recode_value.py'
+_MODULES['recode_value_with_audit'] = '1.split_raw/1.3recode_value.py'
+_MODULES['build_ai_recode_prompt'] = '1.split_raw/1.3recode_value.py'
+_MODULES['build_history_recode_prompt'] = '4.add_pct/4.1_2prep_fullmap.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

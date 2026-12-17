@@ -10,7 +10,7 @@
 ## 二、原始数据拆洗与重编码（`survey run --through 1`）
 - [ ] 查看 `data/1.1_0select_col_prep.xlsx`：确认主键 `ID` 无空值，多余系统 ID、直接个资列与平台元数据已剔除
 - [ ] 查看 `data/1.2_0qualquan_prep.xlsx` 与 `data/1.2qual.csv` / `1.2quan.csv`：确认开放填空题与选择题分流准确
-- [ ] 抽查重编码规则（`0_1.3recode_options.py`），确认需保留原始量表或连续数值的列已加入 `RECODE_EXCLUDE`
+- [ ] 查看 `data/1.3_0recode_prep.xlsx`（`Column_Recode_Audit` 与 `Active_Rule_Sources`）：消除 `ERROR: PARTIAL_BINARY_RECODE`（必要时传 `data/1.3_0ai_recode_prompt.txt` 给 AI 生成 `data/recode_patch.xlsx` 或放入 `local_overrides/recode_map.xlsx` 永久生效），确认需保留原始量表的列已加入 `RECODE_EXCLUDE`
 - [ ] 查看 `data/1.4_0rename_col_prep.xlsx`：确认无重名题干或空列名冲突
 - [ ] 参考 `data/3.0numeric_candidates.csv` 确认 `0_3.0setup_questions.py` 的 `MULTI` 和 `NUMERIC`
 
