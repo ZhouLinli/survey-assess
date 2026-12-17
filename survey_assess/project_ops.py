@@ -908,7 +908,7 @@ def check_project(project: str | Path = ".") -> int:
         ("0_3.0setup_questions.py", {"MULTI": dict, "NUMERIC": list}),
         ("0_5.1nameOrder_sec.py", {"SECTIONS": dict}),
         ("0_7tableau.py", {"TEST_GROUPS": (list, str), "PRACTICAL_GROUPS": (list, str), "INCLUDE_GROUPS": list, "GROUP_LABELS": dict}),
-        ("0_8viz.py", {"CHART_GROUPS": dict, "SIG_CHARTS_ONLY": list}),
+        ("0_8viz.py", {"CHART_GROUPS": dict, "SIG_CHARTS_ONLY": (list, str), "SIGGROUP_DIR": str, "SIGGROUP_RULE": str}),
     ]
     for fname, rules in setup_type_rules:
         mod = loaded.get(fname)
@@ -1037,8 +1037,11 @@ def project_status(project: str | Path = ".") -> int:
         if p.is_file() and not p.name.startswith("._")
     ) if out_dir.is_dir() else []
     chart_docs = sorted(
-        p for p in out_dir.glob("*/report_for_*.docx")
-        if p.is_file() and not p.name.startswith(("._", "~$"))
+        (
+            p for p in out_dir.rglob("report_for_*.docx")
+            if p.is_file() and not p.name.startswith(("._", "~$"))
+        ),
+        key=lambda p: (0 if p.name == "report_for_siggroup.docx" else 1, p.relative_to(out_dir).as_posix()),
     ) if out_dir.is_dir() else []
     has_s8_out = bool(chart_pngs or chart_docs)
 

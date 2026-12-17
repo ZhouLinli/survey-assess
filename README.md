@@ -263,7 +263,7 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 
 > **Full Dynamic Transparency & Reviewability:** Every `survey run --through X` (on completion or failure) prints a structured **Post-Run Review Summary** listing every automatic/dynamic decision made (auto-discovered roster/history files, `ppid` & demographic column mappings, open-ended routing, protected count distributions & natural bucket sorting, auto-tested groups), **exactly which config file & variable to edit if an auto-choice needs overriding**, a live `data/*_prep.xlsx` audit checklist (`ERROR`/`WARN`/`SUGGEST`), and your recommended next command. Run **`survey status`** anytime to inspect the saved audit summary and live `*_prep.xlsx` checklist.
 >
-> **Built-In Safeguards:** ① Step 1.3 automatically strips cell HTML tags (e.g., `<strong>Not Applicable</strong>`) and converts non-substantive options (`Not Applicable`, `N/A`, `Does not apply`, `Prefer not to say`, `Don't know`, `Unsure`, etc.) to `NA` so they never inflate denominators—while preserving substantive answers (`"None"`, `"No"`, `"Never"`, `"0"`, and 5-point `"Neutral"`), protecting count/bucket distributions like `None / 1 / 2 / 3 / 4 or more` from accidental binary recoding, and auto-sorting numeric/range buckets in natural ascending order in Step 5.3. ② Before every high-risk step, `survey-assess` writes a **`data/*_prep.xlsx` diagnostic workbook** (`ERROR` rows sorted to the top with copy-pasteable fixes).
+> **Built-In Safeguards:** ① Step 1.3 automatically strips cell HTML tags (e.g., `<strong>Not Applicable</strong>`) and converts non-substantive options (`Not Applicable`, `N/A`, `Does not apply`, `Prefer not to say`, `Don't know`, `Unsure`, and `(Please specify)` write-in placeholders such as `Prefer to self-describe, ... (Please specify):`) to `NA` so they never inflate denominators—while preserving substantive answers (`"None"`, `"No"`, `"Never"`, `"0"`, and 5-point `"Neutral"`), protecting count/bucket distributions like `None / 1 / 2 / 3 / 4 or more` from accidental binary recoding, and auto-sorting numeric/range buckets in natural ascending order in Step 5.3. ② Before every high-risk step, `survey-assess` writes a **`data/*_prep.xlsx` diagnostic workbook** (`ERROR` rows sorted to the top with copy-pasteable fixes).
 
 <details>
 <summary><strong>Click to expand: Built-In Diagnostic Prep Checkpoints (<code>data/*_prep.xlsx</code>) &amp; Privacy Best Practice</strong></summary>
@@ -364,7 +364,7 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
    HISTORY_FILE = "auto"               # Auto-discovers history*/prior*/prev* in data/ (or set filename / None)
    HISTORY_LAYOUT = "auto"             # Auto-detects long / item / wide
    QA_MAP_FILE = None                  # Leave None on Round 1 to run auto-matching first
-   HISTORY_RECENT_YEARS = None         # Default None = show ALL historical years; e.g. 3 = recent 3 years incl. current
+   HISTORY_RECENT_YEARS = 5            # Default 5 = show recent 5 years (incl. current); set None to show ALL years
    HISTORY_EXCLUDE_YEARS = []          # Optional: exclude specific years, e.g. [2022]
    ```
 3. **Run Round 1 auto-matching:** Execute `survey run --through 4`:
@@ -399,7 +399,7 @@ survey status             # Inspect completed milestones, last auto-decision aud
 ```
 
 - **What Step 8 produces automatically** (`CHARTS = True`, `AUTO_CHART_DEMO_GROUPS = True`, `CHART_DOC = True` by default):
-  - **Grouped chart books:** `output/overall/`, `output/year/` (shows all years by default; restrict via `HISTORY_RECENT_YEARS = 3` in `0_4history.py`), and `output/<group>/` for every demographic/crosstab group (PNGs + `report_for_<group>.docx`).
+  - **Overall, trend & consolidated `siggroup` chart books:** `output/overall/`, `output/year/` (defaults to recent 5 years via `HISTORY_RECENT_YEARS = 5` in `0_4history.py`), and **`output/siggroup/`** containing **one master Word chart book (`output/siggroup/report_for_siggroup.docx`)** plus per-group subfolders `output/siggroup/<group>/`.
   - **Step 9/10 Starter Kit (100% pure Python):** `output/9.0_report_draft.ipynb` (auto-populates `src/9pdf/9.1_2dynamic.ipynb` if still untouched), `data/9.0_ai_report_prompt.txt`, and `data/10.0_ai_ppt_prompt.txt`.
 - **Next:** Spot-check key numbers in `output/7.1tableau.xlsx` and Word chart books. If Tableau + chart books are your deliverables, you are done; otherwise proceed to **Step 9–11**.
 
@@ -424,17 +424,15 @@ survey status             # Inspect completed milestones, last auto-decision aud
    GROUP_LABELS = {}             # Add only custom overrides, e.g. {"first gen status": "First-Gen Status"}
    ```
    > After `survey run --through 7`, inspect **`output/7.1tableau.xlsx`**: check `group_sec`, `group_detail`, `total_n`, `percent_txt` (`masked` when `< MASK_N`), `wilson_ci_txt` / `unstable_ci`, `test_method` (`chi2` / `fisher_exact` / `fisher_mc`), `p_value`, `statistical significance` (`p < 0.001` / `p < 0.01` / `p ≥ 0.01` / `Not tested`), `range_pp`, and `practical significance`.
-2. **Review grouped PNGs & Word chart books in Step 8:**
-   - Run `survey run --through 8`. Because `AUTO_CHART_DEMO_GROUPS = True` and `CHART_DOC = True` are enabled by default in `src/0.setup/0_8viz.py`, every demographic/crosstab group with ≥ 2 unmasked subgroups automatically gets its own subfolder:
+2. **Review all significant group differences at a glance in `output/siggroup/report_for_siggroup.docx`:**
+   - Run `survey run --through 8`. With `AUTO_CHART_DEMO_GROUPS = True`, `SIGGROUP_DIR = "siggroup"`, `SIG_CHARTS_ONLY = "auto"`, `SIGGROUP_RULE = "either"`, and `SIGGROUP_DOC = True` enabled by default in `src/0.setup/0_8viz.py`, outputs are cleanly organized into:
      - `output/overall/` + `output/overall/report_for_overall.docx`
-     - `output/year/` + `output/year/report_for_year.docx`
-     - `output/<group>/` (e.g., `output/class_level/`, `output/residency/`) containing high-DPI PNGs plus the compiled Word chart book **`output/<group>/report_for_<group>.docx`**.
-3. **Optionally enable `SIG_CHARTS_ONLY` to plot only significant/high-gap items for long surveys:**
-   - In `src/0.setup/0_8viz.py`, list either folder slugs or display labels (case/underscore/space-insensitive):
-     ```python
-     SIG_CHARTS_ONLY = ["class_level", "Residency"]
-     ```
-   - Keeps items that are **statistically significant (`p < 0.01`)** *or* have **`range_pp >= CHART_MIN_POINTS` (default `10` percentage points)**. Customize `CHART_MIN_POINTS` (e.g., `5`) and `CHART_MIN_COUNT` (e.g., `30`) in `step_options.py`, then re-run `survey run --through 8` (`CLEAR_OLD_CHART_IMAGES = True` clears stale PNGs and rebuilds each Word chart book cleanly).
+     - `output/year/` + `output/year/report_for_year.docx` (default recent 5 years)
+     - **`output/siggroup/report_for_siggroup.docx`**: **one consolidated Word document** with section headings per demographic group so you can inspect every significant group difference in a single place.
+     - **`output/siggroup/<group>/`** (e.g., `output/siggroup/class_level/`, `output/siggroup/residency/`): per-group significant PNGs & chart books, automatically embedded into `output/9.0_report_draft.ipynb` (`![](../../output/siggroup/<group>/<png>)`) and Step 9/10 AI prompts (PPT relative path `siggroup/<group>/<png>`).
+3. **Customize significance criteria or plot all items:**
+   - Default `SIGGROUP_RULE = "either"` selects items that are **statistically significant (`p < 0.01`)** *or* have **`range_pp >= CHART_MIN_POINTS` (default `10pp`)**; switch to `"both"`, `"stat"`, or `"practical"` in `0_8viz.py`, or tune `CHART_MIN_POINTS` / `CHART_MIN_COUNT` in `step_options.py`.
+   - Set `SIG_CHARTS_ONLY = []` to plot all items for every demographic group; re-running `survey run --through 8` clears stale PNGs and rebuilds all Word chart books automatically.
 
 </details>
 

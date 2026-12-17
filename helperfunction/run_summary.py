@@ -262,7 +262,7 @@ def _recommend_next_step(through: int, only_reg_prep: bool, prep_items: list[dic
     elif through in (5, 6, 7):
         tips.append("抽检 output/7.1tableau.xlsx（掩码、Wilson 区间与分组显著性）后，运行：survey run --through 8（导出各分组 PNG + Word 图册 + 自动预备报告草稿）或 survey reg-prep")
     elif through == 8:
-        tips.append("审阅 output/<group>/report_for_<group>.docx 与 output/9.0_report_draft.ipynb；如需正式 PDF/DOCX/PPTX 报告请进入 Step 9–10，或运行 survey reg-prep 导出第 12 步回归宽表")
+        tips.append("优先打开 output/siggroup/report_for_siggroup.docx（一览全部分组显著差异）、output/overall|year/report_for_*.docx 与 output/9.0_report_draft.ipynb；如需正式 PDF/DOCX/PPTX 报告请进入 Step 9–10，或运行 survey reg-prep 导出第 12 步回归宽表")
     else:
         tips.append("随时运行 survey status 查看全项目最新产出进度与全部诊断表核查清单。")
     return tips

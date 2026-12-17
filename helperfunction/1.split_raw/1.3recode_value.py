@@ -89,7 +89,7 @@ def is_auto_na_value(val, keep_values=()) -> bool:
     cleaned = clean_cell_html(val)
     if cleaned is None:
         return False
-    if len(cleaned) > 85:
+    if len(cleaned) > 200:
         return False
     keep_norm = {
         clean_cell_html(k).casefold()

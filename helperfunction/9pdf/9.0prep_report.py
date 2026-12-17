@@ -1,11 +1,13 @@
 """第 8.7 / 9.0 步：自动生成可即刻渲染的报告初稿（.ipynb）以及 Step 9/10 AI 一键出稿提示词。
 
 在 `survey run --through 8` 末尾自动执行（100% 纯 Python，无需 Quarto）：
-1. 导出 `output/9.0_report_draft.ipynb`：按章节自动排好精确的相对图片路径 `![](../../output/<folder>/<png>)`
-   与 `output/7.1tableau.xlsx` 核对数字（百分比、N=、同比与显著性）；
+1. 导出 `output/9.0_report_draft.ipynb`：
+   - 按章节排好精确的相对图片路径 `![](../../output/year/<png>)` / `![](../../output/overall/<png>)`；
+   - 自动附带 `## Significant Group Differences` 章节，按分组嵌入 `![](../../output/siggroup/<group>/<png>)`
+     及 `output/7.1tableau.xlsx` 核对数字（百分比、N=、p 值与百分点差）；
 2. 若 `src/9pdf/9.1_2dynamic.ipynb` 仍为未编辑的模板占位稿，自动同步填入上述初稿（已手改过则绝不覆盖）；
 3. 导出 `data/9.0_ai_report_prompt.txt` 与 `data/10.0_ai_ppt_prompt.txt`：上传给 AI 后直接生成可下载的
-   `9.1_2dynamic.ipynb` / `10.1dynamic.ipynb`，拖入对应目录即可一键渲染正式报告与 PPTX。
+   `9.1_2dynamic.ipynb` / `10.1dynamic.ipynb`（含精确 `../../output/siggroup/<group>/<png>` 与 `siggroup/<group>/<png>` 路径）。
 """
 import json
 from pathlib import Path
@@ -48,26 +50,40 @@ def _match_image_to_question(img_path: Path, questions: list[str]) -> str | None
 
 
 def _discover_chart_images(output_dir: Path, p_images: dict | None = None) -> dict[str, list[Path]]:
-    """收集各分组目录下的 PNG 图表路径（优先用本次 run 的 p.images，否则扫描 output/*/*.png）。"""
+    """递归收集各分组目录下的 PNG 图表路径（兼容 output/year/*.png 与 output/siggroup/<group>/*.png）。"""
     found: dict[str, list[Path]] = {}
     if p_images:
         for folder, paths in p_images.items():
             valid = sorted({Path(x) for x in paths if Path(x).is_file()}, key=_natural_sort_key)
             if valid:
-                found[str(folder)] = valid
+                key = str(folder).replace("\\", "/").strip("/")
+                found[key] = valid
     if not found and output_dir.is_dir():
-        for sub in sorted(output_dir.iterdir()):
-            if sub.is_dir():
-                pngs = sorted(
-                    (x for x in sub.glob("*.png") if not x.name.startswith("._")),
-                    key=_natural_sort_key,
-                )
-                if pngs:
-                    found[sub.name] = pngs
+        # 递归发现所有包含 PNG 的子目录（如 overall, year, siggroup/class_level, siggroup/residency）
+        by_dir: dict[str, list[Path]] = {}
+        for png in output_dir.rglob("*.png"):
+            if not png.is_file() or png.name.startswith("._"):
+                continue
+            rel_parent = png.parent.relative_to(output_dir).as_posix()
+            if rel_parent == ".":
+                continue
+            by_dir.setdefault(rel_parent, []).append(png)
+        for rel_dir in sorted(by_dir):
+            found[rel_dir] = sorted(by_dir[rel_dir], key=_natural_sort_key)
     return found
 
 
-def _summarize_question_facts(table: pd.DataFrame, question: str) -> list[str]:
+def _folder_display_label(folder: str, table: pd.DataFrame | None = None) -> str:
+    leaf = Path(folder).name
+    if table is not None and not table.empty and "group_sec" in table.columns:
+        leaf_norm = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", leaf.lower())
+        for gsec in table["group_sec"].dropna().astype(str).unique():
+            if re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", gsec.lower()) == leaf_norm:
+                return gsec
+    return leaf.replace("_", " ").title()
+
+
+def _summarize_question_facts(table: pd.DataFrame, question: str, focus_group: str | None = None) -> list[str]:
     """从 7.1tableau 表提取单道题的已核对事实要点（Overall、历年变化、显著亚组差异）。"""
     if table is None or table.empty or not question:
         return []
@@ -75,6 +91,35 @@ def _summarize_question_facts(table: pd.DataFrame, question: str) -> list[str]:
     if sub.empty:
         return []
     lines: list[str] = []
+
+    if focus_group:
+        fg_norm = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", str(focus_group).lower())
+        demo = sub.loc[
+            sub["group_sec"].astype(str).map(lambda s: re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", s.lower()) == fg_norm)
+            & sub["percent"].notna()
+        ]
+        if not demo.empty:
+            sig_parts = []
+            for ans, g in demo.groupby("answer", sort=False):
+                if len(g) < 2:
+                    continue
+                hi = g.loc[g["percent"].idxmax()]
+                lo = g.loc[g["percent"].idxmin()]
+                star = str(g["sig"].dropna().iloc[0]).strip() if "sig" in g.columns and g["sig"].notna().any() else ""
+                pp_val = g["range_pp"].dropna().iloc[0] if "range_pp" in g.columns and g["range_pp"].notna().any() else None
+                tags = [t for t in (star, f"{pp_val:g}pp gap" if pd.notna(pp_val) else "") if t]
+                tag_str = f" ({', '.join(tags)})" if tags else ""
+                hi_n = f", N={int(hi['total_n'])}" if pd.notna(hi.get("total_n")) else ""
+                lo_n = f", N={int(lo['total_n'])}" if pd.notna(lo.get("total_n")) else ""
+                sig_parts.append(
+                    f"{ans}{tag_str}: highest **{hi['group_detail']} {hi['percent_txt']}**{hi_n} "
+                    f"vs. lowest **{lo['group_detail']} {lo['percent_txt']}**{lo_n}"
+                )
+                if len(sig_parts) >= 4:
+                    break
+            if sig_parts:
+                lines.append(f"- **{focus_group} comparison:** " + "; ".join(sig_parts))
+        return lines
 
     # 1) Overall
     ov = sub.loc[sub["group_sec"].astype(str).str.casefold().eq("overall") & sub["percent"].notna()]
@@ -112,21 +157,26 @@ def _summarize_question_facts(table: pd.DataFrame, question: str) -> list[str]:
         & sub["percent"].notna()
     ]
     if not demo.empty:
-        sig_col = demo["sig"].astype(str) if "sig" in demo.columns else pd.Series("", index=demo.index)
-        sig_rows = demo.loc[sig_col.ne("")]
+        sig_col = demo["sig"].fillna("").astype(str).str.strip() if "sig" in demo.columns else pd.Series("", index=demo.index)
+        pp_col = demo["range_pp"].ge(10).fillna(False) if "range_pp" in demo.columns else pd.Series(False, index=demo.index)
+        sig_rows = demo.loc[sig_col.ne("") | pp_col]
         if not sig_rows.empty:
             sig_parts = []
             for (gsec, ans), g in sig_rows.groupby(["group_sec", "answer"], sort=False):
-                star = str(g["sig"].iloc[0])
+                if len(g) < 2:
+                    continue
+                star = str(g["sig"].dropna().iloc[0]).strip() if "sig" in g.columns and g["sig"].notna().any() else ""
+                pp_v = g["range_pp"].dropna().iloc[0] if "range_pp" in g.columns and g["range_pp"].notna().any() else None
+                tag = star or (f"{pp_v:g}pp" if pd.notna(pp_v) else "")
                 hi = g.loc[g["percent"].idxmax()]
                 lo = g.loc[g["percent"].idxmin()]
                 sig_parts.append(
-                    f"{gsec} ({ans}, {star}): highest {hi['group_detail']} {hi['percent_txt']} vs. lowest {lo['group_detail']} {lo['percent_txt']}"
+                    f"{gsec} ({ans}" + (f", {tag}" if tag else "") + f"): highest {hi['group_detail']} {hi['percent_txt']} vs. lowest {lo['group_detail']} {lo['percent_txt']}"
                 )
                 if len(sig_parts) >= 3:
                     break
             if sig_parts:
-                lines.append("- **Statistically significant subgroup differences:** " + "; ".join(sig_parts))
+                lines.append("- **Notable subgroup differences:** " + "; ".join(sig_parts))
 
     return lines
 
@@ -144,8 +194,10 @@ def _collect_project_overview(table: pd.DataFrame, survey_name: str, year, mask_
 
     sig_highlights = []
     if "sig" in table.columns:
-        sig_df = table.loc[table["sig"].astype(str).ne("") & table["percent"].notna()]
+        sig_df = table.loc[table["sig"].fillna("").astype(str).str.strip().ne("") & table["percent"].notna()]
         for (q, ans, gsec), g in sig_df.groupby(["question", "answer", "group_sec"], sort=False):
+            if len(g) < 2:
+                continue
             hi = g.loc[g["percent"].idxmax()]
             lo = g.loc[g["percent"].idxmin()]
             star = str(g["sig"].iloc[0])
@@ -175,6 +227,20 @@ def _select_primary_chart_folder(chart_images: dict[str, list[Path]]) -> str | N
     return next(iter(chart_images))
 
 
+def _partition_subgroup_folders(chart_images: dict[str, list[Path]], primary_folder: str | None) -> tuple[list[str], list[str]]:
+    """区分 siggroup/* 显著差异分组子目录与其他附加目录（如 overall）。"""
+    sig_folders = []
+    other_folders = []
+    for fld in chart_images:
+        if fld == primary_folder:
+            continue
+        if "/" in fld or fld.lower() not in {"overall", "year"}:
+            sig_folders.append(fld)
+        else:
+            other_folders.append(fld)
+    return sig_folders, other_folders
+
+
 def build_report_draft_notebook(
     table: pd.DataFrame,
     chart_images: dict[str, list[Path]],
@@ -182,11 +248,10 @@ def build_report_draft_notebook(
     year,
     mask_n: int = 5,
 ) -> dict:
-    """生成可直接由 Quarto 渲染的标准 nbformat-4 Jupyter 报告初稿字典。"""
+    """生成可直接由 Quarto 渲染的标准 nbformat-4 Jupyter 报告初稿字典（含总体/年度趋势 + siggroup 显著差异图）。"""
     overview = _collect_project_overview(table, survey_name, year, mask_n)
     questions = table["question"].dropna().astype(str).unique().tolist() if table is not None and not table.empty else []
 
-    # 建立 question -> section 映射
     q_to_sec = {}
     if table is not None and not table.empty and "subsec_txt" in table.columns:
         for q, sub in table.groupby("question", sort=False):
@@ -211,7 +276,7 @@ def build_report_draft_notebook(
             exec_lines.append(f"- {h}\n")
         exec_lines.append("\n")
     exec_lines.append(
-        "> *Auto-generated draft from `output/7.1tableau.xlsx` and Stage 8 charts. "
+        "> *Auto-generated draft from `output/7.1tableau.xlsx` and Stage 8 charts (including `output/siggroup/`). "
         "Edit directly or upload `data/9.0_ai_report_prompt.txt` to an AI assistant for polished executive prose.*\n"
     )
     cells.append({"cell_type": "markdown", "id": "report-exec", "metadata": {}, "source": exec_lines})
@@ -250,13 +315,33 @@ def build_report_draft_notebook(
             ],
         })
 
-    # Additional demographic folders note
-    other_folders = [f for f in chart_images if f != primary_folder]
+    # Significant Group Comparison section embedding output/siggroup/<group>/*.png directly!
+    sig_folders, other_folders = _partition_subgroup_folders(chart_images, primary_folder)
+    if sig_folders:
+        sig_lines = [
+            "## Significant Group Differences\n\n",
+            "> *Consolidated Word chart book available at `output/siggroup/report_for_siggroup.docx`.*\n\n",
+        ]
+        for fld in sig_folders:
+            grp_label = _folder_display_label(fld, table)
+            sig_lines.append(f"### By {grp_label}\n\n")
+            for img in chart_images[fld]:
+                q = _match_image_to_question(img, questions)
+                rel_img = f"../../output/{fld}/{img.name}"
+                sig_lines.append(f"![]({rel_img})\n\n")
+                facts = _summarize_question_facts(table, q, focus_group=grp_label) if q else []
+                if facts:
+                    for f_line in facts:
+                        sig_lines.append(f_line + "\n")
+                    sig_lines.append("\n")
+        cells.append({"cell_type": "markdown", "id": "report-siggroups", "metadata": {}, "source": sig_lines})
+
     if other_folders:
-        extra_lines = ["## Additional Subgroup Chart Books Available\n\n"]
+        extra_lines = ["## Additional Chart Books Available\n\n"]
         for fld in other_folders:
-            extra_lines.append(f"- **`output/{fld}/`**: {len(chart_images[fld])} chart(s) + `report_for_{fld}.docx`\n")
-        cells.append({"cell_type": "markdown", "id": "report-subgroups", "metadata": {}, "source": extra_lines})
+            leaf = Path(fld).name
+            extra_lines.append(f"- **`output/{fld}/`**: {len(chart_images[fld])} chart(s) + `report_for_{leaf}.docx`\n")
+        cells.append({"cell_type": "markdown", "id": "report-extra", "metadata": {}, "source": extra_lines})
 
     # Qualitative + Conclusion placeholders
     cells.append({
@@ -290,7 +375,7 @@ def build_report_draft_notebook(
 
 
 def _build_verified_catalog_lines(table: pd.DataFrame, chart_images: dict[str, list[Path]]) -> tuple[str, str]:
-    """为 Step 9 / Step 10 AI 提示词整理精确图片路径与已核对统计事实清单。"""
+    """为 Step 9 / Step 10 AI 提示词整理精确图片路径（含 siggroup/<group>/）与已核对统计事实清单。"""
     questions = table["question"].dropna().astype(str).unique().tolist() if table is not None and not table.empty else []
     primary = _select_primary_chart_folder(chart_images)
 
@@ -304,17 +389,34 @@ def _build_verified_catalog_lines(table: pd.DataFrame, chart_images: dict[str, l
             report_items.append(f"- Image path: `../../output/{primary}/{img.name}`\n  Question: {q or img.stem}\n{fact_block}")
             ppt_items.append(f"- Image path (relative to output/): `{primary}/{img.name}`\n  Question: {q or img.stem}\n{fact_block}")
 
+    sig_folders, other_folders = _partition_subgroup_folders(chart_images, primary)
+    sig_rep_items = []
+    sig_ppt_items = []
+    for fld in sig_folders:
+        grp_label = _folder_display_label(fld, table)
+        for img in chart_images[fld][:20]:
+            q = _match_image_to_question(img, questions)
+            facts = _summarize_question_facts(table, q, focus_group=grp_label) if q else []
+            fact_block = "\n".join(f"  {line}" for line in facts) if facts else f"  (Subgroup: {grp_label}; see 7.1tableau.xlsx)"
+            sig_rep_items.append(
+                f"- Group: {grp_label} | Image path: `../../output/{fld}/{img.name}`\n  Question: {q or img.stem}\n{fact_block}"
+            )
+            sig_ppt_items.append(
+                f"- Group: {grp_label} | Image path (relative to output/): `{fld}/{img.name}`\n  Question: {q or img.stem}\n{fact_block}"
+            )
+
     extra_imgs = []
-    for fld, paths in chart_images.items():
-        if fld == primary:
-            continue
-        for img in paths[:15]:
+    for fld in other_folders:
+        for img in chart_images[fld][:15]:
             extra_imgs.append(f"- `{fld}/{img.name}` (report path: `../../output/{fld}/{img.name}`)")
 
     rep_txt = "\n".join(report_items) if report_items else "(No primary PNG charts found)"
     ppt_txt = "\n".join(ppt_items) if ppt_items else "(No primary PNG charts found)"
+    if sig_rep_items:
+        rep_txt += "\n\n=== Significant Group Comparison Charts (output/siggroup/<group>/) ===\n" + "\n".join(sig_rep_items)
+        ppt_txt += "\n\n=== Significant Group Comparison Charts (relative to output/: siggroup/<group>/) ===\n" + "\n".join(sig_ppt_items)
     if extra_imgs:
-        extra_block = "\n\n=== Additional subgroup chart images (optional) ===\n" + "\n".join(extra_imgs)
+        extra_block = "\n\n=== Additional chart images (optional) ===\n" + "\n".join(extra_imgs)
         rep_txt += extra_block
         ppt_txt += extra_block
     return rep_txt, ppt_txt
@@ -336,8 +438,8 @@ def build_ai_report_prompt(
         "`src/9pdf/` and render PDF/DOCX via `survey run --through 9`.\n\n"
         "Output format (REQUIRED):\n"
         "- Generate and provide a downloadable valid nbformat-4 Jupyter notebook file named `9.1_2dynamic.ipynb` (Markdown cells only; no code cells needed).\n"
-        "- Required top-level sections: `# Executive Summary`, thematic `## <Section>` findings chapters, `## Open-Ended Feedback` (short placeholder if qualitative data not yet added), and `## Conclusion and Recommendations`.\n"
-        "- Embed every chart using the EXACT relative Markdown path listed below: `![](../../output/<folder>/<exact_filename>.png)` followed by a blank line and 1 cohesive analytical narrative paragraph (no bullet lists inside chart narratives).\n\n"
+        "- Required top-level sections: `# Executive Summary`, thematic `## <Section>` findings chapters, `## Significant Group Differences` (when `output/siggroup/<group>/` charts are listed below), `## Open-Ended Feedback` (short placeholder if qualitative data not yet added), and `## Conclusion and Recommendations`.\n"
+        "- Embed every chart using the EXACT relative Markdown path listed below: `![](../../output/<folder>/<exact_filename>.png)` (e.g., `![](../../output/year/<file>.png)` for main trends and `![](../../output/siggroup/<group>/<file>.png)` for subgroup differences) followed by a blank line and 1 cohesive analytical narrative paragraph (no bullet lists inside chart narratives).\n\n"
         "Strict accuracy & IR style rules:\n"
         "1. Use ONLY the verified numbers below (NEVER invent percentages, sample sizes, or p-values).\n"
         "2. Copy every image path STRICTLY verbatim in the exact order listed.\n"
@@ -368,7 +470,7 @@ def build_ai_ppt_prompt(
         "  - `slides = [{\"title\": \"...\", \"points\": [\"...\", ...], \"image\": \"<folder>/<exact_filename>.png\"}, ...]`\n\n"
         "Strict rules (CRITICAL — `10.2render_ppttemplate.py` parses this cell via `ast.literal_eval`):\n"
         "1. Every variable MUST be a pure Python literal (strings, lists, dicts). Do NOT use f-strings or variables inside `slides`.\n"
-        "2. Every non-empty `image` value MUST be copied STRICTLY verbatim from `Image path (relative to output/)` below (e.g., `\"year/regular_1_Advising.png\"`; use `\"\"` for text-only overview/recommendation slides).\n"
+        "2. Every non-empty `image` value MUST be copied STRICTLY verbatim from `Image path (relative to output/)` below (e.g., `\"year/regular_1_Advising.png\"` or `\"siggroup/class_level/regular_1_Advising.png\"`; use `\"\"` for text-only overview/recommendation slides).\n"
         "3. Keep each slide crisp: 1 short takeaway title (3–7 words) + 3–4 single-line bullets covering Growth/Strength, Opportunity/Gap (citing exact `%` and `N=`), and 1 concrete Action item.\n"
         f"4. Never fabricate numbers; note privacy masking (`N < {mask_n}`) on the overview slide.\n\n"
         f"=== Verified Charts & Facts for {survey_name} ({year}) ===\n{ppt_catalog}\n"

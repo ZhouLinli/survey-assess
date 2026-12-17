@@ -18,6 +18,10 @@ DEFAULT_NA_PATTERNS = (
     r"^(?:i\s+)?(?:don['’]?t|do\s+not)\s+know\b.*$",
     r"^(?:unsure|not\s+sure|undecided)(?:\s*[/\-–—]\s*(?:n\s*/\s*a|not\s+applicable|don['’]?t\s+know))?[\.\!]*$",
     r"^(?:no\s+opinion|no\s+basis\s+(?:to\s+(?:judge|rate|evaluate))?|unable\s+to\s+(?:rate|evaluate|judge)|cannot\s+(?:rate|evaluate|judge))\b.*$",
+    # 含 (Please specify) / Please specify 的自述/其他填空占位选项（如 "Prefer to self-describe, e.g., Questioning, Queer or Pansexual (Please specify):"）
+    r"^.*\(\s*(?:please\s+)?specify\s*\)\s*:?\s*$",
+    r"^.*\bplease\s+specify\b\s*:?\s*$",
+    r"^.*(?:（|\()\s*请(?:具体)?说明\s*(?:）|\))\s*[:：]?\s*$",
 )
 
 # 共享替换规则（通用李克特量表、满意度、认同度、意愿、期望、重要性、频率、担忧度、收入分段等）。

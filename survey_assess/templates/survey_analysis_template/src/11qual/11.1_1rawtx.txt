@@ -1,10 +1,10 @@
 === 开放题质性分析记录（第 11 步）===
 
 [主题卡片 1]
-- 关联定量发现及图名：
-- 开放题原题列名：
+- 关联定量发现及图名（参考 output/year/ 与 output/siggroup/report_for_siggroup.docx -> output/siggroup/<group>/）：
+- 开放题原题列名（见 data/1.2qual.csv）：
 - 主题标签与提及频次：
 - 代表性匿名原话（注意去除可识别身份的姓名/邮箱/冷门专业组合）：
   1) "..."
   2) "..."
-- 拟写入报告（第 9 步）与幻灯片（第 10 步）的解释句：
+- 拟写入报告（第 9 步 src/9pdf/9.1_2dynamic.ipynb）与幻灯片（第 10 步 src/10ppt/10.1dynamic.ipynb）的解释句：

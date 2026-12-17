@@ -456,7 +456,7 @@ def run_prep_history(p):
             raw_hist,
             layout=p.HISTORY_LAYOUT,
             current_year=getattr(p, "YEAR", None),
-            recent_years=getattr(p, "HISTORY_RECENT_YEARS", None),
+            recent_years=getattr(p, "HISTORY_RECENT_YEARS", 5),
             exclude_years=getattr(p, "HISTORY_EXCLUDE_YEARS", ()),
             source_name=str(p.HISTORY_FILE),
         )
@@ -471,7 +471,7 @@ def run_prep_history(p):
                 raw_hist,
                 p.HISTORY_LAYOUT,
                 current_year=getattr(p, "YEAR", None),
-                recent_years=getattr(p, "HISTORY_RECENT_YEARS", None),
+                recent_years=getattr(p, "HISTORY_RECENT_YEARS", 5),
                 exclude_years=getattr(p, "HISTORY_EXCLUDE_YEARS", ()),
             ),
         )

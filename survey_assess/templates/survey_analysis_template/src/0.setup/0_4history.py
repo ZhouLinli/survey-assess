@@ -5,5 +5,5 @@
 HISTORY_FILE = "auto"            # 默认 "auto" 自动发现 data/ 下的历史表；也可填具体文件名或 None
 HISTORY_LAYOUT = "auto"          # 自动识别 "long" / "item" / "wide"
 QA_MAP_FILE = None               # 两列 history_qa, current_qa；相同题目和答案可自动精确匹配
-HISTORY_RECENT_YEARS = None      # 默认 None = 展示全部历史年份；填整数如 3 = 仅保留最近 3 年（含本年）
+HISTORY_RECENT_YEARS = 5         # 默认 5 = 展示最近 5 年（含本年）；设 None = 展示历史表中的全部年份
 HISTORY_EXCLUDE_YEARS = []       # 可选：显式剔除指定历史年份，例如 [2022, 2023]

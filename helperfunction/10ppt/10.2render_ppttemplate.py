@@ -48,6 +48,11 @@ def render_slides(notebook, image_dir, output, reference=None):
             content.extend("- " + point for point in slide["points"])
             if slide.get("image"):
                 source = image_dir / slide["image"]
+                if not source.is_file():
+                    raise FileNotFoundError(
+                        f"PPT 第 {index + 1} 页找不到图片：{source}。"
+                        "请核对 src/10ppt/10.1dynamic.ipynb 中的 image 路径（相对 output/，如 'year/regular_1_....png' 或 'siggroup/<group>/regular_1_....png'）。"
+                    )
                 image_name = f"image_{index}{source.suffix}"
                 shutil.copy2(source, work / image_name)
                 content.extend(["", f"![]({image_name})"])

@@ -236,8 +236,8 @@ def test_group_comparison_helpers_crosstab_self_skip_and_sig_charts_only(tmp_pat
         record=lambda fn, df: df,
     )
     hf.run_select_chart_data(p, min_count=None, min_points=10, exclude_question=None)
-    assert "class_level" in p.chart_sets
-    assert set(p.chart_sets["class_level"]["question"]) == {"Q_sig"}
+    assert "siggroup/class_level" in p.chart_sets
+    assert set(p.chart_sets["siggroup/class_level"]["question"]) == {"Q_sig"}
 
 
 def test_end_to_end_ppid_population_merge_and_group_comparison(tmp_path: Path, capsys):
@@ -925,3 +925,182 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     assert "失败中断" in fail_st_out
     assert "2.add_var/2.1_1pop_gp.py" in fail_st_out
     assert "ERROR" in fail_st_out
+
+
+def test_please_specify_option_recoded_to_auto_na_and_history_default_5(tmp_path: Path):
+    import helperfunction as hf
+
+    # 1) Long "(Please specify):" option value inside a quantitative single-select question -> Auto-NA!
+    df = pd.DataFrame({
+        "ppid": ["P00001", "P00002", "P00003", "P00004", "P00005"],
+        "What is your sexual orientation?": [
+            "Straight/Heterosexual",
+            "Bisexual",
+            "Prefer to self-describe, e.g., Questioning, Queer or Pansexual (Please specify):",
+            "Other (please specify)",
+            "Gay or Lesbian",
+        ],
+    })
+    recoded, audit, _, _ = hf.recode_value_with_audit(df, protected=["ppid"])
+    valid_vals = recoded["What is your sexual orientation?"].dropna().tolist()
+    assert valid_vals == ["Straight/Heterosexual", "Bisexual", "Gay or Lesbian"]
+    row = audit.loc[audit["column"] == "What is your sexual orientation?"].iloc[0]
+    assert int(row["dropped_to_na_n"]) == 2
+    assert "(auto-NA)" in str(row["value_mapping"])
+
+    # Also verified via Stage 12 encoder (uses is_auto_na_value)
+    assert hf.is_auto_na_value("Prefer to self-describe, e.g., Questioning, Queer or Pansexual (Please specify):") is True
+    assert hf.is_auto_na_value("Prefer to self-describe (Please specify)", keep_values=["Prefer to self-describe (Please specify)"]) is False
+
+    # 2) HISTORY_RECENT_YEARS default is 5 (keeps recent 5 years incl. current YEAR, e.g. 2022..2026)
+    assert hf.HISTORY_RECENT_YEARS == 5
+    hist_7yr = pd.DataFrame({
+        "question": ["Advising"] * 7,
+        "answer": ["Satisfied"] * 7,
+        "group": [2019, 2020, 2021, 2022, 2023, 2024, 2025],
+        "percent": [0.40, 0.45, 0.48, 0.50, 0.54, 0.58, 0.62],
+    })
+    proj = tmp_path / "hist5_proj"
+    (proj / "data").mkdir(parents=True)
+    hist_7yr.to_csv(proj / "data" / "history_all.csv", index=False)
+
+    class _HP(SimpleNamespace):
+        def read(self, fn):
+            return pd.read_csv(self.PROJECT / "data" / fn, dtype=str)
+        def record(self, fn, df):
+            out_p = self.PROJECT / "data" / fn
+            if fn.endswith(".csv"):
+                df.to_csv(out_p, index=False)
+            else:
+                df.to_excel(out_p, index=False)
+            return df
+
+    hp = _HP(
+        PROJECT=proj,
+        HISTORY_FILE="history_all.csv",
+        HISTORY_LAYOUT="auto",
+        YEAR=2026,
+        HISTORY_EXCLUDE_YEARS=[],
+    )
+    hf.run_prep_history(hp)
+    # 2026 - (5 - 1) = 2022 -> keeps 2022, 2023, 2024, 2025 (plus current 2026 = 5 years total)
+    assert sorted(hp.history["group"].tolist()) == ["year:2022", "year:2023", "year:2024", "year:2025"]
+
+
+def test_siggroup_consolidated_folder_master_doc_and_step9_10_paths(tmp_path: Path, capsys):
+    import base64
+    import json
+    from docx import Document
+    import helperfunction as hf
+    import survey_assess as sa
+
+    proj = tmp_path / "siggroup_proj"
+    out_dir = proj / "output"
+    (proj / "data").mkdir(parents=True)
+    (proj / "src" / "9pdf").mkdir(parents=True)
+    out_dir.mkdir(parents=True)
+
+    # Table with Overall, Year, Class Level (1 sig Q + 1 non-sig Q), Residency (1 practical-only >=10pp Q), Gender (0 sig Q -> skipped!)
+    tbl = pd.DataFrame([
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Overall", "group_detail": "Overall", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 70, "total_n": 100, "percent": 0.70, "percent_txt": "70%", "sig": "", "range_pp": np.nan},
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Year", "group_detail": "2026", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 70, "total_n": 100, "percent": 0.70, "percent_txt": "70%", "sig": "", "range_pp": np.nan},
+        # Class Level: Advising is statistically significant (**)
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Freshman", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 42, "total_n": 50, "percent": 0.84, "percent_txt": "84%", "sig": "**", "range_pp": 28.0},
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Senior", "group_detail_num": 2,
+         "question_type": "Regular question", "count": 28, "total_n": 50, "percent": 0.56, "percent_txt": "56%", "sig": "**", "range_pp": 28.0},
+        # Class Level: Dining is NOT significant (sig="" and range_pp=2.0) -> must be excluded!
+        {"subsec_txt": "1.Exp", "question": "Dining", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Freshman", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 26, "total_n": 50, "percent": 0.52, "percent_txt": "52%", "sig": "", "range_pp": 2.0},
+        {"subsec_txt": "1.Exp", "question": "Dining", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Senior", "group_detail_num": 2,
+         "question_type": "Regular question", "count": 25, "total_n": 50, "percent": 0.50, "percent_txt": "50%", "sig": "", "range_pp": 2.0},
+        # Residency: Advising has practical difference 14pp >= 10pp (even if sig="") -> included under default "either"!
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Residency", "group_detail": "Resident", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 38, "total_n": 50, "percent": 0.76, "percent_txt": "76%", "sig": "", "range_pp": 14.0},
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Residency", "group_detail": "Commuter", "group_detail_num": 2,
+         "question_type": "Regular question", "count": 31, "total_n": 50, "percent": 0.62, "percent_txt": "62%", "sig": "", "range_pp": 14.0},
+        # Gender: no significant or practical difference -> must NOT create output/siggroup/gender/!
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Gender", "group_detail": "Female", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 35, "total_n": 50, "percent": 0.70, "percent_txt": "70%", "sig": "", "range_pp": 2.0},
+        {"subsec_txt": "1.Exp", "question": "Advising", "answer": "Satisfied", "original_answer": "Satisfied",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Gender", "group_detail": "Male", "group_detail_num": 2,
+         "question_type": "Regular question", "count": 34, "total_n": 50, "percent": 0.68, "percent_txt": "68%", "sig": "", "range_pp": 2.0},
+    ])
+
+    p = SimpleNamespace(
+        PROJECT=proj,
+        output=out_dir,
+        table=tbl,
+        SURVEY_NAME="2026 Campus Survey",
+        YEAR=2026,
+        MASK_N=5,
+        CHART_GROUPS={"overall": ("Overall", []), "year": ("Year", None)},
+        AUTO_CHART_DEMO_GROUPS=True,
+        SIGGROUP_DIR="siggroup",
+        CLEAR_OLD_CHART_IMAGES=True,
+        SIG_CHARTS_ONLY="auto",
+        SIGGROUP_RULE="either",
+        CHART_DOC=True,
+        SIGGROUP_DOC=True,
+        CHART_DOC_PAGE_BREAK=False,
+        record=lambda fn, df: df,
+    )
+
+    hf.run_select_chart_data(p, min_count=None, min_points=10, exclude_question=None)
+    assert set(p.chart_sets.keys()) == {"overall", "year", "siggroup/class_level", "siggroup/residency"}
+    assert set(p.chart_sets["siggroup/class_level"]["question"]) == {"Advising"}
+    assert p.siggroup_skipped == ["Gender"]
+
+    # Create valid 1x1 PNGs in each folder and build Word chart books (including master report_for_siggroup.docx)
+    tiny_png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
+    for folder in p.chart_sets:
+        d = out_dir / folder
+        d.mkdir(parents=True, exist_ok=True)
+        img = d / "regular_1_Advising.png"
+        img.write_bytes(tiny_png)
+        p.images[folder] = [img]
+
+    hf.run_chart_book(p)
+    master_doc = out_dir / "siggroup" / "report_for_siggroup.docx"
+    assert master_doc.is_file()
+    assert (out_dir / "siggroup" / "class_level" / "report_for_class_level.docx").is_file()
+    assert (out_dir / "siggroup" / "residency" / "report_for_residency.docx").is_file()
+    doc_text = "\n".join(para.text for para in Document(master_doc).paragraphs)
+    assert "Class Level" in doc_text and "Residency" in doc_text
+
+    # Stage 8.7 / 9.0 report draft & AI prompts MUST embed exact output/siggroup/<group>/*.png paths!
+    hf.run_prep_report_draft(p)
+    draft_txt = (out_dir / "9.0_report_draft.ipynb").read_text(encoding="utf-8")
+    rep_prompt = (proj / "data" / "9.0_ai_report_prompt.txt").read_text(encoding="utf-8")
+    ppt_prompt = (proj / "data" / "10.0_ai_ppt_prompt.txt").read_text(encoding="utf-8")
+
+    assert "## Significant Group Differences" in draft_txt
+    assert "../../output/siggroup/class_level/regular_1_Advising.png" in draft_txt
+    assert "../../output/siggroup/residency/regular_1_Advising.png" in draft_txt
+    assert "output/siggroup/report_for_siggroup.docx" in draft_txt
+    assert "../../output/siggroup/class_level/regular_1_Advising.png" in rep_prompt
+    assert "siggroup/class_level/regular_1_Advising.png" in ppt_prompt
+
+    # Recursive discovery without p.images also finds siggroup/<group>/*.png
+    p_no_imgs = SimpleNamespace(**{**vars(p), "images": None})
+    hf.run_prep_report_draft(p_no_imgs)
+    assert "../../output/siggroup/residency/regular_1_Advising.png" in (out_dir / "9.0_report_draft.ipynb").read_text(encoding="utf-8")
+
+    # survey status discovers report_for_siggroup.docx
+    capsys.readouterr()
+    sa.project_status(proj)
+    st_out = capsys.readouterr().out
+    assert "siggroup/report_for_siggroup.docx" in st_out

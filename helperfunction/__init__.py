@@ -313,6 +313,12 @@ _MODULES['scan_prep_diagnostics'] = 'run_summary.py'
 _MODULES['load_last_run_audit'] = 'run_summary.py'
 _MODULES['print_post_run_summary'] = 'run_summary.py'
 
+# Stage 8 siggroup 显著群体汇总图册配置与函数
+_MODULES['SIGGROUP_DIR'] = '0.setup/0_8viz.py'
+_MODULES['SIGGROUP_RULE'] = '0.setup/0_8viz.py'
+_MODULES['SIGGROUP_DOC'] = '0.setup/0_8viz.py'
+_MODULES['siggroup_chart_book'] = '8.pdf_viz/8.6doc_viz.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

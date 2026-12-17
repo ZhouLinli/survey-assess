@@ -263,7 +263,7 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 
 > **全流程透明可审阅**：每次执行 `survey run --through X` 结束（或报错中断）都会自动打印**运行审阅摘要**——逐项列出本次所有动态/自动识别结果（如自动发现的名册/历史文件、`ppid` 与人口列映射、开放题分流、计数题保护与自然排序、自动检验分组）、**如需修改应改哪个文件哪个变量**、以及标有 `ERROR`/`WARN`/`SUGGEST` 的 `data/*_prep.xlsx` 核查清单与下一步命令；随时运行 **`survey status`** 也可回看这份动态识别摘要与全部 `*_prep.xlsx` 核查状态。
 >
-> **内置双保险**：① Step 1.3 自动剥离单元格 HTML 标签（如 `<strong>Not Applicable</strong>`）并自适应将 `Not Applicable` / `N/A` / `Does not apply` / `Prefer not to say` / `Don't know` / `Unsure` 等非实质选项转 `NA` 移出分母（同时保护 `"None"`、`"No"`、`"Never"`、`"0"` 与 5 点量表 `"Neutral"` 留在分母中，并自动保护 `How many...` 计数/数量分段题如 `None / 1 / 2 / 3 / 4 or more` 不被误折叠为二元且在 Step 5.3 自动按自然数值升序排布）；② 每个关键步骤前自动在 `data/` 写入 **`*_prep.xlsx` 诊断核查表**（`ERROR` 置顶 + 可复制修复建议）。
+> **内置双保险**：① Step 1.3 自动剥离单元格 HTML 标签（如 `<strong>Not Applicable</strong>`）并自适应将 `Not Applicable` / `N/A` / `Does not apply` / `Prefer not to say` / `Don't know` / `Unsure` 以及含 `(Please specify)` 的占位选项（如 `Prefer to self-describe, ... (Please specify):`）转 `NA` 移出分母（同时保护 `"None"`、`"No"`、`"Never"`、`"0"` 与 5 点量表 `"Neutral"` 留在分母中，并自动保护 `How many...` 计数/数量分段题如 `None / 1 / 2 / 3 / 4 or more` 不被误折叠为二元且在 Step 5.3 自动按自然数值升序排布）；② 每个关键步骤前自动在 `data/` 写入 **`*_prep.xlsx` 诊断核查表**（`ERROR` 置顶 + 可复制修复建议）。
 
 <details>
 <summary><strong>点击展开：内置前置诊断核查表一览（<code>data/*_prep.xlsx</code>）与隐私剔除最佳实践</strong></summary>
@@ -362,7 +362,7 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    HISTORY_FILE = "auto"               # 默认自动发现 data/ 下的 history*/prior*/prev*；也可填具体文件名或 None
    HISTORY_LAYOUT = "auto"             # 自动识别 long / item / wide
    QA_MAP_FILE = None                  # 第 1 轮留 None，先跑自动匹配
-   HISTORY_RECENT_YEARS = None         # 默认 None = 显示全部历史年份；填整数如 3 = 仅留最近 3 年（含本年）
+   HISTORY_RECENT_YEARS = 5            # 默认 5 = 展示最近 5 年（含本年）；设为 None = 显示全部历史年份
    HISTORY_EXCLUDE_YEARS = []          # 可选：显式剔除指定年份，例如 [2022]
    ```
 3. **运行第 1 轮自动匹配**：执行 `survey run --through 4`：
@@ -397,7 +397,7 @@ survey status             # 随时查看已完成阶段、最近动态识别摘�
 ```
 
 - **Step 8 一键产出全部可视化与报告起跑包**（默认已开 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`）：
-  - **分组图册**：`output/overall/`、`output/year/`（默认全显示，可在 `0_4history.py` 用 `HISTORY_RECENT_YEARS = 3` 限制最近年数）及各人口分组 `output/<group>/`（各含 PNG + `report_for_<group>.docx`）。
+  - **总体 / 趋势 / 显著差异总图册**：`output/overall/`、`output/year/`（默认展示最近 5 年，可在 `0_4history.py` 调整 `HISTORY_RECENT_YEARS`）以及统一收纳全部显著差异分组的 **`output/siggroup/`**（内含**一览全部分组显著差异的总图册 `output/siggroup/report_for_siggroup.docx`** 与各分组子目录 `output/siggroup/<group>/`）。
   - **Step 9/10 自动起跑包（纯 Python 自动生成）**：`output/9.0_report_draft.ipynb`（若 `src/9pdf/9.1_2dynamic.ipynb` 尚未手改则自动同步预填）、`data/9.0_ai_report_prompt.txt` 与 `data/10.0_ai_ppt_prompt.txt`。
 - **下一步**：核对 `output/7.1tableau.xlsx` 与 Word 图册数字无误后，如只需 Tableau 与图册即可交付；如需正式 PDF/DOCX 报告、汇报 PPT 或质性整合，直接进入 **Step 9–11**。
 
@@ -420,17 +420,15 @@ survey status             # 随时查看已完成阶段、最近动态识别摘�
    GROUP_LABELS = {}             # 仅在需要覆盖或新增自定义展示名时填写，如 {"first gen status": "First-Gen Status"}
    ```
    > 跑完 `survey run --through 7` 后，在 **`output/7.1tableau.xlsx`** 重点查看：`group_sec`（分组名）、`group_detail`（亚组名）、`total_n`、`percent_txt`（小样本标 `masked`）、`wilson_ci_txt` / `unstable_ci`、`test_method`（`chi2` / `fisher_exact` / `fisher_mc`）、`p_value`、`statistical significance`（`p < 0.001` / `p < 0.01` / `p ≥ 0.01` / `Not tested`）、`range_pp` 与 `practical significance`。
-2. **在 Step 8 查看各分组高清 PNG 与自动 Word 图册**：
-   - 运行 `survey run --through 8` 后，由于 `src/0.setup/0_8viz.py` 默认开启 `AUTO_CHART_DEMO_GROUPS = True` 与 `CHART_DOC = True`，每个拥有 ≥ 2 个有效亚组的分组都会自动生成独立子目录：
+2. **在 Step 8 一览 `output/siggroup/report_for_siggroup.docx` 与各分组子目录**：
+   - 运行 `survey run --through 8` 后，`src/0.setup/0_8viz.py` 默认开启 `AUTO_CHART_DEMO_GROUPS = True`、`SIGGROUP_DIR = "siggroup"`、`SIG_CHARTS_ONLY = "auto"`、`SIGGROUP_RULE = "either"` 与 `SIGGROUP_DOC = True`，自动产出清晰的三层结构：
      - `output/overall/` + `output/overall/report_for_overall.docx`
-     - `output/year/` + `output/year/report_for_year.docx`
-     - `output/<group>/`（例如 `output/class_level/`、`output/residency/`），内含该分组全部 PNG 对比图与自动汇总的 **`output/<group>/report_for_<group>.docx`**。
-3. **按需启用 `SIG_CHARTS_ONLY`（大问卷仅出显著/高差异分组图，减少汇报冗余）**：
-   - 在 `src/0.setup/0_8viz.py` 指定只画显著差异题的分组（支持写文件夹 slug 或 `GROUP_LABELS` 显示名，大小写/下划线/空格不敏感）：
-     ```python
-     SIG_CHARTS_ONLY = ["class_level", "Residency"]
-     ```
-   - 触发条件为：**统计显著（`p < 0.01`，即 `sig` 非空）** *或* **实际差异 `range_pp >= CHART_MIN_POINTS`（默认 `10` 个百分点）**；如需自定义百分点阈值或最小选中人数，在项目根目录 `step_options.py` 调整 `CHART_MIN_POINTS`（如 `5`）与 `CHART_MIN_COUNT`（如 `30`），随后重跑 `survey run --through 8`（`CLEAR_OLD_CHART_IMAGES = True` 会自动清理旧图并重建 Word 图册）。
+     - `output/year/` + `output/year/report_for_year.docx`（默认近 5 年趋势）
+     - **`output/siggroup/report_for_siggroup.docx`**：**单份总 Word 图册**，按分组一级标题集中展示所有通过显著性/实际差异筛选的群体差异图，无需逐个文件夹点开！
+     - **`output/siggroup/<group>/`**（如 `output/siggroup/class_level/`、`output/siggroup/residency/`）：按分组名存放对应显著差异 PNG 及单组图册，并在 Step 8.7 自动同步进报告初稿（`![](../../output/siggroup/<group>/<png>)`）与 Step 9/10 AI 提示词（PPT 相对路径 `siggroup/<group>/<png>`）。
+3. **按需自定义显著筛选条件或关闭筛选**：
+   - 默认筛选规则 `SIGGROUP_RULE = "either"`：**统计显著（`p < 0.01`）** *或* **实际差异 `range_pp >= CHART_MIN_POINTS`（默认 `10pp`）**；可在 `src/0.setup/0_8viz.py` 改为 `"both"`（同时满足）、`"stat"`（仅 `p < 0.01`）或 `"practical"`（仅百分点差），或在 `step_options.py` 调整 `CHART_MIN_POINTS` / `CHART_MIN_COUNT`。
+   - 若想为所有分组绘制**全量题目**（不筛选显著），在 `0_8viz.py` 设 `SIG_CHARTS_ONLY = []`；重跑 `survey run --through 8` 会自动清理旧图并重建总图册。
 
 </details>
 
@@ -454,7 +452,7 @@ survey status             # 随时查看已完成阶段、最近动态识别摘�
 <summary><strong>点击展开：Step 9–11 详细实操规范（手工微调、PPT <code>slides</code> 格式与 Step 11 质性去标识化步骤）</strong></summary>
 
 - **Step 9 手工微调与母版优先级**：
-  - 插图路径须保持相对 `src/9pdf/` 的写法：`![](../../output/<分组目录>/<图片名>.png)`。
+  - 插图路径须保持相对 `src/9pdf/` 的写法：主图 `![](../../output/year/<图片名>.png)`（或 `overall/`），显著群体差异图 `![](../../output/siggroup/<分组名>/<图片名>.png)`；Step 10 PPT 相对 `output/` 写 `year/<图片名>.png` 或 `siggroup/<分组名>/<图片名>.png`。
   - 若已手动编辑过 `src/9pdf/9.1_2dynamic.ipynb`，后续重跑 `--through 8` **绝不会覆盖**你的修改（仅刷新 `output/9.0_report_draft.ipynb`）。
   - 渲染 PDF 时自动优先使用 `local_overrides/assets/IR.png` 与 `report.tex`（单项目覆盖见 `step_options.py` 的 `PDF_TEMPLATE` / `PDF_LOGO`）。
 - **Step 10 手工微调 `src/10ppt/10.1dynamic.ipynb` 格式要求**：

@@ -14,7 +14,7 @@ copy output to .txt file
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~有 sig 的图片的时候 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .................1) 选出significance item PROMPT:.......................
-只上传【年份year】的大变化的UPLOAD THE FIRST 10 IMG OF 【YEAR】 IN SIGGROUP  
+只上传【年份year】的大变化的UPLOAD THE FIRST 10 IMG OF 【YEAR】 AND SIGNIFICANT GROUP CHARTS IN output/siggroup/<group>/  
 
 identify items with ** or *** in the attached img, or items with more than 10% difference, and return me the img path as well as the item name, and the change direction (increase or decrease) with specific percentages, in the following format:
 
@@ -115,7 +115,7 @@ if the chart is comparing different groups, then the focus is not increase or de
 
 .................................3）检查所有charts都被描述了..............
 
-不仅year folder而且也要sigGroup folder里面的图片（除了year difference的已经在year folder里描述过了
+不仅year folder而且也要siggroup/<group> subfolder (consolidated overview in output/siggroup/report_for_siggroup.docx)里面的图片（除了year difference的已经在year folder里描述过了
 
 
 
@@ -191,7 +191,7 @@ you need maintain the original texts in the image chart analysis and maintain it
 
 finally, remove any [cite_start] and [cite: digits] so the output is clean. 
 
-additionally, for the group comparison section, the chart path should be revised so it starts with ![](../../output/sigGroup/pngname while all other charts that is not in this group comparison section should still start with ![](../../output/year/pngname
+additionally, for the group comparison section, the chart path should be revised so it starts with ![](../../output/siggroup/<group>/pngname while all other charts that is not in this group comparison section should still start with ![](../../output/year/pngname
 
 please double check to ensure you have correctly revised the file path to either ![](../../output/year/ for the general charts, the year here is literal; and ![](../../output/sigGroup/ for group comparison charts.
 
