@@ -169,27 +169,37 @@ Step 12    [可选] 回归宽表与留存预测建模   → output/12_*         
 
 ### Step 0：项目初始化、扫描配置与开跑体检（`src/0.setup/`、`output/0_*`）
 
-#### 0.1 创建项目（新建后先 `cd` 进入项目目录）
+#### 0.1 创建项目（一步备齐原始表 + 人口名册 + 历史表，新建后先 `cd` 进入）
 
 ```bash
-# 方式 A：全新问卷（从内置极简模板创建）
-survey new 2026_student_survey --raw path/to/raw_export.xlsx
+# 方式 A：全新问卷（按需一步导入原始表 + 人口名册；无名册可省略 --population）
+survey new 2026_student_survey \
+  --raw path/to/raw_export.xlsx \
+  --population path/to/population_2026.xlsx
 cd 2026_student_survey
 
-# 方式 B：年度复用（继承去年同类项目规则 + 导入今年原始表 + 锁定今年年份）
+# 方式 B：年度复用（一步备齐今年原始表 + 名册 + 去年历史表，并安全继承去年规则 + 锁定年份）
 survey new 2027_student_survey \
   --template path/to/2026_student_survey \
   --raw path/to/2027_raw.csv \
+  --population path/to/population_2027.xlsx \
+  --history path/to/2026_student_survey/data/4.3merged.csv \
   --year 2027
 cd 2027_student_survey
 ```
 
-> 自动生成约 25 个文件的极简骨架（零空壳脚本；若目标文件夹已存在会自动中止不覆盖）。建项目时漏传 `--raw` / `--year` / `--template` 可随时按下方折叠块补上。
+> 自动生成约 25 个文件的极简骨架（零空壳脚本；若目标文件夹已存在会自动中止不覆盖）。`--population`（可简写 `--pop`）与 `--history` 会自动把文件拷入 `data/` 并写入 `0_2population.py` / `0_4history.py`（若传入去年的 `4.3merged.csv` 会自动改名为 `history_4.3merged.csv` 防覆盖）。**默认已开启 `POP_FILE = "auto"` 与 `HISTORY_FILE = "auto"`**——建项目时忘了传任何参数都可随时按下方折叠块无缝补上。
 
 <details>
-<summary><strong>点击展开：忘了加 <code>--raw</code> / <code>--year</code> / <code>--template</code> 怎么补？以及 <code>--template</code> 继承机制</strong></summary>
+<summary><strong>点击展开：建项目时忘了加 <code>--raw</code> / <code>--population</code> / <code>--history</code> / <code>--year</code> / <code>--template</code> 怎么补？</strong></summary>
 
 - **忘了 `--raw`（或后续替换更新版原始表）**：将 `.xlsx` / `.csv` 放入 **`data/`**，打开 **`src/0.setup/0_0filepath.py`** 改 `RAW_FILE = "你的文件名.xlsx"`（多 Sheet 同步设 `SHEET = "工作表名"`），然后执行 `survey inspect && survey check`。
+- **忘了 `--population`（后续随时补接入名册）**：
+  - *最省事（零改代码）*：模板默认 **`POP_FILE = "auto"`**，直接把名册命名为 `population_*.xlsx` 或 `roster*.csv` 拖进 **`data/`**，运行 `survey check` 即可看到自动发现提示（若 `data/` 无名册文件则自动跳过）。
+  - *任意自定义文件名*：拖入 **`data/`** 后，在 **`src/0.setup/0_2population.py`** 显式填写 `POP_FILE = "你的名册.xlsx"`（想强制关闭可设 `POP_FILE = None`）。详细动态列识别与 `major_to_school` 完善见下方 **Step 1–3** 折叠块。
+- **忘了 `--history`（后续随时补接入历史表）**：
+  - *最省事（零改代码）*：模板默认 **`HISTORY_FILE = "auto"`**，直接把往年总体汇总表命名为 `history_*.csv` / `prior_*.xlsx` 拖进 **`data/`**（复制去年 `data/4.3merged.csv` 时请改名为 `history_2025.csv` 以免被 Step 4.3 覆盖），运行 `survey check` 即可自动识别（无历史文件则自动跳过）。
+  - *任意自定义文件名*：拖入 **`data/`** 后，在 **`src/0.setup/0_4history.py`** 显式填写 `HISTORY_FILE = "你的历史表.csv"`（想强制关闭可设 `HISTORY_FILE = None`）。详细题干对齐与排错见下方 **Step 4**。
 - **忘了 `--year`（或目录名年份与调研年份不同）**：在 **`src/0.setup/0_0filepath.py`** 将 `YEAR` 设为固定整数（如 `YEAR = 2026`）。
 - **忘了 `--template`**：
   - *尚未改动新目录*：删掉空目录，补上 `--template` 重跑一次 `survey new`。
@@ -219,9 +229,9 @@ survey inspect
 | `src/0.setup/0_1.1kept_col.py` | Step 1.1 | 控制保留/剔除原始列与主键改名 | 对照 `0_setup_draft.txt` 填 `RENAME`、`EXCLUDE` 或 `FIRST_QUESTION`；其他机构可覆写 `PPID_VALUE_PATTERN`。 |
 | `src/0.setup/0_1.2name_qual.py` | Step 1.2 | 强制指定开放题 / 定量题边界 | 一般留空走自动识别；仅当分流有误时加入 `QUAL_COLUMNS` 或 `QUANT_COLUMNS`。 |
 | `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | 选项重编码、补丁表、NA 豁免与重名题干改名 | 按需填 `RECODE` / `RECODE_BY_QUESTION`、`RECODE_MAP_FILE`、`NA_KEEP_VALUES`、`RECODE_EXCLUDE`、`COLUMN_RENAME`、`LOGIC_PATTERNS`。 |
-| `src/0.setup/0_2population.py` | Step 2 | *可选*：按 `ppid` 动态识别并拼接校内人口名册与分组变量 | 将名册拖入 `data/`，只需设 `POP_FILE = "population_2026.xlsx"`（或 `"auto"`）；自动识别 `^P0000` 主键、`class`/`gender`/`res_comm`/`major` 等列并对接 3 层 `major_to_school` 对照表（`POP_RENAME`/`POP_COLUMNS`/`GROUP_COLUMNS` 按需微调）。 |
+| `src/0.setup/0_2population.py` | Step 2 | *可选*：按 `ppid` 自动发现/识别名册与问卷内分组变量 | 默认 **`POP_FILE = "auto"`**（拖入 `data/population_*.xlsx` 或 `survey new --population` 即可零硬编码自动识别 `^P0000`、人口列与 3 层 `major_to_school`）；Step 2.3 自动打印问卷内 `GROUP_COLUMNS` 建议，也支持 `GROUP_COLUMNS = "auto"`。 |
 | `src/0.setup/0_3.0setup_questions.py` | Step 3 | 指定多选题组与连续数值题（其余自动作单选） | 对照草稿与 `data/3.0numeric_candidates.csv` 填写 `MULTI` 与 `NUMERIC`。 |
-| `src/0.setup/0_4history.py` | Step 4 | *可选*：往年历史数据、年份筛选与题干映射 | 跑完 Step 1–3 后再配：填 `HISTORY_FILE`、`HISTORY_LAYOUT = "auto"`、`QA_MAP_FILE`、`HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS`。 |
+| `src/0.setup/0_4history.py` | Step 4 | *可选*：往年历史数据、年份筛选与题干映射 | 默认 **`HISTORY_FILE = "auto"`**（通过 `survey new --history` 导入或拖入 `data/history_*.csv` 自动识别；无历史则跳过）；按需配 `QA_MAP_FILE`、`HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS`。 |
 | `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | 划分报告章节 `SECTIONS` 与自定义选项顺序 | 填 `SECTIONS` 关键词归类；答案/分组顺序默认继承共享配置。 |
 | `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | 缩短过长题干/选项标签、正则替换显示名 | 图表或 Tableau 标签过长时填 `QUESTION_PATTERNS`、`ANSWER_PATTERNS`。 |
 | `src/0.setup/0_7tableau.py` | Step 7 | 小样本隐私掩码、显著性/实际差异检验与展示分组 | 默认 `TEST_GROUPS = "auto"`、`PRACTICAL_GROUPS = "auto"` 与 `USE_DEFAULT_GROUP_LABELS = True`（大小写及 `_`/空格不敏感）；如含非互斥分组可改为显式列表，`MASK_N` 默认 `5`。 |
@@ -264,6 +274,7 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` 之前 | 展示 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values`；标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
 | **`2.1_1_0pop_prep.xlsx`** | `2.1_1pop_gp` | 三页签动态名册审计（`Column_Auto_Detect` 自动识别 `ppid` 与人口列并跳过 PII + **`Unmapped_Majors` 列出未覆盖专业及猜测学院，复制前两列粘贴到 `major_to_school` 持续完善** + `Active_Major_Sources` 覆盖率）。 |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、Excel 浮点 `.0`/空白清理计数、纯数字前导零错位（`LEADING_ZERO_MISMATCH`）、`EMAIL_KEY` 误开及匹配率/未匹配样例（配置 `POP_FILE` 时自动运行）。 |
+| **`2.3_0crosstab_gp_prep.xlsx`** | `2.3crosstab_gp` | 自动扫描问卷内人口/场景切面题（排除态度量表、数值题与名册已覆盖的 `demo_*` 列），并在终端打印可直接复制的 `GROUP_COLUMNS` / `SKIP_QUESTIONS` 建议（也支持 `GROUP_COLUMNS = "auto"`）。 |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` 之前 | 检查 `MULTI`/`NUMERIC` 拼写错误（模糊推荐 `1.5clear_q.csv` 中最相近列名）、数值列非法文本、`ID` 空值及重复提交去重提示。 |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 置顶标出本年漏重编码（`RECODE_MISMATCH_WITH_HISTORY`）、未匹配历史题答（`UNMATCHED_HISTORY_QA`）、映射拼写错误（`INVALID_MAPPED_CURRENT_QA`）及同年份多对一冲突（`DUPLICATE_TARGET_SAME_YEAR`）。 |
 
@@ -288,11 +299,13 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 <details>
 <summary><strong>点击展开：Step-by-Step 零硬编码接入 Population File（按 <code>ppid</code> 动态识别 + 持续完善 <code>major_to_school</code>）</strong></summary>
 
-1. **把校内名册拖入 `data/`**：将机构导出的名册（如 `population_2026.xlsx` 或 `.csv`）放入当前项目的 **`data/`** 目录（与 `raw.xlsx` 同级；已被 `.gitignore` 忽略）。
+1. **导入校内名册（两种零门槛方式任选其一）**：
+   - 建项目时直接传 `survey new ... --population path/to/population_2026.xlsx`；
+   - 或后续随时把名册命名为 `population_*.xlsx` / `roster*.csv` 拖入 **`data/`**（模板默认 **`POP_FILE = "auto"`**，零改代码自动发现；无名册则自动跳过）。
 2. **极简配置 `src/0.setup/0_2population.py`（默认开箱即用，无需硬编码全部列名）**：
-   - 默认开启 **`AUTO_DETECT_POP = True`** 与 **`USE_BUILTIN_MAJOR_MAP = True`**，只需填写 `POP_FILE` 一行（或设为 `"auto"` 自动发现 `data/` 下的 `population*`/`roster*` 文件）：
+   - 默认已开启 **`POP_FILE = "auto"`**、**`AUTO_DETECT_POP = True`** 与 **`USE_BUILTIN_MAJOR_MAP = True`**：
    ```python
-   POP_FILE = "population_2026.xlsx"   # 或设 "auto" 自动发现 data/ 下的名册文件
+   POP_FILE = "auto"                   # 默认自动发现 data/ 下的 population*/roster*（也可填具体文件名或 None）
    POP_KEY = "ppid"                    # 自动按 ^P0000（或常见 ID 表头）识别主键；兼容 Excel 浮点 .0 与前导零
    SURVEY_KEY = "ppid"                 # Step 1.5 清理后的问卷主键列
    EMAIL_KEY = False                   # 按 ppid 合并保持 False；仅按同域邮箱匹配 @ 前缀时才设 True
@@ -305,9 +318,10 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    LOOKUP_FILE = None                  # 留空自动启用 3 层 major_to_school；也可指定单项目对照表
    LOOKUP_KEY = "curriculum"
 
-   # 可选：把问卷内某道题（填 Step 1.5 清理后的列名）也复制为 demo_ 分组变量做交叉对比
-   GROUP_COLUMNS = []                  # 如 ["First gen status"]；只想作分组不出单题可加进 SKIP_QUESTIONS
-   SKIP_QUESTIONS = []
+   # 可选：把问卷内背景/切面题复制为 demo_ 分组对比（默认 [] 会在 Step 2.3 终端打印可复制建议；
+   # 设为 "auto" 则自动启用全部未与名册重复的高置信问卷人口题，如 First gen status）
+   GROUP_COLUMNS = []                  # 或 "auto" / ["First gen status"]
+   SKIP_QUESTIONS = []                 # 若只想作分组不想单独作为问卷题出图，把该列名加入此处
    ```
 3. **体检并运行到 Step 3**：
    ```bash
@@ -324,6 +338,8 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
      - **`Active_Major_Sources`**：查看生效优先级（① 项目 `LOOKUP_FILE` > ② `local_overrides/major_to_school.xlsx` > ③ 包内置 `helperfunction/0.setup/major_to_school.csv`）与学生覆盖率。
    - **`data/2.1_2_0merge_gp_prep.xlsx`（主键合并质量核查）**：
      - 核对 `column_overlap`（零重名）、`roster_key_uniqueness`（名册主键唯一）、`key_format_normalization`（自动清理的浮点 `.0`/空白计数，以及是否触发 `WARN: LEADING_ZERO_MISMATCH` 前导零位数不一致预警）和 `survey_roster_match_rate`（匹配率与未匹配样例）。
+   - **`data/2.3_0crosstab_gp_prep.xlsx`（问卷内分组候选自动发现 + 终端一键复制建议）**：
+     - Step 2.3 自动扫描问卷中的身份/背景与场景切面题（自动排除态度量表、数值题与名册已覆盖的 `demo_*` 维度，防止重复建组），并直接在终端打印可复制粘贴到 `src/0.setup/0_2population.py` 的 `GROUP_COLUMNS` / `SKIP_QUESTIONS` 建议（或直接设 `GROUP_COLUMNS = "auto"` 自动启用全部高置信候选列）。
 
 </details>
 
@@ -331,12 +347,14 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 
 ### Step 4（可选）：接入历年历史数据并匹配新旧题干（`0_4history.py`、`data/4.*`）
 
-> 无往年数据直接跳去 **Step 5–8**（保持 `HISTORY_FILE = None`）。有往年数据时，等 **Step 1–3** 清洗定型后再接历史表最省事。
+> 模板默认 **`HISTORY_FILE = "auto"`**：无历史文件时自动跳过、直接进入 **Step 5–8**；若建项目时已传 `--history` 或已将 `history_*.csv` 拖入 `data/`，跑 `survey run --through 4` 即自动接入。
 
-1. **放入历史表到 `data/`**：去年也用 `survey-assess` 可直接复制去年的 **`data/4.3merged.csv`**（如改名 `history_2025.csv`）；其他来源需为**仅含年度总体的汇总表**（勿传含人口分组的 `4.4full_pct.xlsx` / `7.1tableau.xlsx`），自动兼容 `long` / `item` / `wide` 及 `0.56` / `"56%"`。
-2. **编辑 `src/0.setup/0_4history.py`（含控制展示最近几年）**：
+1. **导入历史表到 `data/`（两种方式任选）**：
+   - 建项目时传 `survey new ... --history path/to/last_year/data/4.3merged.csv`（自动拷入并改名为 `data/history_4.3merged.csv` 防止被 Step 4.3 覆盖）；
+   - 或后续手动复制到 **`data/`** 并命名为 `history_2025.csv` / `prior_year.xlsx`（默认 `HISTORY_FILE = "auto"` 自动发现；其他来源须为**仅含年度总体的汇总表**，勿传含人口分组的 `4.4full_pct.xlsx` / `7.1tableau.xlsx`，自动兼容 `long` / `item` / `wide` 及 `0.56` / `"56%"`）。
+2. **按需微调 `src/0.setup/0_4history.py`（默认自动发现，通常无需修改）**：
    ```python
-   HISTORY_FILE = "history_2025.csv"   # 放进 data/ 的文件名
+   HISTORY_FILE = "auto"               # 默认自动发现 data/ 下的 history*/prior*/prev*；也可填具体文件名或 None
    HISTORY_LAYOUT = "auto"             # 自动识别 long / item / wide
    QA_MAP_FILE = None                  # 第 1 轮留 None，先跑自动匹配
    HISTORY_RECENT_YEARS = None         # 默认 None = 显示全部历史年份；填整数如 3 = 仅留最近 3 年（含本年）

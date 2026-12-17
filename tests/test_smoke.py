@@ -124,7 +124,7 @@ def test_cli_new_ast_whitelist_template_inheritance(tmp_path: Path):
     next_fp = (next_dir / "src" / "0.setup" / "0_0filepath.py").read_text(encoding="utf-8")
     assert "YEAR = 2027" in next_fp
     next_pop = (next_dir / "src" / "0.setup" / "0_2population.py").read_text(encoding="utf-8")
-    assert "POP_FILE = None" in next_pop
+    assert 'POP_FILE = "auto"' in next_pop and "roster.xlsx" not in next_pop
 
     # Old data/ and output/ must never be copied
     assert sorted(p.name for p in (next_dir / "data").iterdir()) == [".gitkeep"]

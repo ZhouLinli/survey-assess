@@ -296,6 +296,13 @@ _MODULES['load_builtin_major_to_school'] = 'local_overrides.py'
 _MODULES['USE_DEFAULT_GROUP_LABELS'] = '0.setup/0_7tableau.py'
 _MODULES['DEFAULT_GROUP_LABELS'] = '0.setup/0_7tableau.py'
 
+# 2.1 / 2.3 / 4.1 动态自动发现与问卷内分组建议
+_MODULES['AUTO_SUGGEST_GROUP_COLUMNS'] = '0.setup/0_2population.py'
+_MODULES['GROUP_COL_CANDIDATE_PATTERNS'] = '0.setup/0_2population.py'
+_MODULES['discover_auto_pop_file'] = '2.add_var/2.1_1pop_gp.py'
+_MODULES['suggest_crosstab_groups'] = '2.add_var/2.3crosstab_gp.py'
+_MODULES['discover_auto_history_file'] = '4.add_pct/4.1_1prep_history.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

@@ -1,7 +1,7 @@
 """全局命令行工具 `survey` 与项目内 `run.py` 统一入口。
 
 全局命令示例（任意目录可用）：
-  survey new 2026_student_survey [--raw path/to/raw.xlsx] [--year 2026] [--dest .] [--template path/to/prev_project]
+  survey new 2026_student_survey [--raw path/to/raw.xlsx] [--population path/to/pop.xlsx] [--history path/to/history.csv] [--year 2026] [--dest .] [--template path/to/prev_project]
   survey inspect [project_dir]
   survey check [project_dir]
   survey run [project_dir] [--through 7] [--dry-run] [--only-reg-prep]
@@ -37,6 +37,18 @@ def _build_global_parser() -> argparse.ArgumentParser:
     p_new = sub.add_parser("new", help="基于内置最新模板创建新问卷项目（可选从往年项目安全继承规则字典）")
     p_new.add_argument("name", help="新项目文件夹名（如 2026_student_survey）")
     p_new.add_argument("--raw", default=None, help="可选：原始数据文件路径（xlsx/csv），自动拷入 data/ 并更新 RAW_FILE")
+    p_new.add_argument(
+        "--population",
+        "--pop",
+        dest="population",
+        default=None,
+        help="可选：校内人口名册路径（xlsx/csv），自动拷入 data/ 并更新 0_2population.py 的 POP_FILE",
+    )
+    p_new.add_argument(
+        "--history",
+        default=None,
+        help="可选：往年历史汇总表路径（xlsx/csv，如去年 data/4.3merged.csv），自动拷入 data/ 并更新 0_4history.py 的 HISTORY_FILE",
+    )
     p_new.add_argument("--year", type=int, default=None, help="可选：调查年份整数（默认从项目名推断或取当年）")
     p_new.add_argument("--dest", default=".", help="可选：目标父目录（默认当前目录）")
     p_new.add_argument(
@@ -96,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
                 year=ns.year,
                 dest=ns.dest,
                 template_dir=ns.template,
+                population=ns.population,
+                history=ns.history,
             )
             return 0
         if ns.command == "inspect":
@@ -140,6 +154,8 @@ def run_project_entry(project_dir: str | Path, argv: list[str] | None = None) ->
         p = argparse.ArgumentParser(prog="python run.py --new")
         p.add_argument("name")
         p.add_argument("--raw", default=None)
+        p.add_argument("--population", "--pop", dest="population", default=None)
+        p.add_argument("--history", default=None)
         p.add_argument("--year", type=int, default=None)
         p.add_argument("--dest", default=None)
         p.add_argument("--template", default=None)
@@ -152,6 +168,8 @@ def run_project_entry(project_dir: str | Path, argv: list[str] | None = None) ->
                 year=ns.year,
                 dest=dest,
                 template_dir=ns.template,
+                population=ns.population,
+                history=ns.history,
             )
             return 0
         except (FileNotFoundError, FileExistsError, ValueError) as exc:

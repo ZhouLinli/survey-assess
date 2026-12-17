@@ -588,12 +588,16 @@ def prepare_population(
     return pop_df
 
 
-def _discover_auto_pop_file(project_dir: Path, raw_file: str | None = None) -> str | None:
-    """当 POP_FILE == 'auto' 时，在 data/ 下自动查找 population* / roster* 名册文件。"""
+def discover_auto_pop_file(
+    project_dir: Path,
+    raw_file: str | None = None,
+    exclude_files=(),
+) -> str | None:
+    """当 POP_FILE == 'auto' 时，在 data/ 下自动查找 population* / roster* 名册文件（找不到返回 None 自动跳过）。"""
     data_dir = Path(project_dir) / "data"
     if not data_dir.is_dir():
         return None
-    raw_name = Path(raw_file).name.lower() if raw_file else ""
+    excluded = {Path(str(f)).name.lower() for f in (raw_file, *(exclude_files or ())) if f and str(f).strip().lower() != "auto"}
     candidates = []
     for item in sorted(data_dir.iterdir()):
         if not item.is_file():
@@ -601,7 +605,9 @@ def _discover_auto_pop_file(project_dir: Path, raw_file: str | None = None) -> s
         if item.suffix.lower() not in {".xlsx", ".xls", ".xlsm", ".csv"}:
             continue
         low = item.name.lower()
-        if low == raw_name or low.startswith(("1.", "2.", "3.", "4.", "5.", "6.", "7.", "8.", "~$")):
+        if low in excluded or low.startswith(("~$", ".")) or re.match(r"^\d+\.\d+", low):
+            continue
+        if re.search(r"(?:^|[_\-\s])(?:hist(?:ory|orical)?|qa[_\-\s]?map|recode|major[_\-\s]?to[_\-\s]?school|map[_\-\s]?curriculum)", low):
             continue
         if re.search(r"(?:^|[_\-\s])(?:pop|population|roster|student[_\-\s]?list|demo(?:graphic)?s?)", low):
             candidates.append(item.name)
@@ -609,9 +615,13 @@ def _discover_auto_pop_file(project_dir: Path, raw_file: str | None = None) -> s
         return candidates[0]
     if len(candidates) > 1:
         raise ValueError(
-            f"POP_FILE='auto' 在 data/ 下检测到多个疑似名册文件：{candidates}；请在 src/0.setup/0_2population.py 明确填写 POP_FILE 文件名。"
+            f"POP_FILE='auto' 在 data/ 下检测到多个疑似名册文件：{candidates}；"
+            "请在 src/0.setup/0_2population.py 明确填写 POP_FILE 文件名（或设 None 跳过）。"
         )
     return None
+
+
+_discover_auto_pop_file = discover_auto_pop_file
 
 
 def _save_multi_sheet_excel(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
@@ -630,9 +640,20 @@ def _save_multi_sheet_excel(path: Path, sheets: dict[str, pd.DataFrame]) -> None
 def run_prepare_population(p):
     """由项目 src/2.add_var/2.1_1pop_gp.py 调用。p 为本次项目状态。"""
     pop_file = getattr(p, "POP_FILE", None)
+    auto_discovered_pop = False
     if isinstance(pop_file, str) and pop_file.strip().lower() == "auto":
-        pop_file = _discover_auto_pop_file(p.PROJECT, getattr(p, "RAW_FILE", None))
+        pop_file = discover_auto_pop_file(
+            p.PROJECT,
+            raw_file=getattr(p, "RAW_FILE", None),
+            exclude_files=(
+                getattr(p, "HISTORY_FILE", None),
+                getattr(p, "QA_MAP_FILE", None),
+                getattr(p, "RECODE_MAP_FILE", None),
+                getattr(p, "LOOKUP_FILE", None),
+            ),
+        )
         p.POP_FILE = pop_file
+        auto_discovered_pop = bool(pop_file)
     if not pop_file:
         return
 
@@ -674,6 +695,8 @@ def run_prepare_population(p):
 
     demo_cols = [c.removeprefix("demo_") for c in pop_df.columns if c.startswith("demo_")]
     notes = []
+    if auto_discovered_pop:
+        notes.append(f"自动发现名册: {pop_file}")
     if not getattr(p, "POP_COLUMNS", None) and demo_cols:
         notes.append(f"自动识别分组: {', '.join(demo_cols)}")
     if not unmapped_df.empty:

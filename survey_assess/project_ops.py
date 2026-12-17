@@ -350,6 +350,8 @@ def new_project(
     year: int | None = None,
     dest: str | Path = ".",
     template_dir: str | Path | None = None,
+    population: str | Path | None = None,
+    history: str | Path | None = None,
 ) -> Path:
     """基于内置最新版模板创建干净的新问卷项目；可选通过 template_dir 从往年项目安全继承规则字典。
 
@@ -396,6 +398,18 @@ def new_project(
         if not raw_src.is_file():
             raise FileNotFoundError(f"--raw 指定的文件不存在：{raw_src}")
 
+    pop_src = None
+    if population:
+        pop_src = Path(population).expanduser().resolve()
+        if not pop_src.is_file():
+            raise FileNotFoundError(f"--population 指定的文件不存在：{pop_src}")
+
+    hist_src = None
+    if history:
+        hist_src = Path(history).expanduser().resolve()
+        if not hist_src.is_file():
+            raise FileNotFoundError(f"--history 指定的文件不存在：{hist_src}")
+
     year_val = _infer_year(name, year)
 
     def _ignore_filter(src_dir: str, names: list[str]) -> set[str]:
@@ -434,6 +448,45 @@ def new_project(
         )
     fp_path.write_text(fp_text, encoding="utf-8")
 
+    # 2b) 按需复制人口名册 (--population) 与历史表 (--history) 并更新对应配置文件
+    copied_names = {raw_src.name.lower()} if raw_src is not None else set()
+    pop_dst_name = None
+    if pop_src is not None:
+        pop_dst_name = pop_src.name
+        if pop_dst_name.lower() in copied_names or re.match(r"^\d+\.\d+", pop_dst_name):
+            pop_dst_name = f"population_{pop_dst_name}"
+        shutil.copy2(pop_src, target / "data" / pop_dst_name)
+        copied_names.add(pop_dst_name.lower())
+        pop_cfg_path = target / "src" / "0.setup" / "0_2population.py"
+        if pop_cfg_path.is_file():
+            pop_cfg_txt = pop_cfg_path.read_text(encoding="utf-8")
+            pop_cfg_txt = re.sub(
+                r"^POP_FILE\s*=.*$",
+                f"POP_FILE = {pop_dst_name!r}             # 已通过 --population 导入",
+                pop_cfg_txt,
+                flags=re.MULTILINE,
+            )
+            pop_cfg_path.write_text(pop_cfg_txt, encoding="utf-8")
+
+    hist_dst_name = None
+    if hist_src is not None:
+        hist_dst_name = hist_src.name
+        # 若用户直接传入去年 data/4.3merged.csv 等流水线产物名，自动加 history_ 前缀防止 Step 4.3 覆盖原输入
+        if hist_dst_name.lower() in copied_names or re.match(r"^\d+\.\d+", hist_dst_name):
+            hist_dst_name = f"history_{hist_dst_name}"
+        shutil.copy2(hist_src, target / "data" / hist_dst_name)
+        copied_names.add(hist_dst_name.lower())
+        hist_cfg_path = target / "src" / "0.setup" / "0_4history.py"
+        if hist_cfg_path.is_file():
+            hist_cfg_txt = hist_cfg_path.read_text(encoding="utf-8")
+            hist_cfg_txt = re.sub(
+                r"^HISTORY_FILE\s*=.*$",
+                f"HISTORY_FILE = {hist_dst_name!r}         # 已通过 --history 导入",
+                hist_cfg_txt,
+                flags=re.MULTILINE,
+            )
+            hist_cfg_path.write_text(hist_cfg_txt, encoding="utf-8")
+
     # 3) 若指定了 --template，仅按白名单继承规则字典与 step_options 参数
     inherit_report = None
     if src_rules_dir is not None:
@@ -445,6 +498,14 @@ def new_project(
         print(f"  [OK]   已复制原始数据至 data/{raw_src.name} 并更新 RAW_FILE")
     else:
         print("  [NEXT] 请将原始导出文件放入新项目的 data/ 目录，并核对 src/0.setup/0_0filepath.py 的 RAW_FILE")
+    if pop_dst_name is not None:
+        print(f"  [OK]   已复制人口名册至 data/{pop_dst_name} 并更新 0_2population.py 的 POP_FILE")
+    else:
+        print("  [INFO] 0_2population.py 默认 POP_FILE = 'auto'（后续直接拖入 data/population_*.xlsx 即可自动识别，无名册则自动跳过）")
+    if hist_dst_name is not None:
+        print(f"  [OK]   已复制历史汇总表至 data/{hist_dst_name} 并更新 0_4history.py 的 HISTORY_FILE")
+    else:
+        print("  [INFO] 0_4history.py 默认 HISTORY_FILE = 'auto'（后续直接拖入 data/history_*.csv 即可自动识别，无历史则自动跳过）")
 
     if inherit_report is not None:
         print(f"  [OK]   已使用最新包骨架，并从 {src_rules_dir.name} 安全继承规则字典（未覆写 0_0filepath.py 与年度路径文件）")
@@ -766,15 +827,32 @@ def check_project(project: str | Path = ".") -> int:
             if p is not None and not p.is_file():
                 errors.append(f"0_1contact.py 的 {label} 文件不存在：{p}")
 
+    raw_fname = getattr(fp, "RAW_FILE", None) if fp is not None else None
+    hist = loaded.get("0_4history.py")
+    hist_file_cfg = getattr(hist, "HISTORY_FILE", None) if hist is not None else None
+    qa_map_cfg = getattr(hist, "QA_MAP_FILE", None) if hist is not None else None
+
     pop = loaded.get("0_2population.py")
+    pop_file_cfg = getattr(pop, "POP_FILE", None) if pop is not None else None
     if pop is not None:
-        pop_file = getattr(pop, "POP_FILE", None)
         pop_cols = getattr(pop, "POP_COLUMNS", [])
         auto_pop = bool(getattr(pop, "AUTO_DETECT_POP", True))
-        if isinstance(pop_file, str) and pop_file.strip().lower() == "auto":
-            oks.append("0_2population.py 已启用 POP_FILE = 'auto'（运行时自动扫描 data/ 下的 population*/roster* 名册）")
-        elif pop_file:
-            p = _resolve_data_file(proj, pop_file)
+        if isinstance(pop_file_cfg, str) and pop_file_cfg.strip().lower() == "auto":
+            try:
+                from helperfunction import discover_auto_pop_file
+                found_pop = discover_auto_pop_file(
+                    proj,
+                    raw_file=raw_fname,
+                    exclude_files=(hist_file_cfg, qa_map_cfg, getattr(pop, "LOOKUP_FILE", None)),
+                )
+                if found_pop:
+                    oks.append(f"0_2population.py (POP_FILE='auto') 自动发现名册：data/{found_pop}")
+                else:
+                    oks.append("0_2population.py (POP_FILE='auto')：data/ 暂未发现名册文件，运行时自动跳过")
+            except ValueError as exc:
+                errors.append(str(exc))
+        elif pop_file_cfg:
+            p = _resolve_data_file(proj, pop_file_cfg)
             if not p.is_file():
                 errors.append(f"0_2population.py 的 POP_FILE 不存在：{p}")
             if not pop_cols:
@@ -789,23 +867,44 @@ def check_project(project: str | Path = ".") -> int:
                 "ppid" in pop_key or "ppid" in survey_key or pop_key == "id" or survey_key == "id"
             ):
                 warnings.append("0_2population.py 按 ppid/ID 合并名册时，建议设置 EMAIL_KEY = False。")
+        gp_cols = getattr(pop, "GROUP_COLUMNS", [])
+        if isinstance(gp_cols, str) and gp_cols.strip().lower() == "auto":
+            oks.append("0_2population.py 已启用 GROUP_COLUMNS = 'auto'（Step 2.3 自动启用高置信问卷人口题并排除名册重复列）")
         lookup_file = getattr(pop, "LOOKUP_FILE", None)
         if lookup_file:
             p = _resolve_data_file(proj, lookup_file)
             if not p.is_file():
                 errors.append(f"0_2population.py 的 LOOKUP_FILE 不存在：{p}")
 
-    hist = loaded.get("0_4history.py")
     if hist is not None:
-        for label in ("HISTORY_FILE", "QA_MAP_FILE"):
-            p = _resolve_data_file(proj, getattr(hist, label, None))
+        if isinstance(hist_file_cfg, str) and hist_file_cfg.strip().lower() == "auto":
+            try:
+                from helperfunction import discover_auto_history_file
+                found_hist = discover_auto_history_file(
+                    proj,
+                    raw_file=raw_fname,
+                    exclude_files=(pop_file_cfg, qa_map_cfg),
+                )
+                if found_hist:
+                    oks.append(f"0_4history.py (HISTORY_FILE='auto') 自动发现历史表：data/{found_hist}")
+                else:
+                    oks.append("0_4history.py (HISTORY_FILE='auto')：data/ 暂未发现历史文件，运行时自动跳过")
+            except ValueError as exc:
+                errors.append(str(exc))
+        elif hist_file_cfg:
+            p = _resolve_data_file(proj, hist_file_cfg)
             if p is not None and not p.is_file():
-                errors.append(f"0_4history.py 的 {label} 文件不存在：{p}")
+                errors.append(f"0_4history.py 的 HISTORY_FILE 文件不存在：{p}")
+        if qa_map_cfg:
+            p = _resolve_data_file(proj, qa_map_cfg)
+            if p is not None and not p.is_file():
+                errors.append(f"0_4history.py 的 QA_MAP_FILE 文件不存在：{p}")
 
     setup_type_rules = [
         ("0_1.1kept_col.py", {"KEEP": list, "EXCLUDE": list, "RENAME": dict, "PROTECTED": list}),
         ("0_1.2name_qual.py", {"QUAL_COLUMNS": list, "QUANT_COLUMNS": list, "QUAL_PATTERNS": list}),
         ("0_1.3recode_options.py", {"RECODE": dict, "RECODE_EXCLUDE": list, "COLUMN_RENAME": dict, "RECODE_BY_QUESTION": dict}),
+        ("0_2population.py", {"POP_RENAME": dict, "POP_COLUMNS": list, "POP_VALUES": dict, "GROUP_COLUMNS": (list, str), "SKIP_QUESTIONS": list}),
         ("0_3.0setup_questions.py", {"MULTI": dict, "NUMERIC": list}),
         ("0_5.1nameOrder_sec.py", {"SECTIONS": dict}),
         ("0_7tableau.py", {"TEST_GROUPS": (list, str), "PRACTICAL_GROUPS": (list, str), "INCLUDE_GROUPS": list, "GROUP_LABELS": dict}),

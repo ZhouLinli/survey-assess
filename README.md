@@ -169,27 +169,37 @@ Step 12    [Optional] Regression & Retention      → output/12_*           (sur
 
 ### Step 0: Project Setup, Inspection & Pre-Flight Check (`src/0.setup/`, `output/0_*`)
 
-#### 0.1 Create a Project (then `cd` into it)
+#### 0.1 Create a Project (Wire Up Raw + Population + History in One Command, then `cd` into it)
 
 ```bash
-# Option A: Brand-new survey (from built-in minimal template)
-survey new 2026_student_survey --raw path/to/raw_export.xlsx
+# Option A: Brand-new survey (import raw export + optional demographic roster upfront)
+survey new 2026_student_survey \
+  --raw path/to/raw_export.xlsx \
+  --population path/to/population_2026.xlsx
 cd 2026_student_survey
 
-# Option B: Recurring annual survey (inherit prior-year rules + import raw data + lock year)
+# Option B: Recurring annual survey (import all 3 files + safely inherit prior-year rules + lock year)
 survey new 2027_student_survey \
   --template path/to/2026_student_survey \
   --raw path/to/2027_raw.csv \
+  --population path/to/population_2027.xlsx \
+  --history path/to/2026_student_survey/data/4.3merged.csv \
   --year 2027
 cd 2027_student_survey
 ```
 
-> Scaffolds ~25 files with zero boilerplate step scripts (aborts safely without overwriting existing folders). Forgot `--raw`, `--year`, or `--template`? Expand below to add them anytime.
+> Scaffolds ~25 files with zero boilerplate step scripts (aborts safely without overwriting existing folders). `--population` (alias `--pop`) and `--history` copy files into `data/` and wire up `0_2population.py` / `0_4history.py` automatically (renaming `4.3merged.csv` → `history_4.3merged.csv` so Step 4.3 never overwrites its own input). **Both `POP_FILE = "auto"` and `HISTORY_FILE = "auto"` are enabled by default**—if you omit any flag during `survey new`, expand below to add it anytime.
 
 <details>
-<summary><strong>Click to expand: Forgot <code>--raw</code> / <code>--year</code> / <code>--template</code>? Plus how <code>--template</code> inheritance works</strong></summary>
+<summary><strong>Click to expand: Forgot <code>--raw</code> / <code>--population</code> / <code>--history</code> / <code>--year</code> / <code>--template</code>? How to add them anytime</strong></summary>
 
 - **Forgot `--raw` (or swapping in an updated raw export):** Drop your `.xlsx` / `.csv` into **`data/`**, set `RAW_FILE = "your_export.xlsx"` in **`src/0.setup/0_0filepath.py`** (and `SHEET = "Sheet2"` for multi-sheet Excel files), then run `survey inspect && survey check`.
+- **Forgot `--population` (adding a roster later):**
+  - *Zero-edit path:* Because **`POP_FILE = "auto"`** is the default, simply drop a file named `population_*.xlsx` or `roster*.csv` into **`data/`** and run `survey check` (if no roster is present, Step 2.1 skips cleanly).
+  - *Custom filename:* Drop any filename into **`data/`** and set `POP_FILE = "your_roster.xlsx"` in **`src/0.setup/0_2population.py`** (or `None` to disable explicitly). See the **Step 1–3** collapsible guide below for dynamic column auto-detection and growing `major_to_school`.
+- **Forgot `--history` (adding prior-year data later):**
+  - *Zero-edit path:* Because **`HISTORY_FILE = "auto"`** is the default, simply drop an overall-by-year file named `history_*.csv` or `prior_*.xlsx` into **`data/`** (if copying last year's `data/4.3merged.csv`, rename it to `history_2025.csv` so Step 4.3 doesn't overwrite it) and run `survey check` (skips cleanly if absent).
+  - *Custom filename:* Drop any filename into **`data/`** and set `HISTORY_FILE = "your_history.csv"` in **`src/0.setup/0_4history.py`** (or `None` to disable). See **Step 4** below for QA matching and troubleshooting.
 - **Forgot `--year` (or folder name uses a different year):** Set `YEAR` to a fixed integer in **`src/0.setup/0_0filepath.py`** (e.g., `YEAR = 2026`).
 - **Forgot `--template`:**
   - *No edits made yet:* Delete the empty folder and re-run `survey new` with `--template`.
@@ -219,9 +229,9 @@ Runs a read-only scan and writes a column profile and setup draft to `output/` (
 | `src/0.setup/0_1.1kept_col.py` | Step 1.1 | Column selection, exclusions & ID renaming | Use `0_setup_draft.txt` to set `RENAME`, `EXCLUDE`, or `FIRST_QUESTION`; override `PPID_VALUE_PATTERN` if needed. |
 | `src/0.setup/0_1.2name_qual.py` | Step 1.2 | Manual overrides for open-ended vs. quant routing | Usually leave empty; add columns to `QUAL_COLUMNS` or `QUANT_COLUMNS` only if misrouted. |
 | `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | Value recoding, patch maps, Auto-NA exemptions & stem renames | Set `RECODE` / `RECODE_BY_QUESTION`, `RECODE_MAP_FILE`, `NA_KEEP_VALUES`, `RECODE_EXCLUDE`, `COLUMN_RENAME`, `LOGIC_PATTERNS`. |
-| `src/0.setup/0_2population.py` | Step 2 | *Optional:* dynamically detect & merge demographic roster on `ppid` | Drop roster into `data/` and set `POP_FILE = "population_2026.xlsx"` (or `"auto"`); auto-detects `^P0000` `ppid`, standard demographic columns, and 3-layer `major_to_school` lookup (`POP_RENAME`/`POP_COLUMNS`/`GROUP_COLUMNS` optional). |
+| `src/0.setup/0_2population.py` | Step 2 | *Optional:* auto-discover & merge roster on `ppid` + survey group items | Defaults to **`POP_FILE = "auto"`** (pass `--population` or drop `data/population_*.xlsx` for zero-hardcoding detection of `^P0000`, demographics & 3-layer `major_to_school`); Step 2.3 auto-prints `GROUP_COLUMNS` suggestions and supports `GROUP_COLUMNS = "auto"`. |
 | `src/0.setup/0_3.0setup_questions.py` | Step 3 | Multi-select groups & continuous numeric items | Fill `MULTI` and `NUMERIC` using `0_setup_draft.txt` and `data/3.0numeric_candidates.csv` (all others auto-single). |
-| `src/0.setup/0_4history.py` | Step 4 | *Optional:* prior-year table, year filters & QA map | Configure after Step 1–3 stabilizes: `HISTORY_FILE`, `HISTORY_LAYOUT = "auto"`, `QA_MAP_FILE`, `HISTORY_RECENT_YEARS`, `HISTORY_EXCLUDE_YEARS`. |
+| `src/0.setup/0_4history.py` | Step 4 | *Optional:* prior-year table, year filters & QA map | Defaults to **`HISTORY_FILE = "auto"`** (pass `--history` or drop `data/history_*.csv`; skips cleanly if absent); set `QA_MAP_FILE`, `HISTORY_RECENT_YEARS`, `HISTORY_EXCLUDE_YEARS` as needed. |
 | `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | Report `SECTIONS` & custom display sort orders | Add keyword rules to `SECTIONS`; answer/group orders inherit shared defaults unless overridden. |
 | `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | Shorten verbose labels via regex | Add `QUESTION_PATTERNS` or `ANSWER_PATTERNS` if labels wrap awkwardly. |
 | `src/0.setup/0_7tableau.py` | Step 7 | Privacy masking, significance/practical tests & group labels | Defaults to `TEST_GROUPS = "auto"`, `PRACTICAL_GROUPS = "auto"`, and `USE_DEFAULT_GROUP_LABELS = True` (case/underscore/space-insensitive); switch to an explicit list if any group is non-mutually-exclusive; `MASK_N` defaults to `5`. |
@@ -264,6 +274,7 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with `QUAL_COLUMNS` / `COLUMN_RENAME` fixes. |
 | **`2.1_1_0pop_prep.xlsx`** | `2.1_1pop_gp` | 3-sheet dynamic roster audit (`Column_Auto_Detect` for `ppid`, demographics & PII skip + **`Unmapped_Majors` listing unmapped curricula with `guessed_school` ready to copy-paste into `major_to_school`** + `Active_Major_Sources` coverage). |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` | Flags roster-survey column overlaps, duplicate roster keys, missing merge keys, Excel `.0`/whitespace key normalization counts, leading-zero mismatches (`LEADING_ZERO_MISMATCH`), `EMAIL_KEY` misconfiguration, and match rates/unmatched samples (runs when `POP_FILE` is set). |
+| **`2.3_0crosstab_gp_prep.xlsx`** | `2.3crosstab_gp` | Auto-scans survey demographic/context items (filtering out attitude scales, numeric items, and roster-covered `demo_*` columns) and prints copy-pasteable `GROUP_COLUMNS` / `SKIP_QUESTIONS` recommendations (also supports `GROUP_COLUMNS = "auto"`). |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` | Flags missing `MULTI`/`NUMERIC` column names (with fuzzy suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, null `ID`s, and duplicate respondent counts. |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history` | Flags current-year missed recodes (`RECODE_MISMATCH_WITH_HISTORY`), unmatched historical keys (`UNMATCHED_HISTORY_QA`), invalid mapped targets (`INVALID_MAPPED_CURRENT_QA`), and same-year collisions (`DUPLICATE_TARGET_SAME_YEAR`). |
 
@@ -288,11 +299,13 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 <details>
 <summary><strong>Click to expand: Zero-Hardcoding Guide to Merging a Population File (<code>ppid</code> Auto-Detect + Growing <code>major_to_school</code>)</strong></summary>
 
-1. **Drop your institutional roster into `data/`:** Place your population file (e.g., `population_2026.xlsx` or `.csv`) into the project's **`data/`** folder alongside `raw.xlsx` (gitignored by default).
+1. **Add your institutional roster (either zero-friction option):**
+   - Pass `--population path/to/population_2026.xlsx` during `survey new`;
+   - Or drop a file named `population_*.xlsx` / `roster*.csv` into **`data/`** anytime (default **`POP_FILE = "auto"`** discovers it automatically, or skips cleanly if absent).
 2. **Minimal setup in `src/0.setup/0_2population.py` (works out of the box without hardcoding every column):**
-   - With **`AUTO_DETECT_POP = True`** and **`USE_BUILTIN_MAJOR_MAP = True`** enabled by default, just set `POP_FILE` (or `"auto"` to auto-discover `population*`/`roster*` in `data/`):
+   - **`POP_FILE = "auto"`**, **`AUTO_DETECT_POP = True`**, and **`USE_BUILTIN_MAJOR_MAP = True`** are all enabled by default:
    ```python
-   POP_FILE = "population_2026.xlsx"   # Or "auto" to auto-discover a single roster file in data/
+   POP_FILE = "auto"                   # Auto-discovers population*/roster* in data/ (or set filename / None)
    POP_KEY = "ppid"                    # Auto-detects ^P0000 (or standard ID header); handles .0 floats & leading zeros
    SURVEY_KEY = "ppid"                 # Survey join key after Step 1.5
    EMAIL_KEY = False                   # Keep False for ppid merges; True only for same-domain email prefixes
@@ -306,9 +319,11 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
    LOOKUP_FILE = None                  # Blank = auto-load 3-layer major_to_school; or point to a project file
    LOOKUP_KEY = "curriculum"
 
-   # Optional: copy cleaned Step 1.5 survey items as demo_ grouping variables
-   GROUP_COLUMNS = []                  # e.g., ["First gen status"]; add to SKIP_QUESTIONS to use only as a group
-   SKIP_QUESTIONS = []
+   # Optional: copy survey background/context items as demo_ grouping variables
+   # Default [] prints copy-pasteable suggestions in Step 2.3; set "auto" to auto-enable high-confidence
+   # survey demographic items not already covered by the roster (e.g., First gen status)
+   GROUP_COLUMNS = []                  # Or "auto" / ["First gen status"]
+   SKIP_QUESTIONS = []                 # Add item here if you want it ONLY as a group, not as a standalone question
    ```
 3. **Validate and run through Step 3:**
    ```bash
@@ -325,6 +340,8 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
      - **`Active_Major_Sources`:** Shows active 3-layer precedence (① project `LOOKUP_FILE` > ② `local_overrides/major_to_school.xlsx` > ③ built-in `helperfunction/0.setup/major_to_school.csv`) and student coverage rate.
    - **`data/2.1_2_0merge_gp_prep.xlsx` (Join quality audit):**
      - Verify `column_overlap`, `roster_key_uniqueness`, `key_format_normalization` (auto-cleaned float `.0`/whitespace counts and any `WARN: LEADING_ZERO_MISMATCH`), and `survey_roster_match_rate`.
+   - **`data/2.3_0crosstab_gp_prep.xlsx` (Dynamic survey-item group suggestions + terminal snippet):**
+     - Step 2.3 automatically identifies survey demographic/context questions (filtering out attitude scales, numeric items, and roster-covered `demo_*` dimensions) and prints a ready-to-paste `GROUP_COLUMNS` / `SKIP_QUESTIONS` snippet for `src/0.setup/0_2population.py`—or simply set `GROUP_COLUMNS = "auto"` to enable all high-confidence non-duplicate candidates automatically.
 
 </details>
 
@@ -332,12 +349,14 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 
 ### Step 4 (Optional): Add Historical Data & Match Wording Changes (`0_4history.py`, `data/4.*`)
 
-> No historical data? Skip directly to **Step 5–8** (`HISTORY_FILE = None` by default). Connect history right after **Step 1–3** stabilizes to avoid rework.
+> **`HISTORY_FILE = "auto"` by default:** if no history file is in `data/`, Step 4 skips cleanly straight to **Step 5–8**; if you passed `--history` during `survey new` or dropped `history_*.csv` into `data/`, running `survey run --through 4` picks it up automatically.
 
-1. **Drop your prior-year table into `data/`:** Copy last year's **`data/4.3merged.csv`** (e.g., `history_2025.csv`) for zero-effort carry-forward. External files must be **overall-by-year summaries** (do NOT pass demographic-expanded `4.4full_pct.xlsx` or `7.1tableau.xlsx`), supporting `long` / `item` / `wide` layouts and `0.56` or `"56%"` rates.
-2. **Edit `src/0.setup/0_4history.py` (including how many recent years to display):**
+1. **Add your prior-year table to `data/` (either way):**
+   - Pass `--history path/to/last_year/data/4.3merged.csv` in `survey new` (automatically saved as `data/history_4.3merged.csv` so Step 4.3 never overwrites its own input);
+   - Or drop a file named `history_2025.csv` / `prior_year.xlsx` into **`data/`** anytime (auto-discovered by `HISTORY_FILE = "auto"`; external files must be **overall-by-year summaries**, NOT demographic-expanded `4.4full_pct.xlsx` / `7.1tableau.xlsx`, supporting `long` / `item` / `wide` and `0.56` or `"56%"`).
+2. **Optionally adjust `src/0.setup/0_4history.py` (no edit required when auto-discovered):**
    ```python
-   HISTORY_FILE = "history_2025.csv"   # Filename placed inside data/
+   HISTORY_FILE = "auto"               # Auto-discovers history*/prior*/prev* in data/ (or set filename / None)
    HISTORY_LAYOUT = "auto"             # Auto-detects long / item / wide
    QA_MAP_FILE = None                  # Leave None on Round 1 to run auto-matching first
    HISTORY_RECENT_YEARS = None         # Default None = show ALL historical years; e.g. 3 = recent 3 years incl. current

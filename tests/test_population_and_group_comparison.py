@@ -469,10 +469,8 @@ def test_dynamic_population_auto_detect_major_to_school_and_unmapped_prep(tmp_pa
         (setup / "0_0filepath.py").read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"),
         encoding="utf-8",
     )
-    (setup / "0_2population.py").write_text(
-        (setup / "0_2population.py").read_text(encoding="utf-8").replace("POP_FILE = None", 'POP_FILE = "auto"'),
-        encoding="utf-8",
-    )
+    # POP_FILE = "auto" is now enabled by default in newly created projects!
+    assert 'POP_FILE = "auto"' in (setup / "0_2population.py").read_text(encoding="utf-8")
 
     assert sa.check_project(proj) == 0
     sa.run_pipeline(proj, through=7)
@@ -519,3 +517,176 @@ def test_dynamic_population_auto_detect_major_to_school_and_unmapped_prep(tmp_pa
     ].sort_values("ans_num")
     assert cnt_rows["answer"].astype(str).tolist() == ["None", "1", "2", "3", "4 or more"]
     assert not tab["question"].str.contains("please specify", case=False, na=False).any()
+
+
+def test_crosstab_group_auto_suggest_dedup_and_auto_mode(tmp_path: Path, capsys):
+    import helperfunction as hf
+
+    n = 30
+    df = pd.DataFrame({
+        "ppid": [f"P0000{i:03d}" for i in range(n)],
+        "demo_gender": ["Female"] * 15 + ["Male"] * 15,
+        # High-confidence survey demographic NOT in roster -> SUGGEST (high) & recommended_for_auto=True
+        "First gen status": ["First-gen"] * 14 + ["Continuing-gen"] * 16,
+        # Medium-confidence contextual cut -> SUGGEST (medium), NOT auto-enabled
+        "Course modality": ["In-person"] * 12 + ["Hybrid"] * 10 + ["Online"] * 8,
+        # Survey demographic already covered by roster demo_gender -> INFO: COVERED_BY_ROSTER
+        "Gender identity": ["Female"] * 15 + ["Male"] * 15,
+        # Pure recoded attitude scale -> MUST NOT be suggested!
+        "Campus belonging": ["Agree"] * 20 + ["Disagree"] * 10,
+        # Checkbox column -> MUST NOT be suggested!
+        "Art:Campus clubs": ["Art", None] * 15,
+        # Constant single-value column -> INFO: CONSTANT_SKIP_CANDIDATE
+        "Survey wave": ["Fall 2026"] * n,
+    })
+
+    prep = hf.suggest_crosstab_groups(df, id_col="ppid", min_n=5)
+    by_col = prep.set_index("column").to_dict(orient="index")
+
+    assert by_col["First gen status"]["flag"] == "SUGGEST: GROUP_COLUMN (high)"
+    assert by_col["First gen status"]["recommended_for_auto"] is True
+    assert by_col["Course modality"]["flag"] == "SUGGEST: GROUP_COLUMN (medium)"
+    assert by_col["Course modality"]["recommended_for_auto"] is False
+    assert by_col["Gender identity"]["flag"] == "INFO: COVERED_BY_ROSTER"
+    assert by_col["Gender identity"]["covered_by_roster"] == "demo_gender"
+    assert by_col["Survey wave"]["flag"] == "INFO: CONSTANT_SKIP_CANDIDATE"
+    assert "Campus belonging" not in by_col
+    assert "Art:Campus clubs" not in by_col
+
+    # 1) Default GROUP_COLUMNS=[] -> saves 2.3_0crosstab_gp_prep.xlsx & prints copy-paste snippet to stdout
+    class _DummyP(SimpleNamespace):
+        def record(self, fn, frame):
+            out_p = self.PROJECT / "data" / fn
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            if fn.endswith(".csv"):
+                frame.to_csv(out_p, index=False)
+            else:
+                frame.to_excel(out_p, index=False)
+            return frame
+
+    p_suggest = _DummyP(
+        PROJECT=tmp_path / "p_suggest",
+        df=df.copy(),
+        ID="ppid",
+        SURVEY_KEY="ppid",
+        GROUP_COLUMNS=[],
+        SKIP_QUESTIONS=[],
+        MASK_N=5,
+        AUTO_SUGGEST_GROUP_COLUMNS=True,
+    )
+    capsys.readouterr()
+    hf.run_crosstab_gp(p_suggest)
+    printed = capsys.readouterr().out
+    assert (p_suggest.PROJECT / "data" / "2.3_0crosstab_gp_prep.xlsx").is_file()
+    assert "src/0.setup/0_2population.py" in printed
+    assert "GROUP_COLUMNS =" in printed
+    assert "First gen status" in printed
+    assert "demo_gender" in printed
+    assert "demo_First gen status" not in p_suggest.df.columns
+
+    # 2) GROUP_COLUMNS="auto" -> automatically creates demo_First gen status, skips Gender identity & Course modality
+    p_auto = _DummyP(
+        PROJECT=tmp_path / "p_auto",
+        df=df.copy(),
+        ID="ppid",
+        SURVEY_KEY="ppid",
+        GROUP_COLUMNS="auto",
+        SKIP_QUESTIONS=[],
+        MASK_N=5,
+        AUTO_SUGGEST_GROUP_COLUMNS=True,
+    )
+    hf.run_crosstab_gp(p_auto)
+    assert "demo_First gen status" in p_auto.df.columns
+    assert "demo_Gender identity" not in p_auto.df.columns
+    assert "demo_Course modality" not in p_auto.df.columns
+
+
+def test_survey_new_with_pop_and_history_and_default_auto_discovery(tmp_path: Path, capsys):
+    import survey_assess as sa
+    from survey_assess.cli import main as cli_main
+
+    src_dir = tmp_path / "inputs"
+    src_dir.mkdir()
+    n = 30
+    ppids = [f"P0000{200 + i}" for i in range(n)]
+
+    raw_src = src_dir / "raw_2026.xlsx"
+    pd.DataFrame({
+        "Person ID": ppids,
+        "Campus belonging": ["Strongly Agree"] * 12 + ["Agree"] * 8 + ["Disagree"] * 10,
+        "Advising satisfaction": ["Very Satisfied"] * 15 + ["Satisfied"] * 6 + ["Dissatisfied"] * 9,
+        "First gen status": ["First-gen"] * 15 + ["Continuing-gen"] * 15,
+    }).to_excel(raw_src, index=False)
+
+    pop_src = src_dir / "population_2026.xlsx"
+    pd.DataFrame({
+        "PPID": ppids,
+        "Class Level": ["FR"] * 15 + ["SR"] * 15,
+        "Res Comm": ["R"] * 15 + ["C"] * 15,
+    }).to_excel(pop_src, index=False)
+
+    # Simulate passing last year's data/4.3merged.csv directly via --history!
+    hist_src = src_dir / "4.3merged.csv"
+    pd.DataFrame([
+        {"question": "Campus belonging", "answer": "Agree", "group": "year:2025", "count": 21, "total_n": 30, "percent": 0.70, "question_type": "regular question"},
+        {"question": "Advising satisfaction", "answer": "Satisfied", "group": "year:2025", "count": 18, "total_n": 30, "percent": 0.60, "question_type": "regular question"},
+    ]).to_csv(hist_src, index=False)
+
+    # Case 1: CLI `survey new` with --raw, --population, --history all wired up upfront
+    rc = cli_main([
+        "new", "2026_full_cli",
+        "--raw", str(raw_src),
+        "--population", str(pop_src),
+        "--history", str(hist_src),
+        "--year", "2026",
+        "--dest", str(tmp_path),
+    ])
+    assert rc == 0
+    proj1 = tmp_path / "2026_full_cli"
+    assert (proj1 / "data" / "raw_2026.xlsx").is_file()
+    assert (proj1 / "data" / "population_2026.xlsx").is_file()
+    # Auto-prefixed so Step 4.3 writing data/4.3merged.csv never overwrites the input!
+    assert (proj1 / "data" / "history_4.3merged.csv").is_file()
+    assert "history_4.3merged.csv" in (proj1 / "src" / "0.setup" / "0_4history.py").read_text(encoding="utf-8")
+
+    # Disable charts for fast test execution
+    fp1 = proj1 / "src" / "0.setup" / "0_0filepath.py"
+    fp1.write_text(fp1.read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"), encoding="utf-8")
+
+    assert sa.check_project(proj1) == 0
+    sa.run_pipeline(proj1, through=7)
+
+    tab1 = pd.read_excel(proj1 / "output" / "7.1tableau.xlsx", keep_default_na=False, na_values=[""])
+    assert {"Class Level", "Residency", "Year", "Overall"}.issubset(set(tab1["group_sec"].unique()))
+    yr_details = set(tab1.loc[tab1["group_sec"] == "Year", "group_detail"].astype(str).str.replace(r"\.0$", "", regex=True))
+    assert {"2025", "2026"}.issubset(yr_details)
+
+    # Case 2: Forgot --population & --history during `survey new` -> default "auto" skips cleanly when absent,
+    # then auto-discovers BOTH as soon as files are dropped into data/ (zero config edits!)
+    proj2 = sa.new_project("2026_auto_drop", raw=raw_src, year=2026, dest=tmp_path)
+    assert 'POP_FILE = "auto"' in (proj2 / "src" / "0.setup" / "0_2population.py").read_text(encoding="utf-8")
+    assert 'HISTORY_FILE = "auto"' in (proj2 / "src" / "0.setup" / "0_4history.py").read_text(encoding="utf-8")
+    fp2 = proj2 / "src" / "0.setup" / "0_0filepath.py"
+    fp2.write_text(fp2.read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"), encoding="utf-8")
+
+    # 2a) Absent -> skips cleanly with zero errors
+    assert sa.check_project(proj2) == 0
+    sa.run_pipeline(proj2, through=7)
+    tab2a = pd.read_excel(proj2 / "output" / "7.1tableau.xlsx", keep_default_na=False, na_values=[""])
+    assert "Class Level" not in set(tab2a["group_sec"].unique())
+
+    # 2b) Drop population_2026.xlsx & history_2025.csv into data/ with ZERO config edits
+    import shutil
+    shutil.copy2(pop_src, proj2 / "data" / "population_2026.xlsx")
+    shutil.copy2(hist_src, proj2 / "data" / "history_2025.csv")
+    capsys.readouterr()
+    assert sa.check_project(proj2) == 0
+    chk_out = capsys.readouterr().out
+    assert "population_2026.xlsx" in chk_out
+    assert "history_2025.csv" in chk_out
+
+    sa.run_pipeline(proj2, through=7)
+    tab2b = pd.read_excel(proj2 / "output" / "7.1tableau.xlsx", keep_default_na=False, na_values=[""])
+    assert {"Class Level", "Residency", "Year", "Overall"}.issubset(set(tab2b["group_sec"].unique()))
+    yr_details2 = set(tab2b.loc[tab2b["group_sec"] == "Year", "group_detail"].astype(str).str.replace(r"\.0$", "", regex=True))
+    assert {"2025", "2026"}.issubset(yr_details2)

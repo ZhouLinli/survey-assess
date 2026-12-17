@@ -158,7 +158,14 @@ def select_col(
 def run_select_col(p):
     """由项目 src/1.split_raw/1.1select_col.py 调用。p 为本次项目状态。"""
     extra_prot = list(getattr(p, "PROTECTED", ()))
-    if getattr(p, "POP_FILE", None) and getattr(p, "SURVEY_KEY", None):
+    pop_f = getattr(p, "POP_FILE", None)
+    if isinstance(pop_f, str) and pop_f.strip().lower() == "auto":
+        from helperfunction import discover_auto_pop_file
+        try:
+            pop_f = discover_auto_pop_file(p.PROJECT, raw_file=getattr(p, "RAW_FILE", None))
+        except ValueError:
+            pop_f = "auto"
+    if pop_f and getattr(p, "SURVEY_KEY", None):
         extra_prot.append(p.SURVEY_KEY)
     p.df = p.record(
         "1.1raw_selectcol.csv",

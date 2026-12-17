@@ -1,3 +1,4 @@
+from pathlib import Path
 import pandas as pd
 import re
 
@@ -127,8 +128,58 @@ def prep_history(history, layout="long", current_year=None, recent_years=None, e
     return out
 
 
+def discover_auto_history_file(
+    project_dir: Path,
+    raw_file: str | None = None,
+    exclude_files=(),
+) -> str | None:
+    """当 HISTORY_FILE == 'auto' 时，在 data/ 下自动查找 history* / historical* / prior* / prev* / trend* 历史汇总表。
+    严格跳过流水线自身产物（如 4.3merged.csv / 4.0history.csv）、原始表、名册与映射补丁表；找不到返回 None 自动跳过。
+    """
+    data_dir = Path(project_dir) / "data"
+    if not data_dir.is_dir():
+        return None
+    excluded = {Path(str(f)).name.lower() for f in (raw_file, *(exclude_files or ())) if f and str(f).strip().lower() != "auto"}
+    candidates = []
+    for item in sorted(data_dir.iterdir()):
+        if not item.is_file():
+            continue
+        if item.suffix.lower() not in {".xlsx", ".xls", ".xlsm", ".csv"}:
+            continue
+        low = item.name.lower()
+        if low in excluded or low.startswith(("~$", ".")) or re.match(r"^\d+\.\d+", low):
+            continue
+        if re.search(r"(?:^|[_\-\s])(?:pop|population|roster|qa[_\-\s]?map|recode|major[_\-\s]?to[_\-\s]?school|map[_\-\s]?curriculum)", low):
+            continue
+        if re.search(r"(?:^|[_\-\s])(?:hist(?:ory|orical)?|prior|prev(?:ious)?|past|trend|multi[_\-\s]?year|archived?)", low):
+            candidates.append(item.name)
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        raise ValueError(
+            f"HISTORY_FILE='auto' 在 data/ 下检测到多个疑似历史文件：{candidates}；"
+            "请在 src/0.setup/0_4history.py 明确填写 HISTORY_FILE 文件名（或设 None 跳过）。"
+        )
+    return None
+
+
 def run_prep_history(p):
     """由项目 src/4.add_pct/4.1_1prep_history.py 调用。p 为本次项目状态。"""
+    hist_file = getattr(p, "HISTORY_FILE", None)
+    if isinstance(hist_file, str) and hist_file.strip().lower() == "auto":
+        hist_file = discover_auto_history_file(
+            p.PROJECT,
+            raw_file=getattr(p, "RAW_FILE", None),
+            exclude_files=(
+                getattr(p, "POP_FILE", None),
+                getattr(p, "QA_MAP_FILE", None),
+                getattr(p, "RECODE_MAP_FILE", None),
+                getattr(p, "LOOKUP_FILE", None),
+            ),
+        )
+        p.HISTORY_FILE = hist_file
+        if hist_file:
+            print(f" [自动发现历史表: {hist_file}]", end="", flush=True)
     if p.HISTORY_FILE:
         p.history = p.record(
             "4.0history.csv",
