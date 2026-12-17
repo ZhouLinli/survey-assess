@@ -140,7 +140,7 @@ def test_stage8_charts_uppercase_N_no_xaxis_and_reversed_answer_palette():
         "percent_txt": ["60%", "68%"] if hasattr(alt, "YOffset") else ["60%"],
     })
     if hasattr(alt, "YOffset"):
-        reg_df.attrs["year_colors"] = {"2024": "#B2BEB5", "2025": "#69b3e7"}
+        reg_df.attrs["year_colors"] = {"2024": hf.DEFAULT_PALETTE[0], "2025": hf.DEFAULT_PALETTE[1]}
     reg_spec = json.loads(hf.regular_chart(reg_df).to_json())
     reg_str = json.dumps(reg_spec)
     assert "(N=120)" in reg_str
@@ -148,7 +148,7 @@ def test_stage8_charts_uppercase_N_no_xaxis_and_reversed_answer_palette():
     assert reg_spec["layer"][0]["encoding"]["x"].get("axis") is None
     assert reg_spec["layer"][1]["encoding"]["x"].get("axis") is None
 
-    # 2) stacked_chart uses reversed answer palette (#641F45 first), uppercase N=, no X-axis on both layers
+    # 2) stacked_chart uses reversed answer palette (hf.ANSWER_PALETTE), uppercase N=, no X-axis on both layers
     stk_df = pd.DataFrame({
         "question": ["Q_agree"] * 4,
         "answer": ["Strongly agree", "Agree", "Strongly agree", "Agree"],
@@ -166,7 +166,7 @@ def test_stage8_charts_uppercase_N_no_xaxis_and_reversed_answer_palette():
     stk_str = json.dumps(stk_spec)
     assert "(N=100)" in stk_str and "(N=120)" in stk_str
     assert "(n=" not in stk_str
-    assert "#641F45" in stk_str and "#5c88da" in stk_str
+    assert hf.ANSWER_PALETTE[0] in stk_str and hf.ANSWER_PALETTE[1] in stk_str
     assert stk_spec["layer"][0]["encoding"]["x"].get("axis") is None
     assert stk_spec["layer"][1]["encoding"]["x"].get("axis") is None
 
@@ -189,7 +189,7 @@ def test_stage8_charts_uppercase_N_no_xaxis_and_reversed_answer_palette():
     sub_str = json.dumps(sub_spec)
     assert "(N=200)" in sub_str
     assert "(n=" not in sub_str
-    assert "#641F45" in sub_str
+    assert hf.ANSWER_PALETTE[0] in sub_str
     assert sub_spec["layer"][0]["encoding"]["x"].get("axis") is None
     assert sub_spec["layer"][1]["encoding"]["x"].get("axis") is None
 
@@ -298,9 +298,9 @@ def test_frequency_answer_order_and_explicit_custom_palette_on_non_year_charts()
     })
     spec = hf.regular_chart(reg_df).to_dict()
     bar_color = spec["layer"][0]["encoding"].get("color") or spec.get("encoding", {}).get("color")
-    assert bar_color["scale"]["range"][0] == "#B2BEB5"
+    assert bar_color["scale"]["range"][0] == hf.DEFAULT_PALETTE[0]
     if hasattr(alt, "YOffset"):
-        assert bar_color["scale"]["range"] == ["#B2BEB5", "#69b3e7"]
+        assert bar_color["scale"]["range"] == hf.DEFAULT_PALETTE[:2]
 
     num_df = pd.DataFrame({
         "question": ["Study hours"],
@@ -314,4 +314,4 @@ def test_frequency_answer_order_and_explicit_custom_palette_on_non_year_charts()
     })
     nspec = hf.numeric_chart(num_df).to_dict()
     ncolor = nspec["layer"][0]["encoding"].get("color") or nspec.get("encoding", {}).get("color")
-    assert ncolor["scale"]["range"] == ["#B2BEB5"]
+    assert ncolor["scale"]["range"] == [hf.DEFAULT_PALETTE[0]]

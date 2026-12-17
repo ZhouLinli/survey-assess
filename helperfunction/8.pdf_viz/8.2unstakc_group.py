@@ -2,7 +2,7 @@ import altair as alt
 import textwrap
 import pandas as pd
 
-_CUSTOM_PALETTE = ["#B2BEB5", "#69b3e7", "#13294b", "#fcb53b", "#da291c", "#bcbd22", "#5c88da", "#641F45"]
+from helperfunction import DEFAULT_PALETTE as _CUSTOM_PALETTE
 
 
 def create_regular_bar_column(q_data, width):

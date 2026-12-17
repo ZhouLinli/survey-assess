@@ -2,7 +2,7 @@ import pandas as pd
 import textwrap
 import altair as alt
 
-_ANSWER_PALETTE = ["#641F45", "#5c88da", "#bcbd22", "#da291c", "#fcb53b", "#13294b", "#69b3e7", "#B2BEB5"]
+from helperfunction import ANSWER_PALETTE as _ANSWER_PALETTE
 
 
 def _is_dark_color(hex_color: str) -> bool:

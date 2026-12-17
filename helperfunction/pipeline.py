@@ -233,7 +233,7 @@ class Project(SimpleNamespace):
                     continue
                 safe = re.sub(r'[^\w .-]+', "_", question)[:75].strip()
                 path = dest / f"{kind}_{index}_{safe}.png"
-                from . import chart_pages
+                from . import DEFAULT_PALETTE, chart_pages
                 pages = chart_pages(rows, kind)
                 for page, frame in enumerate(pages, 1):
                     target = path if len(pages) == 1 else path.with_stem(f"{path.stem}_part{page}")
@@ -243,7 +243,7 @@ class Project(SimpleNamespace):
                              .configure_axis(grid=False, domain=False)
                              .configure_title(font="Times New Roman", fontSize=12, fontWeight="bold")
                              .configure_legend(labelFont="Times New Roman", symbolType="square", orient="bottom")
-                             .configure_range(category=["#B2BEB5", "#69b3e7", "#13294b", "#fcb53b", "#da291c", "#bcbd22", "#5c88da", "#641F45"]))
+                             .configure_range(category=list(DEFAULT_PALETTE)))
                     try:
                         chart.save(str(target), scale_factor=2)
                     except Exception as exc:
