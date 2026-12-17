@@ -272,6 +272,16 @@ _MODULES['recode_value_with_audit'] = '1.split_raw/1.3recode_value.py'
 _MODULES['build_ai_recode_prompt'] = '1.split_raw/1.3recode_value.py'
 _MODULES['build_history_recode_prompt'] = '4.add_pct/4.1_2prep_fullmap.py'
 
+_MODULES['USE_AUTO_NA'] = '0.setup/0_1.3recode_options.py'
+_MODULES['NA_KEEP_VALUES'] = '0.setup/0_1.3recode_options.py'
+_MODULES['DEFAULT_NA_PATTERNS'] = '0.setup/0_1.3recode_options.py'
+_MODULES['clean_cell_html'] = '1.split_raw/1.3recode_value.py'
+_MODULES['is_auto_na_value'] = '1.split_raw/1.3recode_value.py'
+_MODULES['build_report_draft_notebook'] = '9pdf/9.0prep_report.py'
+_MODULES['build_ai_report_prompt'] = '9pdf/9.0prep_report.py'
+_MODULES['build_ai_ppt_prompt'] = '9pdf/9.0prep_report.py'
+_MODULES['run_prep_report_draft'] = '9pdf/9.0prep_report.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

@@ -14,3 +14,7 @@ RECODE_BY_QUESTION = {}     # {原始题干: {原始选项: 新选项}}
 # 可选：由第 1.3 步或第 4 步 AI 提示词生成的重编码映射表（放入 data/ 后填文件名，如 "recode_patch.xlsx"）
 # 表格需含 raw_value, new_value（可选 question 留空表示全局规则；new_value 留空表示剔除该选项）
 RECODE_MAP_FILE = None
+
+# 自动把 Not Applicable / N/A / Prefer not to say / Don't know 等移出分母；
+# 如某题需把其中某项留在分母中，列入下方列表即可豁免（5 点量表 Neutral 默认已保留在分母中）
+NA_KEEP_VALUES = []

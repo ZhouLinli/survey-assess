@@ -1,9 +1,20 @@
+import html
 import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 import pandas as pd
-from helperfunction import USE_DEFAULT_RECODE, rename_values, load_local_recode_map, load_local_recode_overrides
+from helperfunction import (
+    DEFAULT_NA_PATTERNS,
+    USE_AUTO_NA,
+    USE_DEFAULT_RECODE,
+    load_local_recode_map,
+    load_local_recode_overrides,
+    rename_values,
+)
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_COMPILED_NA_PATTERNS = tuple(re.compile(p, re.I) for p in DEFAULT_NA_PATTERNS)
 
 _BINARY_TARGETS = {
     "yes",
@@ -56,6 +67,41 @@ _NUMERIC_RANGE_VAL_RE = re.compile(
 )
 
 _DROP_TOKENS = {"<drop>", "<na>", "drop", "exclude"}
+
+
+def clean_cell_html(val) -> str | None:
+    """剥离问卷单元格中的 HTML 标签（如 <strong>Not Applicable</strong>）并还原 HTML 实体与空白。"""
+    if pd.isna(val):
+        return None
+    s = html.unescape(str(val)).replace("\xa0", " ")
+    if "<" in s and ">" in s:
+        s = _HTML_TAG_RE.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if not s or s.lower() == "nan":
+        return None
+    return s
+
+
+def is_auto_na_value(val, keep_values=()) -> bool:
+    """判断单个取值是否为应移出分母的非实质选项（Not Applicable / N/A / Prefer not to say / Don't know 等）。
+    自动剥离 HTML 标签；保留实质性回答（None / No / Never / 0 / 5 点量表 Neutral）与 keep_values 豁免项。
+    """
+    cleaned = clean_cell_html(val)
+    if cleaned is None:
+        return False
+    if len(cleaned) > 85:
+        return False
+    keep_norm = {
+        clean_cell_html(k).casefold()
+        for k in (keep_values or ())
+        if clean_cell_html(k) is not None
+    }
+    if cleaned.casefold() in keep_norm:
+        return False
+    # 明确保护实质性零/否定/中间选项
+    if cleaned.casefold() in {"none", "no", "never", "0", "neutral", "neither agree nor disagree", "neither satisfied nor dissatisfied"}:
+        return False
+    return any(pat.match(cleaned) for pat in _COMPILED_NA_PATTERNS)
 
 
 def _norm_key(text: str) -> str:
@@ -122,8 +168,6 @@ def load_recode_map_table(df: pd.DataFrame) -> tuple[dict[str, str | None], dict
     - 可选列：question（留空表示全局规则；填列名或清洗后题干表示仅作用于该题）
     - 其他辅助列（如 notes / reason）自动忽略。
     new_value 留空（或 <DROP>）表示将该选项置为空值（剔除）。
-
-    返回：(global_map_lower, by_question_norm_map, detail_rows)
     """
     if df is None or df.empty:
         return {}, {}, []
@@ -164,11 +208,20 @@ def load_recode_map_table(df: pd.DataFrame) -> tuple[dict[str, str | None], dict
             if qs and qs.lower() not in {"nan", "*", "all", "(global)", "global"}:
                 q_str = qs
 
+        # 同时注册原文与去 HTML 后的键，确保兼容带标签和不带标签的写法
+        raw_keys = {raw_str.casefold()}
+        cleaned_r = clean_cell_html(raw_str)
+        if cleaned_r:
+            raw_keys.add(cleaned_r.casefold())
+
         if q_str:
             q_norm = _norm_key(q_str)
-            by_q_map.setdefault(q_norm, {})[raw_str.casefold()] = target
+            bucket = by_q_map.setdefault(q_norm, {})
+            for rk in raw_keys:
+                bucket[rk] = target
         else:
-            global_map[raw_str.casefold()] = target
+            for rk in raw_keys:
+                global_map[rk] = target
 
         detail_rows.append({
             "question_scope": q_str or "(global)",
@@ -181,19 +234,22 @@ def load_recode_map_table(df: pd.DataFrame) -> tuple[dict[str, str | None], dict
 
 def _apply_exact_map_with_lock(
     values: pd.Series,
+    raw_values: pd.Series,
     locked: pd.Series,
     mapping_ci: dict[str, str | None],
 ) -> tuple[pd.Series, pd.Series]:
-    """在尚未锁定的单元格上执行大小写不敏感的精确替换，并锁定已命中的单元格防止被后续低优先级正则覆盖。"""
+    """在尚未锁定的单元格上执行大小写不敏感精确替换（同时匹配去 HTML 文本与原文），命中后锁定。"""
     if not mapping_ci:
         return values, locked
     vals = values.copy()
     new_locked = locked.copy()
     valid_idx = vals.index[~new_locked & vals.notna()]
     for idx in valid_idx:
-        k = str(vals.at[idx]).strip().casefold()
-        if k in mapping_ci:
-            target = mapping_ci[k]
+        k_clean = str(vals.at[idx]).strip().casefold()
+        k_raw = str(raw_values.at[idx]).strip().casefold() if pd.notna(raw_values.at[idx]) else k_clean
+        hit_key = k_clean if k_clean in mapping_ci else (k_raw if k_raw in mapping_ci else None)
+        if hit_key is not None:
+            target = mapping_ci[hit_key]
             vals.at[idx] = pd.NA if target is None else target
             new_locked.at[idx] = True
     return vals, new_locked
@@ -210,9 +266,9 @@ def _format_val_counts(series: pd.Series, limit: int = 12) -> str:
     return "; ".join(items)
 
 
-def _format_change_map(raw_s: pd.Series, rec_s: pd.Series) -> tuple[str, int]:
-    """统计每个原始取值的重编码结果，返回 (可读映射摘要, 发生变化的唯一取值数)。"""
-    pair_df = pd.DataFrame({"raw": raw_s, "rec": rec_s})
+def _format_change_map(raw_s: pd.Series, rec_s: pd.Series, auto_na_mask: pd.Series) -> tuple[str, int]:
+    """统计每个原始取值的重编码结果，区分 (auto-NA) 与普通 (dropped)，返回 (可读映射摘要, 变化取值数)。"""
+    pair_df = pd.DataFrame({"raw": raw_s, "rec": rec_s, "auto_na": auto_na_mask})
     pair_df = pair_df.loc[pair_df["raw"].notna()].copy()
     if pair_df.empty:
         return "", 0
@@ -221,7 +277,8 @@ def _format_change_map(raw_s: pd.Series, rec_s: pd.Series) -> tuple[str, int]:
     for raw_val, sub in pair_df.groupby("raw", sort=False):
         targets = sub["rec"].dropna().astype(str).unique().tolist()
         if not targets:
-            parts.append(f"{raw_val} -> (dropped)")
+            tag = "(auto-NA)" if sub["auto_na"].all() else "(dropped)"
+            parts.append(f"{raw_val} -> {tag}")
             changed_n += 1
         elif len(targets) == 1 and targets[0] == str(raw_val):
             parts.append(f"{raw_val} -> [UNCHANGED]")
@@ -259,13 +316,13 @@ def build_ai_recode_prompt(audit_df: pd.DataFrame) -> str:
         "fill the EXACT `Column` string verbatim if the rule only applies to that specific question.\n"
         "  - `raw_value`: copy the exact raw option string verbatim (do NOT include counts like `(12)`).\n"
         "  - `new_value`: target binary/collapsed label (e.g., `Yes`, `No`, `Agree`, `Disagree`, `Satisfied`, `Dissatisfied`). "
-        "Leave `new_value` COMPLETELY BLANK to drop/exclude non-substantive options (e.g., `Not applicable`, `Neutral`, `Unsure`, `Prefer not to say`).\n"
+        "Leave `new_value` COMPLETELY BLANK to drop/exclude non-substantive options (e.g., `Not applicable`, `Unsure`, `Prefer not to say`).\n"
         "  - `notes`: brief rationale for human review (`survey-assess` ignores extra columns automatically).\n"
         "- In chat, also print (1) a short summary of any columns that should NOT be collapsed to binary (e.g., standalone count/frequency/demographic items — omit those from `recode_patch.xlsx`), "
         "and (2) a concise Python `RECODE` / `RECODE_BY_QUESTION` snippet as an alternative if only 1–3 values need fixing.\n\n"
         "Strict rules:\n"
         "1. Only include options that genuinely need recoding or dropping; omit non-scale count/categorical questions.\n"
-        "2. Keep binary conventions consistent (e.g., Top-2-Box positive -> `Yes`/`Agree`/`Satisfied`; neutral/unsure/N/A -> BLANK).\n"
+        "2. Keep binary conventions consistent (e.g., Top-2-Box positive -> `Yes`/`Agree`/`Satisfied`; non-applicable/unsure -> BLANK).\n"
         "3. Copy `raw_value` and any non-blank `question` STRICTLY verbatim.\n\n"
         f"=== Flagged columns from Stage 1.3 ({len(flagged)} columns) ===\n{body}\n"
     )
@@ -284,20 +341,24 @@ def recode_value_with_audit(
     local_recode_map_df=None,
     local_recode_map_label=None,
     max_unique_for_numeric_recode: int = 10,
+    use_auto_na: bool = USE_AUTO_NA,
+    na_keep_values=(),
 ):
-    """执行 4 层优先级重编码并同步生成完整审计表：
-    优先级（从高到低，高优先级命中后锁定该单元格不被低优先级覆盖）：
-    1. 项目 `RECODE_BY_QUESTION`（按列精确替换）
-    2. 项目 `RECODE_MAP_FILE`（如 `data/recode_patch.xlsx`，按列优先再全局）
-    3. 机构持久化 `local_overrides/recode_map.xlsx` / `.csv`（按列优先再全局，对本机所有项目自动生效）
-    4. 正则规则（项目 `RECODE` > `FIS_RULES` + `local_overrides/recode_rules.py` + `RECODE_PROFILE`）
+    """执行自适应 HTML 清洗 + 4 层优先级重编码 + 自适应非实质选项转 NA，并生成三页签审计表：
+    1. 非保护列先剥离单元格 HTML 标签（如 `<strong>Not Applicable</strong>` → `Not Applicable`）；
+    2. 按优先级应用精确映射（命中锁定不被下层正则覆盖）：
+       `RECODE_BY_QUESTION` > 项目 `RECODE_MAP_FILE` > 机构持久化 `local_overrides/recode_map.xlsx`；
+    3. 自适应非实质选项转 `NA`（移出分母 `total_n`）：命中 `DEFAULT_NA_PATTERNS`（`Not Applicable`、`N/A`、
+       `Does not apply`、`Prefer not to say`、`Don't know`、`Unsure`、`No opinion` 等）且不在 `NA_KEEP_VALUES` 时置空；
+       保留 `"None"` / `"No"` / `"Never"` / `"0"` 及 5 点量表 `"Neutral"` 在分母中；
+    4. 对剩余非 `RECODE_EXCLUDE`、非数值保护单元格执行正则规则（项目 `RECODE` > `FIS_RULES` + `local_overrides` + `RECODE_PROFILE`）。
 
     返回：(recoded_df, audit_df, sources_df, rules_detail_df)
     """
     out = df.copy()
     protected_set = set(protected or ())
     excluded_set = set(excluded or ())
-    skip_set = protected_set | excluded_set
+    na_keep_values = tuple(na_keep_values or ())
 
     defaults = rename_values(earlier_profile) if use_defaults else {}
     overrides = overrides or {}
@@ -306,11 +367,15 @@ def recode_value_with_audit(
     proj_global_map, proj_q_map, proj_map_rows = load_recode_map_table(recode_map_df)
     inst_global_map, inst_q_map, inst_map_rows = load_recode_map_table(local_recode_map_df)
 
-    # 汇总按列 exact_by_question（支持精确列名或归一化题干）
     ebq_exact: dict[str, dict[str, str | None]] = {}
     ebq_norm: dict[str, dict[str, str | None]] = {}
     for qk, qdict in (exact_by_question or {}).items():
-        ci = {str(k).strip().casefold(): v for k, v in (qdict or {}).items()}
+        ci = {}
+        for k, v in (qdict or {}).items():
+            ci[str(k).strip().casefold()] = v
+            ck = clean_cell_html(k)
+            if ck:
+                ci[ck.casefold()] = v
         ebq_exact[str(qk)] = ci
         ebq_norm[_norm_key(str(qk))] = ci
 
@@ -321,49 +386,97 @@ def recode_value_with_audit(
         raw_non_null = raw_vals.dropna()
         raw_u = int(raw_non_null.nunique())
 
-        if col in skip_set:
-            role = "protected" if col in protected_set else "excluded"
+        if col in protected_set:
             audit_rows.append({
                 "column": col,
-                "role": role,
+                "role": "protected",
                 "raw_n_unique": raw_u,
                 "recoded_n_unique": raw_u,
+                "dropped_to_na_n": 0,
                 "raw_unique_values": _format_val_counts(raw_vals),
                 "recoded_unique_values": _format_val_counts(raw_vals),
-                "value_mapping": "(skipped: protected/RECODE_EXCLUDE)",
-                "flag": f"OK ({role})",
+                "value_mapping": "(skipped: protected)",
+                "flag": "OK (protected)",
                 "suggestion": "",
                 "_sev": 3,
             })
             continue
 
-        values = raw_vals.copy()
+        # 剥离单元格 HTML 标签与实体（例如 <strong>Not Applicable</strong> -> Not Applicable）
+        cleaned_list = [clean_cell_html(v) for v in raw_vals]
+        values = pd.Series([pd.NA if v is None else v for v in cleaned_list], index=raw_vals.index, dtype="string")
         locked = pd.Series(False, index=values.index)
+        auto_na_mask = pd.Series(False, index=values.index)
         col_stems = _column_stem_candidates(col)
+
+        if col in excluded_set:
+            # RECODE_EXCLUDE 保留原始量表层级，但仍自动剔除 Not Applicable / N/A 等非实质作答以防污染分母
+            if use_auto_na:
+                for idx in values.index[values.notna()]:
+                    if is_auto_na_value(values.at[idx], keep_values=na_keep_values):
+                        values.at[idx] = pd.NA
+                        auto_na_mask.at[idx] = True
+            out[col] = values
+            rec_u = int(values.dropna().nunique())
+            na_dropped = int(auto_na_mask.sum())
+            change_str, _ = _format_change_map(raw_vals, values, auto_na_mask)
+            audit_rows.append({
+                "column": col,
+                "role": "excluded",
+                "raw_n_unique": raw_u,
+                "recoded_n_unique": rec_u,
+                "dropped_to_na_n": na_dropped,
+                "raw_unique_values": _format_val_counts(raw_vals),
+                "recoded_unique_values": _format_val_counts(values),
+                "value_mapping": change_str if na_dropped else "(skipped: RECODE_EXCLUDE)",
+                "flag": "OK (excluded)",
+                "suggestion": "",
+                "_sev": 3,
+            })
+            continue
 
         # Priority 1: RECODE_BY_QUESTION
         if col in ebq_exact:
-            values, locked = _apply_exact_map_with_lock(values, locked, ebq_exact[col])
+            values, locked = _apply_exact_map_with_lock(values, raw_vals, locked, ebq_exact[col])
         else:
             for st in col_stems:
                 if st in ebq_norm:
-                    values, locked = _apply_exact_map_with_lock(values, locked, ebq_norm[st])
+                    values, locked = _apply_exact_map_with_lock(values, raw_vals, locked, ebq_norm[st])
 
         # Priority 2: Project RECODE_MAP_FILE (question-specific, then global)
         for st in col_stems:
             if st in proj_q_map:
-                values, locked = _apply_exact_map_with_lock(values, locked, proj_q_map[st])
-        values, locked = _apply_exact_map_with_lock(values, locked, proj_global_map)
+                values, locked = _apply_exact_map_with_lock(values, raw_vals, locked, proj_q_map[st])
+        values, locked = _apply_exact_map_with_lock(values, raw_vals, locked, proj_global_map)
 
-        # Priority 3: Institutional persistent local_overrides/recode_map.xlsx/.csv (question-specific, then global)
+        # Priority 3: Institutional persistent local_overrides/recode_map.xlsx/.csv
         for st in col_stems:
             if st in inst_q_map:
-                values, locked = _apply_exact_map_with_lock(values, locked, inst_q_map[st])
-        values, locked = _apply_exact_map_with_lock(values, locked, inst_global_map)
+                values, locked = _apply_exact_map_with_lock(values, raw_vals, locked, inst_q_map[st])
+        values, locked = _apply_exact_map_with_lock(values, raw_vals, locked, inst_global_map)
+
+        # 豁免列表 NA_KEEP_VALUES：锁定这些单元格，确保既不被 Auto-NA 也不被下层 FIS_RULES 置空
+        keep_norm = {
+            clean_cell_html(k).casefold()
+            for k in na_keep_values
+            if clean_cell_html(k) is not None
+        }
+        if keep_norm:
+            for idx in values.index[~locked & values.notna()]:
+                if str(values.at[idx]).strip().casefold() in keep_norm:
+                    locked.at[idx] = True
+
+        # Adaptive Auto-NA (strips Not Applicable / N/A / Prefer not to say / Don't know from denominator)
+        if use_auto_na:
+            for idx in values.index[~locked & values.notna()]:
+                if is_auto_na_value(values.at[idx], keep_values=na_keep_values):
+                    values.at[idx] = pd.NA
+                    locked.at[idx] = True
+                    auto_na_mask.at[idx] = True
 
         # Priority 4: Numeric guard + Regex rules on unlocked cells only
         is_num_guarded = bool(
-            max_unique_for_numeric_recode and _is_non_likert_numeric(raw_vals, max_unique=max_unique_for_numeric_recode)
+            max_unique_for_numeric_recode and _is_non_likert_numeric(values, max_unique=max_unique_for_numeric_recode)
         )
         if not is_num_guarded:
             unlocked_idx = values.index[~locked & values.notna()]
@@ -385,9 +498,9 @@ def recode_value_with_audit(
         rec_vals_list = [str(v).strip() for v in rec_non_null.unique().tolist() if str(v).strip()]
         rec_low = {v.casefold() for v in rec_vals_list}
         rec_u = len(rec_vals_list)
-        change_str, changed_n = _format_change_map(raw_vals, values)
+        na_dropped = int((raw_vals.notna() & values.isna()).sum())
+        change_str, changed_n = _format_change_map(raw_vals, values, auto_na_mask)
 
-        # 智能判定列角色与漏重编码预警
         if is_num_guarded:
             role, flag, suggestion, sev = "numeric_guarded", "OK (numeric guarded)", "", 3
         elif _is_checkbox_col(col, raw_non_null):
@@ -403,7 +516,6 @@ def recode_value_with_audit(
                 for v in values.loc[locked].dropna().unique().tolist()
                 if str(v).strip()
             }
-            # 已被用户显式映射锁定的目标值属于刻意保留，不算遗漏残值
             non_bin_vals = [
                 v for v in rec_vals_list
                 if v.casefold() not in _BINARY_TARGETS and v.casefold() not in locked_targets_low
@@ -444,6 +556,7 @@ def recode_value_with_audit(
             "role": role,
             "raw_n_unique": raw_u,
             "recoded_n_unique": rec_u,
+            "dropped_to_na_n": na_dropped,
             "raw_unique_values": _format_val_counts(raw_vals),
             "recoded_unique_values": _format_val_counts(values),
             "value_mapping": change_str,
@@ -459,7 +572,6 @@ def recode_value_with_audit(
         .reset_index(drop=True)
     )
 
-    # 规则来源总览表（Sheet 2）与明细表（Sheet 3）
     from helperfunction import FIS_RULES, EARLIER_ADDITIONS
     local_regex, local_profiles = load_local_recode_overrides()
     profile_rules = {}
@@ -468,6 +580,14 @@ def recode_value_with_audit(
         profile_rules = all_profs.get(earlier_profile, {})
 
     sources_rows = [
+        {
+            "priority": "0 (Pre-clean)",
+            "layer": "HTML Strip + Adaptive Auto-NA",
+            "location": "helperfunction/0.setup/0_1.3recode_options.py",
+            "active": bool(use_auto_na),
+            "rule_count": len(DEFAULT_NA_PATTERNS) if use_auto_na else 0,
+            "notes": f"自动剥离 HTML 标签并移出 Not Applicable/N/A/Prefer not to say 等非实质作答（豁免 NA_KEEP_VALUES={list(na_keep_values)}）",
+        },
         {
             "priority": "1 (Highest)",
             "layer": "Project RECODE_BY_QUESTION",
@@ -528,6 +648,14 @@ def recode_value_with_audit(
     sources_df = pd.DataFrame(sources_rows)
 
     detail_list = []
+    if use_auto_na:
+        for pat in DEFAULT_NA_PATTERNS:
+            detail_list.append({
+                "layer": "0. Adaptive Auto-NA",
+                "question_scope": "(global after HTML strip)",
+                "pattern_or_raw": str(pat),
+                "target_value": "(auto-NA / excluded from denominator)",
+            })
     for qk, qdict in (exact_by_question or {}).items():
         for rv, nv in (qdict or {}).items():
             detail_list.append({
@@ -573,6 +701,8 @@ def recode_value(
     max_unique_for_numeric_recode: int = 10,
     recode_map_df=None,
     local_recode_map_df=None,
+    use_auto_na: bool = USE_AUTO_NA,
+    na_keep_values=(),
 ):
     """兼容原有直接调用接口：返回重编码后的 DataFrame。"""
     recoded, _, _, _ = recode_value_with_audit(
@@ -585,6 +715,8 @@ def recode_value(
         recode_map_df=recode_map_df,
         local_recode_map_df=local_recode_map_df,
         max_unique_for_numeric_recode=max_unique_for_numeric_recode,
+        use_auto_na=use_auto_na,
+        na_keep_values=na_keep_values,
     )
     return recoded
 
@@ -603,12 +735,7 @@ def _save_multi_sheet_excel(path: Path, sheets: dict[str, pd.DataFrame]) -> None
 
 
 def run_recode_value(p):
-    """由项目 src/1.split_raw/1.3recode_value.py 调用。p 为本次项目状态。
-    自动输出：
-    - data/1.3_0recode_prep.xlsx（含 Column_Recode_Audit、Active_Rule_Sources、Active_Rules_Detail）
-    - 如检测到残缺二元重编码或疑似未合并量表，自动生成 data/1.3_0ai_recode_prompt.txt
-    - data/1.3recode_value.csv
-    """
+    """由项目 src/1.split_raw/1.3recode_value.py 调用。p 为本次项目状态。"""
     map_file = getattr(p, "RECODE_MAP_FILE", None)
     proj_map_df = p.read(map_file, preserve_answers=True) if map_file else None
     inst_map_df, inst_map_path = load_local_recode_map()
@@ -626,6 +753,8 @@ def run_recode_value(p):
         local_recode_map_df=inst_map_df,
         local_recode_map_label=inst_map_path,
         max_unique_for_numeric_recode=getattr(p, "RECODE_MAX_UNIQUE", 10),
+        use_auto_na=getattr(p, "USE_AUTO_NA", USE_AUTO_NA),
+        na_keep_values=getattr(p, "NA_KEEP_VALUES", ()),
     )
 
     prep_path = p.PROJECT / "data" / "1.3_0recode_prep.xlsx"
@@ -641,11 +770,12 @@ def run_recode_value(p):
 
     n_err = int(audit_df["flag"].astype(str).str.startswith("ERROR:").sum())
     n_warn = int(audit_df["flag"].astype(str).str.startswith("WARN:").sum())
+    n_auto_na = int(audit_df["dropped_to_na_n"].sum()) if "dropped_to_na_n" in audit_df.columns else 0
     if n_err or n_warn:
         prompt_txt = build_ai_recode_prompt(audit_df)
         (p.PROJECT / "data" / "1.3_0ai_recode_prompt.txt").write_text(prompt_txt, encoding="utf-8")
         print(
-            f" [Recode 审计: {n_err} ERROR / {n_warn} WARN -> 详见 data/1.3_0recode_prep.xlsx 与 data/1.3_0ai_recode_prompt.txt]",
+            f" [Recode 审计: {n_err} ERROR / {n_warn} WARN, 自动剔除NA={n_auto_na}格 -> 详见 data/1.3_0recode_prep.xlsx 与 data/1.3_0ai_recode_prompt.txt]",
             end="",
             flush=True,
         )

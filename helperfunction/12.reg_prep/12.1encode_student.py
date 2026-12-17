@@ -91,10 +91,12 @@ ORDINAL_FAMILIES = [
 
 
 def _clean_text_token(val):
-    if pd.isna(val):
+    from helperfunction import clean_cell_html, is_auto_na_value
+
+    s = clean_cell_html(val)
+    if s is None:
         return None
-    s = str(val).strip()
-    if s.lower() in MISSING_TOKENS:
+    if s.lower() in MISSING_TOKENS or is_auto_na_value(s):
         return None
     return s
 

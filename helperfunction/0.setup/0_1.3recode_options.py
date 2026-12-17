@@ -1,6 +1,24 @@
 # 共享设置（对应模板 src/0.setup/0_1.3recode_options.py）。共用替换规则见 1.split_raw/1.3rename_values.py。
 USE_DEFAULT_RECODE = True   # 启用共享替换规则
 RECODE_MAP_FILE = None      # 可选：项目级重编码映射表（如 data/recode_patch.xlsx，含 question/raw_value/new_value）
+USE_AUTO_NA = True          # 自适应剔除非实质作答（Not Applicable / N/A / Prefer not to say / Don't know 等），移出分母
+NA_KEEP_VALUES = []         # 可选：本项目需要显式保留在分母中的选项原文（如 ["Unsure"]）
+
+# 自适应非实质选项置空规则（自动在剥离 HTML 标签如 <strong>Not Applicable</strong> 后执行）
+# 说明：
+# - 绝不误杀实质性回答（"None" / "No" / "Never" / "0" / 5 点量表的 "Neutral" / "Neither agree nor disagree" 默认保留在分母中）
+# - 若某问卷希望把某项留在分母中，将其加入项目 0_1.3recode_options.py 的 NA_KEEP_VALUES 即可豁免
+DEFAULT_NA_PATTERNS = (
+    r"^not\s+applicable\b.*$",
+    r"^n\s*/\s*a(?:\b.*)?$",
+    r"^.*\b(?:not\s+applicable|n\s*/\s*a)\b.*$",
+    r"^(?:does\s+not|doesn['’]?t|did\s+not|didn['’]?t)\s+apply\b.*$",
+    r"^(?:prefer|choose|rather)\s+not\s+to\s+(?:say|answer|respond|disclose|specify)\b.*$",
+    r"^(?:decline|declined)\s+to\s+(?:say|answer|respond|state|disclose)\b.*$",
+    r"^(?:i\s+)?(?:don['’]?t|do\s+not)\s+know\b.*$",
+    r"^(?:unsure|not\s+sure|undecided)(?:\s*[/\-–—]\s*(?:n\s*/\s*a|not\s+applicable|don['’]?t\s+know))?[\.\!]*$",
+    r"^(?:no\s+opinion|no\s+basis\s+(?:to\s+(?:judge|rate|evaluate))?|unable\s+to\s+(?:rate|evaluate|judge)|cannot\s+(?:rate|evaluate|judge))\b.*$",
+)
 
 # 共享替换规则（通用李克特量表、满意度、认同度、意愿、期望、重要性、频率、担忧度、收入分段等）。
 # 由 1.3rename_values.rename_values 使用；保留 FIS_RULES 导出名以兼容历史项目。
