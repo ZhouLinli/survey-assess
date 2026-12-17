@@ -8,7 +8,7 @@ from survey_assess.cli import main as cli_main
 
 
 def test_python_api_exports_and_wilson():
-    assert sa.__version__ == "1.4.0"
+    assert sa.__version__ == "1.5.0"
     steps = sa.list_steps()
     assert len(steps) >= 60
     assert any("7.final.tableau.py" in s for s in steps)

@@ -723,7 +723,7 @@ If you use `survey-assess` in institutional assessment reports, conference prese
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.4.0},
+  version      = {1.5.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }
