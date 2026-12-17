@@ -879,18 +879,24 @@ def check_project(project: str | Path = ".") -> int:
 # 4. 查看产出进度
 # ---------------------------------------------------------------------------
 def project_status(project: str | Path = ".") -> int:
-    """列出当前项目 data/ 与 output/ 的产出文件及下一步建议。"""
+    """列出当前项目 data/ 与 output/ 的产出文件、各阶段完成情况及下一步建议。"""
     proj = Path(project).expanduser().resolve()
+    data_dir = proj / "data"
+    out_dir = proj / "output"
+
     print(f"=== 项目产出进度：{proj.name} ===")
-    for folder_name in ("data", "output"):
-        folder = proj / folder_name
+    for folder_name, folder in (("data", data_dir), ("output", out_dir)):
         print(f"\n[{folder_name}/]")
         if not folder.is_dir():
             print("  (目录不存在)")
             continue
         files = sorted(
             p for p in folder.rglob("*")
-            if p.is_file() and p.name != ".gitkeep" and not p.name.startswith("._") and p.name != ".DS_Store"
+            if p.is_file()
+            and p.name != ".gitkeep"
+            and not p.name.startswith("._")
+            and not p.name.startswith("~$")
+            and p.name != ".DS_Store"
         )
         if not files:
             print("  (暂无文件)")
@@ -902,14 +908,111 @@ def project_status(project: str | Path = ".") -> int:
         if len(files) > 40:
             print(f"  ... 共 {len(files)} 个文件（仅展示前 40 项）")
 
-    tableau = proj / "output" / "7.1tableau.xlsx"
-    reg_xlsx = proj / "output" / "12_student_regression_ready.xlsx"
+    # 识别各阶段核心产出
+    has_inspect = (out_dir / "0_raw_profile.csv").is_file()
+    has_s1 = (data_dir / "1.5clear_q.csv").is_file() or (data_dir / "1.2quan.csv").is_file()
+    has_s3 = (data_dir / "3.6sum_pospct.xlsx").is_file() or (data_dir / "3.3full_pct.xlsx").is_file()
+    has_s4 = (data_dir / "4.4full_pct.xlsx").is_file() or (data_dir / "4.3merged.csv").is_file()
+    has_s7 = (out_dir / "7.1tableau.xlsx").is_file()
+
+    stage8_data = sorted(
+        p for p in data_dir.glob("8.*.xlsx")
+        if p.is_file() and not p.name.startswith(("._", "~$"))
+    ) if data_dir.is_dir() else []
+    chart_pngs = sorted(
+        p for p in out_dir.rglob("*.png")
+        if p.is_file() and not p.name.startswith("._")
+    ) if out_dir.is_dir() else []
+    chart_docs = sorted(
+        p for p in out_dir.glob("*/report_for_*.docx")
+        if p.is_file() and not p.name.startswith(("._", "~$"))
+    ) if out_dir.is_dir() else []
+    has_s8_out = bool(chart_pngs or chart_docs)
+
+    report_files = sorted(
+        p for p in out_dir.iterdir()
+        if p.is_file()
+        and p.suffix.lower() in {".pdf", ".docx"}
+        and not p.name.startswith(("._", "~$"))
+    ) if out_dir.is_dir() else []
+    ppt_files = sorted(
+        p for p in out_dir.iterdir()
+        if p.is_file()
+        and p.suffix.lower() == ".pptx"
+        and not p.name.startswith(("._", "~$"))
+    ) if out_dir.is_dir() else []
+    has_s12 = (out_dir / "12_student_regression_ready.xlsx").is_file()
+
+    milestones = []
+    if has_inspect:
+        milestones.append("0画像 ✓")
+    if has_s1:
+        milestones.append("1拆洗 ✓")
+    if has_s3:
+        milestones.append("3统计 ✓")
+    if has_s4:
+        milestones.append("4历年 ✓")
+    if has_s7:
+        milestones.append("7Tableau ✓")
+    if has_s8_out:
+        milestones.append(f"8图册 ✓ ({len(chart_pngs)} PNG / {len(chart_docs)} Word)")
+    elif stage8_data:
+        milestones.append("8中间表(未出图)")
+    if report_files:
+        milestones.append(f"9报告 ✓ ({len(report_files)})")
+    if ppt_files:
+        milestones.append(f"10PPT ✓ ({len(ppt_files)})")
+    if has_s12:
+        milestones.append("12回归宽表 ✓")
+
     print("\n" + "-" * 50)
-    if reg_xlsx.is_file():
-        print("状态提示：已生成 output/12_student_regression_ready.xlsx，可直接横向合并至 Enrollment/Retention 表建模。")
-    elif tableau.is_file():
-        print("状态提示：已生成 output/7.1tableau.xlsx，可继续运行 survey run --through 8 或 survey reg-prep。")
-    elif (proj / "output" / "0_raw_profile.csv").is_file():
+    if milestones:
+        print("已完成阶段：" + " | ".join(milestones))
+
+    if has_s12:
+        extra = "" if has_s8_out else "（如需分组图表与 Word 图册，也可运行 survey run --through 8）"
+        print(
+            "状态提示：已生成 output/12_student_regression_ready.xlsx，可直接横向合并至 Enrollment/Retention 表建模。"
+            + extra
+        )
+    elif ppt_files:
+        names = "、".join(p.name for p in ppt_files[:3])
+        print(
+            f"状态提示：已完成第 10 步 PPTX 渲染（{names}）。"
+            "如需补充开放题质性解读，请在 src/11qual/11.1_1rawtx.txt 整理后回填第 9/10 步笔记本并重跑 survey run --through 10；"
+            "如需学生级回归宽表，可运行 survey reg-prep。"
+        )
+    elif report_files:
+        names = "、".join(p.name for p in report_files[:3])
+        print(
+            f"状态提示：已完成第 9 步正式报告渲染（{names}）。"
+            "下一步可编辑 src/10ppt/10.1dynamic.ipynb（设 SLIDES = True）运行 survey run --through 10，或运行 survey reg-prep。"
+        )
+    elif has_s8_out:
+        doc_preview = "、".join(p.relative_to(out_dir).as_posix() for p in chart_docs[:3])
+        if len(chart_docs) > 3:
+            doc_preview += f" 等 {len(chart_docs)} 份"
+        doc_part = f"，Word 图册：{doc_preview}" if chart_docs else "（未检测到 Word 图册，可检查 0_8viz.py 中 CHART_DOC）"
+        print(
+            f"状态提示：已完成第 8 步分组图表导出（共 {len(chart_pngs)} 张 PNG{doc_part}）。"
+            "下一步可核对图表后编辑 src/9pdf/9.1_2dynamic.ipynb（设 REPORT_FORMATS）运行 survey run --through 9，"
+            "或运行 survey reg-prep 生成第 12 步回归宽表。"
+        )
+    elif stage8_data:
+        names = "、".join(p.name for p in stage8_data[:3])
+        print(
+            f"状态提示：检测到 data/ 已有第 8 步中间表（{names}），但 output/ 中尚未生成 PNG 图表或 Word 图册。"
+            "请检查第 8.2–8.6 步是否中途报错（或 0_8viz.py 的 CHART_GROUPS / SIG_CHARTS_ONLY 过滤为空），修复后重跑 survey run --through 8。"
+        )
+    elif has_s7:
+        print("状态提示：已生成 output/7.1tableau.xlsx，可继续运行 survey run --through 8（分组图表与 Word 图册）或 survey reg-prep（第 12 步回归准备）。")
+    elif has_s4:
+        print("状态提示：已完成第 4 步历年对齐，可继续运行 survey run --through 7 生成 output/7.1tableau.xlsx。")
+    elif has_s3:
+        print("状态提示：已完成第 3 步百分比计算。如需接入往年数据请配置 src/0.setup/0_4history.py 后运行 survey run --through 4；否则可直接运行 survey run --through 7。")
+    elif has_s1:
+        print("状态提示：已完成第 1 步原始数据拆洗，核对 data/1.2qual.csv、1.2quan.csv 与 *_prep.xlsx 后可运行 survey run --through 3 或 --through 7。")
+    elif has_inspect:
         print("状态提示：已完成原始数据画像，建议完善 src/0.setup/ 后运行 survey check 与 survey run --through 1。")
     else:
         print("状态提示：项目刚初始化，建议放入原始数据后先运行 survey inspect。")

@@ -634,3 +634,60 @@ def test_stage4_history_collision_detection_prompt_and_guards(tmp_path: Path):
     hist_same_yr["group"] = "year:2026"
     with pytest.raises(ValueError, match="YEAR 是否已更新为今年"):
         hf.merge_history_current(cur, hist_same_yr.drop_duplicates(["question", "answer", "group"]))
+def test_project_status_reports_stage8_9_10_12_accurately(tmp_path: Path, capsys):
+    import survey_assess as sa
+
+    proj = tmp_path / "status_proj"
+    (proj / "data").mkdir(parents=True)
+    (proj / "output").mkdir(parents=True)
+
+    # Initialized
+    sa.project_status(proj)
+    out = capsys.readouterr().out
+    assert "survey inspect" in out
+
+    # Stage 7 only
+    (proj / "output" / "7.1tableau.xlsx").write_bytes(b"x")
+    sa.project_status(proj)
+    out = capsys.readouterr().out
+    assert "已生成 output/7.1tableau.xlsx" in out
+    assert "survey run --through 8" in out
+
+    # Partial Stage 8: data/8.1overall_pct.xlsx exists, but output/ has no PNGs or Word chart books yet
+    (proj / "data" / "8.1overall_pct.xlsx").write_bytes(b"x")
+    sa.project_status(proj)
+    out = capsys.readouterr().out
+    assert "已有第 8 步中间表" in out
+    assert "尚未生成 PNG 图表或 Word 图册" in out
+
+    # Full Stage 8: PNG + report_for_overall.docx exist -> should NOT tell user to run --through 8 again!
+    (proj / "output" / "overall").mkdir()
+    (proj / "output" / "overall" / "regular_1_Q1.png").write_bytes(b"png")
+    (proj / "output" / "overall" / "report_for_overall.docx").write_bytes(b"docx")
+    sa.project_status(proj)
+    out = capsys.readouterr().out
+    assert "已完成第 8 步分组图表导出" in out
+    assert "1 张 PNG" in out
+    assert "overall/report_for_overall.docx" in out
+    assert "survey run --through 9" in out
+
+    # Stage 9 report
+    (proj / "output" / "status_proj.pdf").write_bytes(b"pdf")
+    sa.project_status(proj)
+    out = capsys.readouterr().out
+    assert "已完成第 9 步正式报告渲染" in out
+    assert "survey run --through 10" in out
+
+    # Stage 10 PPTX
+    (proj / "output" / "status_proj.pptx").write_bytes(b"pptx")
+    sa.project_status(proj)
+    out = capsys.readouterr().out
+    assert "已完成第 10 步 PPTX 渲染" in out
+    assert "11.1_1rawtx.txt" in out
+
+    # Stage 12 regression ready
+    (proj / "output" / "12_student_regression_ready.xlsx").write_bytes(b"xlsx")
+    sa.project_status(proj)
+    out = capsys.readouterr().out
+    assert "output/12_student_regression_ready.xlsx" in out
+    assert "8图册 ✓" in out and "12回归宽表 ✓" in out
