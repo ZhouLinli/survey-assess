@@ -839,3 +839,89 @@ def test_history_prep_crosstab_error_prep_and_group_compare_prep(tmp_path: Path)
     assert g_diag.iloc[0]["flag"] == "WARN: UNMATCHED_TEST_GROUPS"
     assert "Class" in g_diag.iloc[0]["suggestion"]
     assert (g_diag["flag"] == "INFO: INSUFFICIENT_UNMASKED_SUBGROUPS").any()
+
+
+def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: Path, capsys):
+    import survey_assess as sa
+
+    proj = sa.new_project("2026_transparent_ux", year=2026, dest=tmp_path)
+    n = 30
+    ppids = [f"P0000{300 + i}" for i in range(n)]
+
+    pd.DataFrame({
+        "Institution ID": ppids,
+        "How many faculty or staff members do you know well enough to ask for advice?": (
+            ["None", "1", "2", "3", "4 or more"] * 6
+        ),
+        "Campus belonging": ["Strongly Agree"] * 18 + ["Disagree"] * 12,
+        "First gen status": ["First-gen"] * 15 + ["Continuing-gen"] * 15,
+        "Other (please specify):Campus services": ["Other (please specify)", None] * 15,
+    }).to_excel(proj / "data" / "raw.xlsx", index=False)
+
+    pd.DataFrame({
+        "Banner Person Key": ppids,
+        "First Name": [f"Stu{i}" for i in range(n)],
+        "Class Level": ["FR"] * 15 + ["SR"] * 15,
+        "Res Comm": ["R"] * 15 + ["C"] * 15,
+        "Primary Major": ["Finance"] * 20 + ["Quantum Astrobiology"] * 10,
+    }).to_excel(proj / "data" / "population_2026.xlsx", index=False)
+
+    fp = proj / "src" / "0.setup" / "0_0filepath.py"
+    fp.write_text(fp.read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"), encoding="utf-8")
+
+    # 1) Run through 3 -> must print Post-Run Review Summary with auto decisions, edit locations, prep checklist & next step!
+    capsys.readouterr()
+    sa.run_pipeline(proj, through=3)
+    run3_out = capsys.readouterr().out
+    assert "运行审阅摘要" in run3_out
+    assert "本次自动/动态识别明细" in run3_out
+    assert "Banner Person Key->ppid" in run3_out
+    assert "0_2population.py" in run3_out
+    assert "2.1_1_0pop_prep.xlsx" in run3_out
+    assert "2.3_0crosstab_gp_prep.xlsx" in run3_out
+    assert "下一步建议" in run3_out
+    assert (proj / "data" / "0_last_run_audit.json").is_file()
+
+    # 2) Run `survey status` -> must display last auto-decision summary + live *_prep.xlsx review dashboard!
+    capsys.readouterr()
+    assert sa.project_status(proj) == 0
+    st_out = capsys.readouterr().out
+    assert "[最近一次运行动态识别摘要]" in st_out
+    assert "[重点核查清单 — data/*_prep.xlsx]" in st_out
+    assert "data/2.1_1_0pop_prep.xlsx" in st_out
+    assert "未映射专业" in st_out
+    assert "data/2.3_0crosstab_gp_prep.xlsx" in st_out
+    assert "src/0.setup/0_2population.py" in st_out
+
+    # 3) Run through 7 -> also logs natural bucket ordering (5.3) & auto TEST_GROUPS (7.1)
+    capsys.readouterr()
+    sa.run_pipeline(proj, through=7)
+    run7_out = capsys.readouterr().out
+    assert "计数/区间题自动自然排序" in run7_out
+    assert "TEST_GROUPS (auto)" in run7_out
+    assert "0_7tableau.py" in run7_out
+
+    # 4) Failure guidance: introduce an explicit duplicate POP_RENAME collision -> fails at 2.1_1 with exact prep file guidance!
+    pop_cfg = proj / "src" / "0.setup" / "0_2population.py"
+    pop_cfg.write_text(
+        pop_cfg.read_text(encoding="utf-8").replace(
+            "POP_RENAME = {}",
+            'POP_RENAME = {"Class Level": "curriculum", "Primary Major": "curriculum"}',
+        ),
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+    with pytest.raises(ValueError, match="2.1_1_0pop_prep.xlsx"):
+        sa.run_pipeline(proj, through=3)
+    fail_out = capsys.readouterr().out
+    assert "请先打开诊断表：data/2.1_1_0pop_prep.xlsx" in fail_out
+    assert "ERROR: DUPLICATE_POP_COLUMN" in fail_out
+    assert "修改位置：src/0.setup/0_2population.py" in fail_out
+
+    # `survey status` after failure also clearly shows failed step & ERROR in prep checklist
+    capsys.readouterr()
+    sa.project_status(proj)
+    fail_st_out = capsys.readouterr().out
+    assert "失败中断" in fail_st_out
+    assert "2.add_var/2.1_1pop_gp.py" in fail_st_out
+    assert "ERROR" in fail_st_out

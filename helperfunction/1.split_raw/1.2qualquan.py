@@ -237,3 +237,15 @@ def run_split_qualquan(p):
     p.record("1.2quan.csv", p.df)
     from helperfunction import numeric_candidates
     p.record("3.0numeric_candidates.csv", numeric_candidates(p.df, p.protect))
+
+    if hasattr(p, "add_note"):
+        auto_qual = diag.loc[diag["flag"].eq("INFO: AUTO_QUAL"), "column"].tolist()
+        if auto_qual:
+            preview = ", ".join(repr(c) for c in auto_qual[:4]) + (f" 等共 {len(auto_qual)} 列" if len(auto_qual) > 4 else "")
+            p.add_note(
+                "1.2",
+                "开放题/Please specify 自动分流",
+                f"自动归入 1.2qual.csv 共 {len(auto_qual)} 列（{preview}），剩余定量表 {p.df.shape[1]} 列",
+                review_file="data/1.2_0qualquan_prep.xlsx",
+                edit_where="src/0.setup/0_1.2name_qual.py (误入 qual 加 QUANT_COLUMNS，漏判加 QUAL_COLUMNS)",
+            )

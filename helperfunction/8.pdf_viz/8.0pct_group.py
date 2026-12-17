@@ -146,3 +146,12 @@ def run_select_chart_data(p, min_count, min_points, exclude_question):
         filename = {"year": "8.1group_pct.xlsx", "overall": "8.1overall_pct.xlsx"}.get(folder, f"8.0pct_{folder}.xlsx")
         p.chart_sets[folder] = p.record(filename, data)
         p.images[folder] = []
+    if hasattr(p, "add_note") and p.chart_sets:
+        folders_txt = ", ".join(f"output/{f}/" for f in p.chart_sets.keys())
+        sig_note = f"；SIG_CHARTS_ONLY={list(getattr(p, 'SIG_CHARTS_ONLY', ()) or ())}" if sig_only_norms else ""
+        p.add_note(
+            "8.0",
+            "分组图册自动发现与筛选",
+            f"本次导出 {len(p.chart_sets)} 套分组图册 ({folders_txt}){sig_note}",
+            edit_where="src/0.setup/0_8viz.py (CHART_GROUPS / AUTO_CHART_DEMO_GROUPS / SIG_CHARTS_ONLY / CHART_DOC)",
+        )

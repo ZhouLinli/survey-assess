@@ -280,3 +280,25 @@ def run_test_groups(p):
 
     use_fisher = getattr(p, "USE_FISHER_FALLBACK", USE_FISHER_FALLBACK)
     p.table = p.record("7.1_1sigtest.xlsx", test_groups(p.table, p.TEST_GROUPS, use_fisher))
+
+    if hasattr(p, "add_note") and not diag.empty:
+        tested_secs = diag.loc[diag["in_test_groups"].eq(True) & diag["total_subgroups"].gt(0), "display_label"].tolist()
+        unmatched_n = int(diag["flag"].str.startswith("WARN: UNMATCHED_").sum())
+        chi_n = int(p.table["test_method"].eq("chi2").sum()) if "test_method" in p.table.columns else 0
+        fisher_n = int(p.table["test_method"].isin(["fisher_exact", "fisher_mc"]).sum()) if "test_method" in p.table.columns else 0
+        masked_n = int(p.table["percent_txt"].astype(str).eq("masked").sum()) if "percent_txt" in p.table.columns else 0
+        mode_tag = "auto" if isinstance(getattr(p, "TEST_GROUPS", None), str) else "显式配置"
+        detail = (
+            f"TEST_GROUPS ({mode_tag}) 生效分组=[{', '.join(tested_secs) or '无'}]；"
+            f"chi2={chi_n}行、Fisher回退={fisher_n}行、隐私掩码={masked_n}行"
+        )
+        if unmatched_n:
+            detail += f"；⚠ {unmatched_n} 项分组配置未命中"
+        p.add_note(
+            "7.1",
+            "分组显著性检验与展示标签",
+            detail,
+            review_file="data/7.1_0group_compare_prep.xlsx & output/7.1tableau.xlsx",
+            edit_where="src/0.setup/0_7tableau.py (TEST_GROUPS / PRACTICAL_GROUPS / GROUP_LABELS / MASK_N)",
+            severity="warn" if unmatched_n else "info",
+        )

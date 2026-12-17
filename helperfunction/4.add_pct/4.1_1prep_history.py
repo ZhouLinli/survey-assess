@@ -442,6 +442,14 @@ def run_prep_history(p):
         p.HISTORY_FILE = hist_file
         if hist_file:
             print(f" [自动发现历史表: {hist_file}]", end="", flush=True)
+    if not p.HISTORY_FILE:
+        if hasattr(p, "add_note") and hist_file is None:
+            p.add_note(
+                "4.1",
+                "往年历史表自动发现",
+                "HISTORY_FILE='auto' 在 data/ 下未发现 history*/prior*/prev* 文件，已自动跳过历史对比",
+                edit_where="如需历史趋势，把去年 data/4.3merged.csv 改名 history_2025.csv 拖入 data/，或在 src/0.setup/0_4history.py 设置 HISTORY_FILE",
+            )
     if p.HISTORY_FILE:
         raw_hist = p.read(p.HISTORY_FILE)
         diag = diagnose_history_prep(
@@ -468,3 +476,15 @@ def run_prep_history(p):
             ),
         )
         p.record("4.1_1prep_qa_map.csv", p.history[["history_qa"]].drop_duplicates())
+        if hasattr(p, "add_note"):
+            yrs = sorted(p.history["group"].astype(str).str.removeprefix("year:").unique().tolist())
+            lay_row = diag.loc[diag["check_item"].eq("history_layout"), "metric_value"].tolist()
+            lay_txt = lay_row[0] if lay_row else str(p.HISTORY_LAYOUT)
+            p.add_note(
+                "4.1",
+                "历史数据加载与年份筛选",
+                f"文件={p.HISTORY_FILE}；{lay_txt}；保留年份={yrs}",
+                review_file="data/4.1_1_0history_prep.xlsx",
+                edit_where="src/0.setup/0_4history.py (HISTORY_FILE / HISTORY_LAYOUT / HISTORY_RECENT_YEARS / HISTORY_EXCLUDE_YEARS)",
+                severity="warn" if diag["flag"].str.startswith(("ERROR:", "WARN:")).any() else "info",
+            )

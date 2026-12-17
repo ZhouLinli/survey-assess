@@ -952,6 +952,13 @@ def run_prepare_population(p):
         p.POP_FILE = pop_file
         auto_discovered_pop = bool(pop_file)
     if not pop_file:
+        if hasattr(p, "add_note") and isinstance(getattr(p, "POP_FILE", None), str) is False:
+            p.add_note(
+                "2.1",
+                "人口名册自动发现",
+                "POP_FILE='auto' 在 data/ 下未发现 population*/roster* 文件，已自动跳过名册合并",
+                edit_where="如需分组对比，把名册命名为 population_*.xlsx 拖入 data/，或在 src/0.setup/0_2population.py 填写 POP_FILE",
+            )
         return
 
     lookup_file = getattr(p, "LOOKUP_FILE", None)
@@ -1003,14 +1010,47 @@ def run_prepare_population(p):
     p.pop = p.record("2.1_1pop_gp.csv", pop_df)
 
     demo_cols = [c.removeprefix("demo_") for c in pop_df.columns if c.startswith("demo_")]
+    key_rows = col_audit_df.loc[col_audit_df["detected_role"].eq("ppid_key")]
+    key_raw = key_rows["raw_column"].iloc[0] if not key_rows.empty else eff_key
+    auto_map_pairs = [
+        f"{r['raw_column']}->{r['renamed_to']}"
+        for _, r in col_audit_df.loc[col_audit_df["included_in_pop_columns"].eq(True)].iterrows()
+    ]
+    pii_skipped = col_audit_df.loc[col_audit_df["detected_role"].eq("skipped_pii"), "raw_column"].tolist()
+    sem_skipped = col_audit_df.loc[col_audit_df["detected_role"].eq("skipped_semantic_duplicate"), "raw_column"].tolist()
+
     notes = []
     if auto_discovered_pop:
         notes.append(f"自动发现名册: {pop_file}")
     if not getattr(p, "POP_COLUMNS", None) and demo_cols:
-        notes.append(f"自动识别分组: {', '.join(demo_cols)}")
+        notes.append(f"主键 {key_raw}->{eff_key}；自动识别分组: {', '.join(demo_cols)}")
     if not unmapped_df.empty:
         notes.append(
             f"发现 {len(unmapped_df)} 个未映射专业(含猜测学院) -> 详见 data/2.1_1_0pop_prep.xlsx [Unmapped_Majors]"
         )
     if notes:
         print(f" [{'；'.join(notes)}]", end="", flush=True)
+
+    if hasattr(p, "add_note"):
+        detail_parts = [
+            f"名册={pop_file}" + (" (auto发现)" if auto_discovered_pop else ""),
+            f"主键={key_raw}->{eff_key}",
+            f"并入分组({len(demo_cols)})=[{', '.join(demo_cols)}]",
+        ]
+        if auto_map_pairs:
+            detail_parts.append(f"列映射={', '.join(auto_map_pairs[:6])}" + ("..." if len(auto_map_pairs) > 6 else ""))
+        if pii_skipped:
+            detail_parts.append(f"已自动跳过 PII {len(pii_skipped)} 列 ({', '.join(pii_skipped[:3])})")
+        if sem_skipped:
+            detail_parts.append(f"已跳过重名语义列 ({', '.join(sem_skipped[:3])})")
+        if not unmapped_df.empty:
+            um_preview = ", ".join(unmapped_df.iloc[:, 0].astype(str).head(3).tolist())
+            detail_parts.append(f"未映射专业 {len(unmapped_df)} 个（如 {um_preview}，已猜测学院见 [Unmapped_Majors]）")
+        p.add_note(
+            "2.1",
+            "名册动态识别与专业映射",
+            "；".join(detail_parts),
+            review_file="data/2.1_1_0pop_prep.xlsx",
+            edit_where="src/0.setup/0_2population.py (POP_FILE / POP_KEY / POP_RENAME / POP_COLUMNS / POP_VALUES) 或 local_overrides/major_to_school.xlsx",
+            severity="warn" if not unmapped_df.empty else "info",
+        )

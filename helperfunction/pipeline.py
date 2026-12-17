@@ -177,6 +177,11 @@ BUILTIN_RUNNERS = {
 class Project(SimpleNamespace):
     """单次执行的项目配置与中间表。各步骤均接收同一个 Project 实例。"""
 
+    def add_note(self, stage, title, detail, review_file=None, edit_where=None, severity="info"):
+        """记录本步的动态/自动识别决策，供运行后审阅摘要与 survey status 透明展示。"""
+        from .run_summary import add_run_note
+        add_run_note(self, stage, title, detail, review_file=review_file, edit_where=edit_where, severity=severity)
+
     def read(self, filename, sheet=0, preserve_answers=False):
         """步骤 1/2/4 的输入。相对文件名从本项目 data 查找，也支持绝对路径或 ~ 路径；保留前导零与有效答案 'None'。"""
         if not filename:
@@ -284,7 +289,7 @@ def main(project):
         print("\n".join(ordered))
         return
 
-    p = Project(tables=[], output=project / "output")
+    p = Project(tables=[], output=project / "output", run_notes=[])
     for relative in [
         '0.setup/0_1.1kept_col.py',
         '0.setup/0_1.2name_qual.py',
@@ -331,16 +336,22 @@ def main(project):
 
     t_all = time.perf_counter()
     total = len(planned)
+    from .run_summary import print_failure_guidance, print_post_run_summary
+
     for idx, relative in enumerate(planned, 1):
         t0 = time.perf_counter()
         print(f"[{idx:02d}/{total:02d}] {relative}", end="", flush=True)
         try:
             mode = _execute_step(project, relative, p)
-        except Exception:
+        except Exception as exc:
             print(f"  ✗ 失败（{time.perf_counter() - t0:.2f}s）", flush=True)
-            print(f"\n[ERROR] 流水线在步骤 {relative} 中断。请先核对上方报错与该步输入检查表。", flush=True)
+            print_failure_guidance(
+                project, p, relative, exc, args.through, args.only_reg_prep, idx - 1, time.perf_counter() - t_all
+            )
             raise
         tag = " [local]" if mode == "local" else ""
         print(f"  ✓ ({time.perf_counter() - t0:.2f}s){tag}", flush=True)
 
-    print(f"\n=== 流水线完成：共 {total} 步，总耗时 {time.perf_counter() - t_all:.2f}s ===", flush=True)
+    elapsed_all = time.perf_counter() - t_all
+    print(f"\n=== 流水线完成：共 {total} 步，总耗时 {elapsed_all:.2f}s ===", flush=True)
+    print_post_run_summary(project, p, args.through, args.only_reg_prep, total, elapsed_all)

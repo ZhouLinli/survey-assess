@@ -213,7 +213,14 @@ def diagnose_select_columns(
 def run_select_col_prep(p):
     """由流水线在 1.1select_col.py 之前自动调用，导出 data/1.1_0select_col_prep.xlsx。"""
     extra_prot = list(getattr(p, "PROTECTED", ()))
-    if getattr(p, "POP_FILE", None) and getattr(p, "SURVEY_KEY", None):
+    pop_f = getattr(p, "POP_FILE", None)
+    if isinstance(pop_f, str) and pop_f.strip().lower() == "auto":
+        from helperfunction import discover_auto_pop_file
+        try:
+            pop_f = discover_auto_pop_file(p.PROJECT, raw_file=getattr(p, "RAW_FILE", None))
+        except ValueError:
+            pop_f = "auto"
+    if pop_f and getattr(p, "SURVEY_KEY", None):
         extra_prot.append(p.SURVEY_KEY)
     diag = diagnose_select_columns(
         p.df,
@@ -232,3 +239,25 @@ def run_select_col_prep(p):
     n_err = int(diag["flag"].str.startswith("ERROR:").sum())
     if n_err:
         print(f" [发现 {n_err} 处裁列配置错误 -> 详见 data/1.1_0select_col_prep.xlsx]", end="", flush=True)
+
+    if hasattr(p, "add_note"):
+        auto_ppid_rows = diag.loc[diag["action"].eq("auto_detected_ppid"), "raw_column"].tolist()
+        meta_drops = diag.loc[diag["action"].eq("auto_dropped_metadata"), "raw_column"].tolist()
+        id_drops = diag.loc[diag["action"].eq("auto_dropped_redundant_id"), "raw_column"].tolist()
+        parts = []
+        if auto_ppid_rows:
+            parts.append(f"自动识别主键 {auto_ppid_rows[0]!r} -> {p.ID!r}")
+        if meta_drops:
+            preview = ", ".join(meta_drops[:4]) + (f" 等{len(meta_drops)}列" if len(meta_drops) > 4 else "")
+            parts.append(f"自动剔除平台元数据 {len(meta_drops)} 列 ({preview})")
+        if id_drops:
+            preview = ", ".join(id_drops[:4]) + (f" 等{len(id_drops)}列" if len(id_drops) > 4 else "")
+            parts.append(f"自动剔除多余 ID/个资 {len(id_drops)} 列 ({preview})")
+        if parts:
+            p.add_note(
+                "1.1",
+                "裁列与主键识别",
+                "；".join(parts),
+                review_file="data/1.1_0select_col_prep.xlsx",
+                edit_where="src/0.setup/0_1.1kept_col.py (RENAME / KEEP / EXCLUDE / PPID_VALUE_PATTERN)",
+            )

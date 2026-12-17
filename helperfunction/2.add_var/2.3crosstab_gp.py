@@ -376,3 +376,28 @@ def run_crosstab_gp(p):
                 if high_only:
                     print(f"      # 如只想作分组、不想再单独作为一道问卷题出图，同时加入：SKIP_QUESTIONS = {high_only!r}")
                     print('      # 或直接设 GROUP_COLUMNS = "auto" 自动启用全部未与名册重复的高置信候选列')
+
+    if hasattr(p, "add_note") and prep_df is not None:
+        sugg_cols = prep_df.loc[prep_df["flag"].str.startswith("SUGGEST:"), "column"].tolist() if not prep_df.empty else []
+        cov_cols = prep_df.loc[prep_df["flag"].eq("INFO: COVERED_BY_ROSTER"), "column"].tolist() if not prep_df.empty else []
+        if is_auto_mode:
+            detail = f"GROUP_COLUMNS='auto' 已自动启用 {active_cols}" if active_cols else "GROUP_COLUMNS='auto' 未发现需新增的高置信问卷人口列"
+            sev = "info"
+        elif sugg_cols:
+            detail = f"发现 {len(sugg_cols)} 个问卷内候选分组列 {sugg_cols}（未启用，已跳过名册重复列 {cov_cols}）"
+            sev = "suggest"
+        elif active_cols:
+            detail = f"已按配置启用问卷内分组列 {active_cols}"
+            sev = "info"
+        else:
+            detail = ""
+            sev = "info"
+        if detail:
+            p.add_note(
+                "2.3",
+                "问卷内分组列（GROUP_COLUMNS）",
+                detail,
+                review_file="data/2.3_0crosstab_gp_prep.xlsx",
+                edit_where="src/0.setup/0_2population.py (GROUP_COLUMNS / SKIP_QUESTIONS)",
+                severity=sev,
+            )

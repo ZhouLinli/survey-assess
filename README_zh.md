@@ -261,6 +261,8 @@ survey run --through 1    # Step 1：拆洗、分流、自动剥离 HTML & 非�
 survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全部百分比计算（不含历史数据）
 ```
 
+> **全流程透明可审阅**：每次执行 `survey run --through X` 结束（或报错中断）都会自动打印**运行审阅摘要**——逐项列出本次所有动态/自动识别结果（如自动发现的名册/历史文件、`ppid` 与人口列映射、开放题分流、计数题保护与自然排序、自动检验分组）、**如需修改应改哪个文件哪个变量**、以及标有 `ERROR`/`WARN`/`SUGGEST` 的 `data/*_prep.xlsx` 核查清单与下一步命令；随时运行 **`survey status`** 也可回看这份动态识别摘要与全部 `*_prep.xlsx` 核查状态。
+>
 > **内置双保险**：① Step 1.3 自动剥离单元格 HTML 标签（如 `<strong>Not Applicable</strong>`）并自适应将 `Not Applicable` / `N/A` / `Does not apply` / `Prefer not to say` / `Don't know` / `Unsure` 等非实质选项转 `NA` 移出分母（同时保护 `"None"`、`"No"`、`"Never"`、`"0"` 与 5 点量表 `"Neutral"` 留在分母中，并自动保护 `How many...` 计数/数量分段题如 `None / 1 / 2 / 3 / 4 or more` 不被误折叠为二元且在 Step 5.3 自动按自然数值升序排布）；② 每个关键步骤前自动在 `data/` 写入 **`*_prep.xlsx` 诊断核查表**（`ERROR` 置顶 + 可复制修复建议）。
 
 <details>
@@ -391,7 +393,7 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 ```bash
 survey run --through 7    # Step 5–7：排序、格式化并产出 output/7.1tableau.xlsx（掩码 + Wilson 95% CI + Fisher 回退）
 survey run --through 8    # Step 8：导出各分组 PNG + Word 图册，并自动预备 Step 9/10 报告初稿与 AI 提示词
-survey status             # 随时查看已完成阶段、产出文件与下一步建议
+survey status             # 随时查看已完成阶段、最近动态识别摘要、待核查 *_prep.xlsx 与下一步建议
 ```
 
 - **Step 8 一键产出全部可视化与报告起跑包**（默认已开 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`）：

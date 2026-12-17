@@ -67,7 +67,8 @@ def rank_answers(table, project_order=()):
         if key not in priority_rank:
             priority_rank[key] = idx
 
-    for _, rows in out.groupby(["section", "question"], sort=False):
+    natural_sorted_questions = []
+    for (_, q_name), rows in out.groupby(["section", "question"], sort=False):
         present = list(rows.answer.unique())
         overall = rows.loc[rows.group.eq("overall")].sort_values("percent", ascending=False, kind="stable")
 
@@ -78,6 +79,7 @@ def rank_answers(table, project_order=()):
             natural_ordered = sorted(parsed_vals, key=lambda v: bucket_keys[v])
             leftovers = [v for v in [*overall.answer, *present] if v not in natural_ordered]
             ranked = dict.fromkeys([*natural_ordered, *leftovers])
+            natural_sorted_questions.append((str(q_name), list(ranked.keys())))
         else:
             matched = sorted(
                 [v for v in present if str(v).strip().casefold() in priority_rank],
@@ -85,9 +87,20 @@ def rank_answers(table, project_order=()):
             )
             ranked = dict.fromkeys([*matched, *overall.answer, *present])
         out.loc[rows.index, "ans_num"] = rows.answer.map({v: i for i, v in enumerate(ranked, 1)})
+    out.attrs["natural_sorted_questions"] = natural_sorted_questions
     return out
 
 
 def run_rank_answers(p):
     """由项目 src/5.order/5.3ans_num.py 调用。p 为本次项目状态。"""
-    p.table = p.record("5.3ans_num.xlsx", rank_answers(p.table, p.ANSWER_ORDER))
+    ranked = rank_answers(p.table, p.ANSWER_ORDER)
+    nat_qs = ranked.attrs.get("natural_sorted_questions", [])
+    if hasattr(p, "add_note") and nat_qs:
+        preview = "；".join(f"{q[:35]} ({' → '.join(vals[:5])})" for q, vals in nat_qs[:3])
+        p.add_note(
+            "5.3",
+            "计数/区间题自动自然排序",
+            f"共 {len(nat_qs)} 题按自然数值升序排布：{preview}",
+            edit_where="如需自定义顺序，编辑 src/0.setup/0_5.1nameOrder_sec.py (ANSWER_ORDER)",
+        )
+    p.table = p.record("5.3ans_num.xlsx", ranked)

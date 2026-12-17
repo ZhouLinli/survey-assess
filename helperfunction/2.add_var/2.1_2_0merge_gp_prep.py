@@ -228,5 +228,22 @@ def run_merge_gp_prep(p):
         diag = diagnose_merge_gp(p.df, p.pop, p.SURVEY_KEY, p.POP_KEY, p.EMAIL_KEY)
         p.record("2.1_2_0merge_gp_prep.xlsx", diag)
         n_err = int(diag["flag"].str.startswith("ERROR:").sum())
+        n_warn = int(diag["flag"].str.startswith("WARN:").sum())
         if n_err:
             print(f" [发现 {n_err} 处名册合并冲突 -> 详见 data/2.1_2_0merge_gp_prep.xlsx]", end="", flush=True)
+        if hasattr(p, "add_note"):
+            rate_row = diag.loc[diag["check_item"].eq("survey_roster_match_rate")]
+            fmt_row = diag.loc[diag["check_item"].eq("key_format_normalization")]
+            parts = []
+            if not rate_row.empty:
+                parts.append(f"匹配率 {rate_row.iloc[0]['metric_value']} ({rate_row.iloc[0]['flag']})")
+            if not fmt_row.empty:
+                parts.append(str(fmt_row.iloc[0]["metric_value"]))
+            p.add_note(
+                "2.1",
+                "名册主键合并质量",
+                "；".join(parts) if parts else "名册合并检查完成",
+                review_file="data/2.1_2_0merge_gp_prep.xlsx",
+                edit_where="src/0.setup/0_2population.py (POP_KEY / SURVEY_KEY / EMAIL_KEY / POP_RENAME)",
+                severity="warn" if (n_err or n_warn) else "info",
+            )

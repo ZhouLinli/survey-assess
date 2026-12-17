@@ -856,4 +856,21 @@ def run_recode_value(p):
             flush=True,
         )
 
+    if hasattr(p, "add_note"):
+        cnt_cols = audit_df.loc[audit_df["role"].eq("count_distribution"), "column"].tolist()
+        parts = [f"Auto-NA 移出分母 {n_auto_na} 格"]
+        if cnt_cols:
+            preview = ", ".join(repr(c) for c in cnt_cols[:3]) + (f" 等{len(cnt_cols)}题" if len(cnt_cols) > 3 else "")
+            parts.append(f"自动保护计数/分段题 {len(cnt_cols)} 题不被二元折叠（{preview}）")
+        if n_err or n_warn:
+            parts.append(f"审计标记 {n_err} ERROR / {n_warn} WARN（已生成 data/1.3_0ai_recode_prompt.txt）")
+        p.add_note(
+            "1.3",
+            "重编码与 Auto-NA 审计",
+            "；".join(parts),
+            review_file="data/1.3_0recode_prep.xlsx",
+            edit_where="src/0.setup/0_1.3recode_options.py (RECODE_MAP_FILE / RECODE_EXCLUDE / NA_KEEP_VALUES) 或 local_overrides/recode_map.xlsx",
+            severity="warn" if (n_err or n_warn) else "info",
+        )
+
     p.df = p.record("1.3recode_value.csv", recoded)

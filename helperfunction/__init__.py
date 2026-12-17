@@ -307,6 +307,12 @@ _MODULES['discover_auto_history_file'] = '4.add_pct/4.1_1prep_history.py'
 _MODULES['diagnose_history_prep'] = '4.add_pct/4.1_1prep_history.py'
 _MODULES['diagnose_group_comparison'] = '7.tableau/7.1_1sigtest.py'
 
+# 运行后审阅摘要与前置诊断表扫描
+_MODULES['PREP_REGISTRY'] = 'run_summary.py'
+_MODULES['scan_prep_diagnostics'] = 'run_summary.py'
+_MODULES['load_last_run_audit'] = 'run_summary.py'
+_MODULES['print_post_run_summary'] = 'run_summary.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

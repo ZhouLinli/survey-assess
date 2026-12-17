@@ -261,6 +261,8 @@ survey run --through 1    # Step 1: clean, split, strip HTML & non-substantive N
 survey run --through 3    # Step 2–3: roster merge, derived vars & all current-year percentages (before history)
 ```
 
+> **Full Dynamic Transparency & Reviewability:** Every `survey run --through X` (on completion or failure) prints a structured **Post-Run Review Summary** listing every automatic/dynamic decision made (auto-discovered roster/history files, `ppid` & demographic column mappings, open-ended routing, protected count distributions & natural bucket sorting, auto-tested groups), **exactly which config file & variable to edit if an auto-choice needs overriding**, a live `data/*_prep.xlsx` audit checklist (`ERROR`/`WARN`/`SUGGEST`), and your recommended next command. Run **`survey status`** anytime to inspect the saved audit summary and live `*_prep.xlsx` checklist.
+>
 > **Built-In Safeguards:** ① Step 1.3 automatically strips cell HTML tags (e.g., `<strong>Not Applicable</strong>`) and converts non-substantive options (`Not Applicable`, `N/A`, `Does not apply`, `Prefer not to say`, `Don't know`, `Unsure`, etc.) to `NA` so they never inflate denominators—while preserving substantive answers (`"None"`, `"No"`, `"Never"`, `"0"`, and 5-point `"Neutral"`), protecting count/bucket distributions like `None / 1 / 2 / 3 / 4 or more` from accidental binary recoding, and auto-sorting numeric/range buckets in natural ascending order in Step 5.3. ② Before every high-risk step, `survey-assess` writes a **`data/*_prep.xlsx` diagnostic workbook** (`ERROR` rows sorted to the top with copy-pasteable fixes).
 
 <details>
@@ -393,7 +395,7 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 ```bash
 survey run --through 7    # Step 5–7: order, format & export output/7.1tableau.xlsx (masked + Wilson 95% CI + Fisher fallback)
 survey run --through 8    # Step 8: export grouped PNGs + Word chart books + auto-generate Step 9/10 report draft & AI prompts
-survey status             # Check completed milestones, generated deliverables & next recommended step
+survey status             # Inspect completed milestones, last auto-decision audit, *_prep.xlsx checklist & next step
 ```
 
 - **What Step 8 produces automatically** (`CHARTS = True`, `AUTO_CHART_DEMO_GROUPS = True`, `CHART_DOC = True` by default):

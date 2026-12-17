@@ -55,3 +55,16 @@ def run_classify_questions(p):
              **dict.fromkeys(p.NUMERIC, "numeric"), **dict.fromkeys(p.groups, "group"), p.ID: "id"}
     audit = [(col, roles.get(col, "excluded"), options.get(col, "")) for col in p.df]
     p.record("3.0_1question_roles.csv", pd.DataFrame(audit, columns=["column", "role", "multi_question"]))
+    if hasattr(p, "add_note"):
+        auto_multi = [q for q in p.multi if q not in (getattr(p, "MULTI", None) or {})]
+        grp_names = [g.removeprefix("demo_") for g in p.groups]
+        parts = [f"单选 {len(p.single)} 题、多选 {len(p.multi)} 组、数值 {len(p.NUMERIC)} 题、分组 {len(p.groups)} 个 ({', '.join(grp_names) or '无'})"]
+        if auto_multi:
+            parts.append(f"其中 AUTO_OPTIONS 自动归并多选题 {len(auto_multi)} 组 ({', '.join(auto_multi[:3])})")
+        p.add_note(
+            "3.0",
+            "题型与分组角色自动分类",
+            "；".join(parts),
+            review_file="data/3.0_1question_roles.csv & data/3.0_0setup_prep.xlsx",
+            edit_where="src/0.setup/0_3.0setup_questions.py (MULTI / NUMERIC / AUTO_OPTIONS) 或 0_2population.py (SKIP_QUESTIONS)",
+        )
