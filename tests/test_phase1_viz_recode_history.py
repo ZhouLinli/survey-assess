@@ -269,3 +269,49 @@ def test_history_years_all_shown_by_default_and_filterable(tmp_path: Path):
     assert years_in_chart == ["2022", "2023", "2024", "2025", "2026"]
     _, _, rows_df = p_obj.chart_jobs["year"][0]
     assert sorted(rows_df.attrs["year_colors"].keys()) == ["2022", "2023", "2024", "2025", "2026"]
+def test_frequency_answer_order_and_explicit_custom_palette_on_non_year_charts():
+    import altair as alt
+    import helperfunction as hf
+
+    # 1) Daily -> Once a week -> Monthly -> Rarely -> Never must be strictly ordered (no earlier 'monthly' clobbering!)
+    tbl = pd.DataFrame({
+        "section": ["1.Freq"] * 5,
+        "question": ["Shuttle usage"] * 5,
+        "answer": ["Monthly", "Never", "Once a week", "Rarely", "Daily"],
+        "group": ["overall"] * 5,
+        "percent": [0.20, 0.15, 0.30, 0.10, 0.25],
+    })
+    ranked = hf.rank_answers(tbl).sort_values("ans_num")
+    assert list(ranked["answer"]) == ["Daily", "Once a week", "Monthly", "Rarely", "Never"]
+
+    # 2) Non-Year regular_chart & numeric_chart MUST bind explicit custom palette in exact order (no Tableau10 defaults)
+    reg_df = pd.DataFrame({
+        "question": ["Shuttle usage"] * 2,
+        "answer": ["Daily", "Daily"] if hasattr(alt, "YOffset") else ["Daily", "Monthly"],
+        "group_sec": ["Class Level"] * 2 if hasattr(alt, "YOffset") else ["Overall"] * 2,
+        "group_detail": ["Freshman", "Senior"] if hasattr(alt, "YOffset") else ["Overall", "Overall"],
+        "group_detail_num": [1, 2] if hasattr(alt, "YOffset") else [1, 1],
+        "ans_num": [1, 1] if hasattr(alt, "YOffset") else [1, 2],
+        "total_n": [80, 90] if hasattr(alt, "YOffset") else [100, 100],
+        "percent": [0.40, 0.25] if hasattr(alt, "YOffset") else [0.40, 0.25],
+        "percent_txt": ["40%", "25%"],
+    })
+    spec = hf.regular_chart(reg_df).to_dict()
+    bar_color = spec["layer"][0]["encoding"].get("color") or spec.get("encoding", {}).get("color")
+    assert bar_color["scale"]["range"][0] == "#B2BEB5"
+    if hasattr(alt, "YOffset"):
+        assert bar_color["scale"]["range"] == ["#B2BEB5", "#69b3e7"]
+
+    num_df = pd.DataFrame({
+        "question": ["Study hours"],
+        "answer": ["Mean"],
+        "group_sec": ["Overall"],
+        "group_detail": ["Overall"],
+        "group_detail_num": [1],
+        "total_n": [95],
+        "percent": [14.5],
+        "percent_txt": ["14.5"],
+    })
+    nspec = hf.numeric_chart(num_df).to_dict()
+    ncolor = nspec["layer"][0]["encoding"].get("color") or nspec.get("encoding", {}).get("color")
+    assert ncolor["scale"]["range"] == ["#B2BEB5"]

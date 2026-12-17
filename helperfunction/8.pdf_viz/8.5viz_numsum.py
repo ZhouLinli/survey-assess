@@ -1,12 +1,12 @@
 import altair as alt
 import pandas as pd
 
-_FALLBACK_PALETTE = ["#B2BEB5", "#69b3e7", "#13294b", "#fcb53b", "#da291c", "#bcbd22", "#5c88da", "#641F45"]
+_CUSTOM_PALETTE = ["#B2BEB5", "#69b3e7", "#13294b", "#fcb53b", "#da291c", "#bcbd22", "#5c88da", "#641F45"]
 
 
 def numeric_chart(rows):
     """
-    针对数值题绘制均值与中位数；无 X 轴与网格线，柱端直接标注数值，图例标注大写有效分母 (N=...)。
+    针对数值题绘制均值与中位数；无 X 轴与网格线，严格按自定义 8 色板顺序着色，柱端直接标注数值，图例标注大写有效分母 (N=...)。
 
     调用位置：template_alchemer/src/8.pdf_viz/8.5viz_numsum.py。
     """
@@ -28,12 +28,13 @@ def numeric_chart(rows):
     ]
 
     legend = data[["group_detail", "group_with_n", "group_sort_order"]].drop_duplicates().sort_values("group_sort_order")
+    domain = legend["group_with_n"].tolist()
     if rows.attrs.get("year_colors"):
         yp = rows.attrs["year_colors"]
-        colors = [yp.get(g, _FALLBACK_PALETTE[i % len(_FALLBACK_PALETTE)]) for i, g in enumerate(legend["group_detail"])]
-        scale = alt.Scale(domain=legend["group_with_n"].tolist(), range=colors)
+        colors = [yp.get(g, _CUSTOM_PALETTE[i % len(_CUSTOM_PALETTE)]) for i, g in enumerate(legend["group_detail"])]
     else:
-        scale = alt.Undefined
+        colors = [_CUSTOM_PALETTE[i % len(_CUSTOM_PALETTE)] for i in range(len(domain))]
+    scale = alt.Scale(domain=domain, range=colors)
 
     max_val = float(data["percent"].max()) if not data.empty and data["percent"].notna().any() else 1.0
     min_val = float(data["percent"].min()) if not data.empty and data["percent"].notna().any() else 0.0
@@ -51,7 +52,6 @@ def numeric_chart(rows):
             "group_with_n:N",
             title=None,
             scale=scale,
-            sort=alt.EncodingSortField(field="group_sort_order"),
             legend=alt.Legend(orient="bottom", labelLimit=0, padding=10),
         ),
         tooltip=["answer", "group_detail", "percent:Q", "total_n"],

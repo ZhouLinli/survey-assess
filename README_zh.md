@@ -72,7 +72,7 @@ survey list
 ```
 
 <details>
-<summary><strong>按需轻量安装（仅跑第 1–7 步与第 12 步，暂不出图或建模）</strong></summary>
+<summary><strong>点击展开：按需轻量安装（仅跑第 1–7 步与第 12 步，暂不出图或建模）</strong></summary>
 
 如果只需要最小依赖（`pandas`、`numpy`、`openpyxl`、`scipy`）：
 
@@ -155,24 +155,28 @@ python examples/retention_modeling/run_retention.py --demo
 
 ---
 
-## Step-by-Step 真实问卷操作手册
+## Step-by-Step 真实问卷操作手册（编号与 `src/`、`data/` 严格一致）
 
-全流程按线性 **8 步** 推进，涵盖从原始数据拆洗到正式报告/PPT/质性整合与回归建模的完整闭环（第 5、7、8 步按项目需求选用）：
+主流程编号与项目内的 **`src/0.setup/0_*`、`data/1.*–8.*`、`src/9pdf–11qual`、`output/12_*` 以及 `survey run --through N` 一一对应**，日常照着命令跑即可，细节与排错按需点击展开：
 
 ```text
-Step 1 创建项目 → Step 2 扫描表头 & 按文件填配置 → Step 3 开跑前体检 → Step 4 清洗定型（第 1–3 步）
-  → Step 5（可选）接入历年数据（第 4 步）→ Step 6 出 Tableau 与分组图册（第 5–8 步）
-  → Step 7（可选）正式报告 / PPT / 开放题质性整合（第 9–11 步）→ Step 8（可选）回归宽表与留存建模（第 12 步）
+Step 0     初始化、扫描配置与体检          → src/0.setup/ & output/0_*
+Step 1–3   数据拆洗、名册拼接与本年统计    → data/1.*–3.*          (survey run --through 1 / --through 3)
+Step 4     [可选] 历年数据接入与题干匹配   → 0_4history.py & data/4.* (survey run --through 4)
+Step 5–8   Tableau 宽表与分组图册          → output/7.1* & output/<group>/ (survey run --through 7 / --through 8)
+Step 9–11  [可选] 正式报告 / PPT / 质性    → src/9pdf–11qual       (survey run --through 9 / --through 10)
+Step 12    [可选] 回归宽表与留存预测       → output/12_*           (survey reg-prep)
 ```
 
 ---
 
-### Step 1：创建新项目
+### Step 0：项目初始化、扫描配置与开跑体检（`src/0.setup/`、`output/0_*`）
 
-在电脑上你想存放调研项目的**任意目录**执行：
+#### 0.1 创建项目
+在电脑上你想存放调研项目的**任意目录**执行（新建后先 `cd` 进入项目目录）：
 
 ```bash
-# 方式 A：全新问卷（从内置极简空白模板创建）
+# 方式 A：全新问卷（从内置极简模板创建）
 survey new 2026_student_survey --raw path/to/raw_export.xlsx
 cd 2026_student_survey
 
@@ -184,135 +188,118 @@ survey new 2027_student_survey \
 cd 2027_student_survey
 ```
 
-- **极简骨架**：仅 ~25 个文件、零冗余空壳脚本，由共享引擎 `helperfunction` 驱动。
-- **注意**：后续所有 `survey` 命令都需先 `cd` 进入新建的项目目录后执行；若目标文件夹已存在，`survey new` 会安全中止而不会覆盖已有文件。
-
-**如果建项目时忘了加 `--raw` / `--year` / `--template`，后面怎么补？**
-- **忘了 `--raw`（或后续要换更新后的原始表）**：直接把 `.xlsx` / `.csv` 放进本项目 **`data/`**，打开 **`src/0.setup/0_0filepath.py`** 改 `RAW_FILE = "你的文件名.xlsx"`（多 Sheet Excel 同步改 `SHEET = "工作表名"`），然后运行 `survey inspect && survey check`。
-- **忘了 `--year`（或文件夹年份与调研年份不一致）**：打开 **`src/0.setup/0_0filepath.py`**，把 `YEAR` 改成固定整数（如 `YEAR = 2026`，避免留 `date.today().year` 导致跨年漂移）。
-- **忘了 `--template`**：
-  - *还没改新目录内容*：删掉刚建的空目录，直接补上 `--template` 重新执行一次 `survey new` 最快。
-  - *已放入数据或已开始修改*：新建一个带 `--template` 的新目录（如 `2027_student_survey_v2`）再把 `data/` 拷过去；或者直接打开去年项目的 `src/0.setup/`，把需要复用的规则字典（`RECODE`、`MULTI`、`SECTIONS`、`TEST_GROUPS` 及 `step_options.py`）复制进今年对应文件（**切勿覆盖今年的 `0_0filepath.py`**）。
+> 自动生成约 25 个文件的极简骨架（零空壳脚本；若目标目录已存在会自动中止不覆盖）。建项目时忘了传 `--raw` / `--year` / `--template`，后续随时可按下方折叠指引补上。
 
 <details>
-<summary><strong>使用 <code>--template</code> 时继承了什么？哪些文件仍需按今年更新？</strong></summary>
+<summary><strong>点击展开：忘了加 <code>--raw</code> / <code>--year</code> / <code>--template</code> 怎么补？以及 <code>--template</code> 继承机制</strong></summary>
 
-`--template` 采用**“最新包骨架 + 规则字典精准继承”**机制，绝不照搬旧脚本或旧数据：
-1. 先用当前安装的最新模板生成项目骨架（保证参数结构最新）。
-2. 通过 Python AST 静态读取旧项目 9 个白名单规则文件（`0_1.1`、`0_1.2`、`0_1.3`、`0_3.0`、`0_5.1`、`0_6.2`、`0_7`、`0_8` 与 `step_options.py`），只继承与新版同名且非空的大写配置变量，绝不复制旧 `data/` 与 `output/`。
-3. **今年仍需按需更新的年度文件**：`0_0filepath.py`（若未传 `--raw`/`--year`）、`0_2population.py`（今年名册 `POP_FILE`）、`0_4history.py`（今年历史表 `HISTORY_FILE`）及今年新增题目的规则增量——完整逐文件指引见下方 **Step 2 逐文件操作手册一览表**。
+**建项目时漏传参数怎么补？**
+- **忘了 `--raw`（或后续替换更新版原始表）**：把 `.xlsx` / `.csv` 放入 **`data/`**，在 **`src/0.setup/0_0filepath.py`** 改 `RAW_FILE = "你的文件名.xlsx"`（多 Sheet 同步改 `SHEET = "工作表名"`），再跑 `survey inspect && survey check`。
+- **忘了 `--year`（或目录名与调研年份不同）**：在 **`src/0.setup/0_0filepath.py`** 把 `YEAR` 改为固定整数（如 `YEAR = 2026`，防止跨年重跑漂移）。
+- **忘了 `--template`**：
+  - *还没改新目录*：删掉刚建的空目录，补上 `--template` 重跑一次 `survey new` 最快。
+  - *已放入数据或已开始修改*：新建一个带 `--template` 的新目录（如 `2027_student_survey_v2`）并把 `data/` 拷过去；或直接从去年 `src/0.setup/` 复制所需规则字典（`RECODE`、`MULTI`、`SECTIONS`、`TEST_GROUPS` 及 `step_options.py`），**切勿覆盖今年的 `0_0filepath.py`**。
+
+**`--template` 的“最新骨架 + 白名单继承”机制：**
+1. 始终基于当前安装的最新版模板搭建骨架（绝不带入旧脚本或旧 `data/`、`output/`）。
+2. 通过 Python AST 静态解析旧项目 9 个白名单规则文件（`0_1.1`、`0_1.2`、`0_1.3`、`0_3.0`、`0_5.1`、`0_6.2`、`0_7`、`0_8`、`step_options.py`），仅继承同名且非空的大写规则变量；年度文件（`0_0filepath.py`、`0_2population.py`、`0_4history.py`）需按今年数据填写。
 
 </details>
 
----
-
-### Step 2：扫描原始表头并按文件填写配置
+#### 0.2 扫描原始表并按需配置
 
 ```bash
 survey inspect
 ```
 
-该命令只读扫描原始表，在 `output/` 生成两份辅助文件：
-- **`output/0_raw_profile.csv`**：全量列的缺失率、唯一值个数与样例值。
-- **`output/0_setup_draft.txt`**：自动推断的 `ID`、元数据剔除项、开放题、数值题与多选题组草稿。
-
-对照这两份文件，打开下方一览表，**只需改与本项目相关的配置文件**（未改的项全部自动使用 `helperfunction` 共享默认值），改完直接进入 **Step 3** 体检。
+该命令只读扫描原始表并在 `output/` 导出列画像与配置草稿（`0_raw_profile.csv`、`0_setup_draft.txt`）；对照微调本项目需改的 `src/0.setup/` 文件（未改项全部自动使用 `helperfunction` 共享默认值），完成后直接进入 **0.3 体检**。
 
 <details>
-<summary><strong>新建项目逐文件操作手册一览表（<code>src/0.setup/*</code>、<code>step_options.py</code>、<code>src/9pdf–11qual</code> 每个文件干什么 &amp; 何时改）</strong></summary>
+<summary><strong>点击展开：<code>output/0_*</code> 草稿说明 &amp; 新建项目逐文件操作手册一览表</strong></summary>
 
-| 项目内文件路径 | 对应阶段 | 文件作用 | 你需要做什么（Action） |
+- **`output/0_raw_profile.csv`**：全量原始列的缺失率、唯一值个数与样例值。
+- **`output/0_setup_draft.txt`**：自动推断的 `ID`、元数据剔除项、开放题、数值题与多选题组配置草稿。
+
+| 项目内文件路径 | 对应 Step | 文件作用 | 你需要做什么（Action） |
 |---|---|---|---|
-| `src/0.setup/0_0filepath.py` | 全局总控 | 原始文件名、年份、主键名与各阶段总开关 | **必查**：确认 `RAW_FILE`、`YEAR`（锁定整数）、`ID`；按需开启 `CHARTS`（默认 `True`）、`REPORT_FORMATS`、`SLIDES`、`REG_PREP`。 |
-| `src/0.setup/0_1contact.py` | 1（催填名单） | *可选*：问卷发放期间生成未作答催填名单 | 仅在催填阶段需要时填写 `CONTACT_ROSTER` / `CONTACT_RESPONSES`；平时分析留默认 `None` 自动跳过。 |
-| `src/0.setup/0_1.1kept_col.py` | 1.1 筛列 | 控制保留/剔除哪些原始列及主键改名 | 对照 `0_setup_draft.txt` 填写 `RENAME`（如把主键改为 `ppid`）、`EXCLUDE` 或 `FIRST_QUESTION`；其他机构可覆盖 `PPID_VALUE_PATTERN`。 |
-| `src/0.setup/0_1.2name_qual.py` | 1.2 分流 | 强制指定开放题 / 定量题边界 | 一般留空走自动识别；仅当第 1 步分流有误时，把列名加进 `QUAL_COLUMNS` 或 `QUANT_COLUMNS`。 |
-| `src/0.setup/0_1.3recode_options.py` | 1.3–1.5 清洗 | 选项重编码、重名题干改名与跳转题拼接 | 按需填 `RECODE` / `RECODE_BY_QUESTION`、`RECODE_EXCLUDE`（不折叠原量表）、`COLUMN_RENAME`（解重名题干）、`LOGIC_PATTERNS`。 |
-| `src/0.setup/0_2population.py` | 2 名册合并 | *可选*：横向拼接校内人口名册与分组变量 | 如需按人口分组，把名册放入 `data/`，填 `POP_FILE`、`POP_KEY`、`SURVEY_KEY`、`POP_COLUMNS`（及可选 `GROUP_COLUMNS`、`LOOKUP_FILE`）。 |
-| `src/0.setup/0_3.0setup_questions.py` | 3 题型统计 | 指定多选题组与连续数值题（其余自动作单选） | 对照草稿与第 1 步生成的 `data/3.0numeric_candidates.csv` 填写 `MULTI` 与 `NUMERIC`。 |
-| `src/0.setup/0_4history.py` | 4 历年对齐 | *可选*：接入往年历史数据与题干映射表 | 跑完第 1–3 步后再配（见 **Step 5**）：填 `HISTORY_FILE`、`HISTORY_LAYOUT = "auto"` 与 `QA_MAP_FILE`。 |
-| `src/0.setup/0_5.1nameOrder_sec.py` | 5 排序分节 | 划分报告章节 `SECTIONS` 与自定义选项顺序 | 填写 `SECTIONS` 关键词归类；答案/分组顺序默认继承共享配置，仅需特殊排序时覆盖。 |
-| `src/0.setup/0_6.2renameRegp_Q.py` | 6 格式化 | 缩短过长题干/选项标签、正则替换显示名 | 如 Tableau 或图表里题干/选项过长，填 `QUESTION_PATTERNS`、`ANSWER_PATTERNS`。 |
-| `src/0.setup/0_7tableau.py` | 7 Tableau | 小样本隐私掩码、显著性检验与展示分组 | 填写 `TEST_GROUPS`（仅放互斥独立人群）、`PRACTICAL_GROUPS`、`GROUP_LABELS`；`MASK_N` 默认 `5`。 |
-| `src/0.setup/0_8viz.py` | 8 图表图册 | 分组 PNG 图表、旧图清理与 Word 图册开关 | 默认已开 `AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`；仅需筛选特定分组或仅画显著题（`SIG_CHARTS_ONLY`）时修改。 |
-| `step_options.py` | 2/3/6/7/8/9/10/12 | 进阶步骤参数（派生变量、正向合并、PCA 维度等） | 常规问卷可保持默认；需要派生指标（`DERIVED_ITEMS`）、正向合并（`POSITIVE_ANSWERS`）或第 12 步命名维度（`REG_COMPOSITES`）时编辑。 |
-| `src/9pdf/9.1_1rawtxt.txt` & `9.1_2dynamic.ipynb` | 9 正式报告 | *可选*：报告文字草稿 & Quarto 可渲染报告源稿 | 第 8 步核对图表无误后编辑，开 `REPORT_FORMATS` 跑 `--through 9` 导出 PDF/DOCX（见 **Step 7**）。 |
-| `src/10ppt/10.1_1rawtxt.txt` & `10.1dynamic.ipynb` | 10 演示 PPT | *可选*：PPT 逐页草稿 & `slides` 结构化配置 | 填入每页标题、要点与 `output/` 图路径，开 `SLIDES = True` 跑 `--through 10` 导出 PPTX（见 **Step 7**）。 |
-| `src/11qual/11.1_1rawtx.txt` | 11 质性整合 | *可选*：开放题主题卡片与匿名原话底稿 | 从 `data/1.2qual.csv` 提炼对应定量发现的质性解释，回填至第 9/10 步笔记本再重渲染（见 **Step 7**）。 |
-| `CHECKLIST.md` / `REG_PREP_GUIDE.md` | 验收 / 第 12 步 | 项目质量与隐私验收清单 / 回归降维操作指引 | 交付前逐项打勾验收；做留存建模时按 `REG_PREP_GUIDE.md` 执行两轮 `survey reg-prep`。 |
+| `src/0.setup/0_0filepath.py` | 全局总控 | 原始文件名、年份、主键名与各阶段开关 | **必查**：确认 `RAW_FILE`、`YEAR`（锁定整数）、`ID`；按需开启 `CHARTS`（默认 `True`）、`REPORT_FORMATS`、`SLIDES`、`REG_PREP`。 |
+| `src/0.setup/0_1contact.py` | Step 1（催填） | *可选*：发放期间生成未作答催填名单 | 仅在催填阶段填写 `CONTACT_ROSTER` / `CONTACT_RESPONSES`；平时分析留 `None` 跳过。 |
+| `src/0.setup/0_1.1kept_col.py` | Step 1.1 | 控制保留/剔除原始列与主键改名 | 对照 `0_setup_draft.txt` 填 `RENAME`（如把主键改为 `ppid`）、`EXCLUDE` 或 `FIRST_QUESTION`；其他机构可覆写 `PPID_VALUE_PATTERN`。 |
+| `src/0.setup/0_1.2name_qual.py` | Step 1.2 | 强制指定开放题 / 定量题边界 | 一般留空走自动识别；仅当分流有误时加入 `QUAL_COLUMNS` 或 `QUANT_COLUMNS`。 |
+| `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | 选项重编码、补丁表、重名题干改名与跳转题 | 按需填 `RECODE` / `RECODE_BY_QUESTION`、`RECODE_MAP_FILE`、`RECODE_EXCLUDE`（保留原量表）、`COLUMN_RENAME`、`LOGIC_PATTERNS`。 |
+| `src/0.setup/0_2population.py` | Step 2 | *可选*：横向拼接校内人口名册与分组变量 | 将名册放入 `data/`，填 `POP_FILE`、`POP_KEY`、`SURVEY_KEY`、`POP_COLUMNS`（及可选 `GROUP_COLUMNS`、`LOOKUP_FILE`）。 |
+| `src/0.setup/0_3.0setup_questions.py` | Step 3 | 指定多选题组与连续数值题（其余自动作单选） | 对照草稿与 `data/3.0numeric_candidates.csv` 填写 `MULTI` 与 `NUMERIC`。 |
+| `src/0.setup/0_4history.py` | Step 4 | *可选*：接入往年历史数据、年份筛选与题干映射 | 跑完 Step 1–3 后再配：填 `HISTORY_FILE`、`HISTORY_LAYOUT = "auto"`、`QA_MAP_FILE` 及可选年份筛选。 |
+| `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | 划分报告章节 `SECTIONS` 与自定义选项顺序 | 填 `SECTIONS` 关键词归类；答案/分组顺序默认继承共享配置。 |
+| `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | 缩短过长题干/选项标签、正则替换显示名 | 图表或 Tableau 标签过长时填 `QUESTION_PATTERNS`、`ANSWER_PATTERNS`。 |
+| `src/0.setup/0_7tableau.py` | Step 7 | 小样本隐私掩码、显著性检验与展示分组 | 填 `TEST_GROUPS`（仅放互斥独立人群）、`PRACTICAL_GROUPS`、`GROUP_LABELS`；`MASK_N` 默认 `5`。 |
+| `src/0.setup/0_8viz.py` | Step 8 | 分组 PNG 图表、旧图清理与 Word 图册开关 | 默认已开 `AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`；按需调整 `CHART_GROUPS` 或 `SIG_CHARTS_ONLY`。 |
+| `step_options.py` | 2/3/6–10/12 | 进阶参数（派生变量、正向合并、母版、PCA 维度） | 常规问卷保持默认；需要 `DERIVED_ITEMS`、`POSITIVE_ANSWERS` 或 `REG_COMPOSITES` 时编辑。 |
+| `src/9pdf/9.1_1rawtxt.txt` & `9.1_2dynamic.ipynb` | Step 9 | *可选*：正式报告草稿 & Quarto 报告源稿 | Step 8 核对图表后编辑，开 `REPORT_FORMATS` 跑 `--through 9` 导出 PDF/DOCX。 |
+| `src/10ppt/10.1_1rawtxt.txt` & `10.1dynamic.ipynb` | Step 10 | *可选*：PPT 逐页草稿 & `slides` 字典 | 填标题、要点与相对 `output/` 的图路径，开 `SLIDES = True` 跑 `--through 10` 导出 PPTX。 |
+| `src/11qual/11.1_1rawtx.txt` | Step 11 | *可选*：开放题主题卡片与匿名原话底稿 | 从 `data/1.2qual.csv` 提炼质性解释，回填至 Step 9/10 笔记本再重渲染。 |
+| `CHECKLIST.md` / `REG_PREP_GUIDE.md` | 验收 / Step 12 | 质量与隐私验收清单 / 回归降维指南 | 交付前打勾验收；做留存建模时按 `REG_PREP_GUIDE.md` 跑两轮 `survey reg-prep`。 |
 
 </details>
 
----
-
-### Step 3：开跑前体检与执行计划预览
-
-每次改完配置，先跑一遍体检，零 `[FAIL]` 再正式执行：
+#### 0.3 开跑前体检与预览
 
 ```bash
 survey check
 survey run --dry-run --through 8
 ```
 
+每次修改配置后运行体检，确认零 `[FAIL]` 再正式执行。
+
 ---
 
-### Step 4：分阶段清洗并确认今年数据定型（第 1–3 步）
-
-建议先跑完第 1 步确认拆洗与重编码无误，再跑通到第 3 步让今年的题目和选项完全定型：
+### Step 1–3：原始数据拆洗、名册拼接与本年统计（`data/1.*`–`3.*`）
 
 ```bash
-survey run --through 1    # 拆洗与重编码：核对 data/1.2qual.csv、1.2quan.csv 与 3.0numeric_candidates.csv
-survey run --through 3    # 名册拼接、衍生变量与今年全部百分比计算（不含历史数据）
+survey run --through 1    # Step 1：拆洗、定性/定量分流与重编码（核对 data/1.2*、1.3_0*、3.0numeric_candidates.csv）
+survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全部百分比计算（不含历史数据）
 ```
 
-#### 内置前置诊断核查表（`data/*_prep.xlsx`）
-
-在所有容易因配置冲突中断的关键步骤之前，流水线会自动生成诊断核查表，把 **`ERROR` 行自动置顶**，并在 **`suggestion`** 列给出可直接复制粘贴的修复代码。哪怕紧接着的正式步骤因冲突暂停，打开对应的 `*_prep.xlsx` 即可秒级定位并修复：
-
-| 诊断核查表（位于 `data/`） | 对应步骤 | 自动检查内容与修复提示（`flag` + `suggestion`） |
-|---|---|---|
-| **`1.1_0select_col_prep.xlsx`** | `1.1select_col` 之前 | 按 `PPID_VALUE_PATTERN`（默认 `^P0000`）识别主键 `ppid`、自动剔除平台元数据（`Time Started`/`IP Address`/`Country`/`Is Manager`/`Job Title`/`Source` 等）及多余 ID，提示可加入 `EXCLUDE` 的候选列。 |
-| **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | 完整记录定性/定量分流依据（`decision`、`reason`、`unique_n`、`unique_ratio`）；结合自述/填空语气（`Please specify`、`self-describe`、`Write In`、`::`）、超长文本与自由文本自动归入 `1.2qual.csv`，同时保护纯勾选列与数值题。 |
-| **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 三页签重编码全透明审计（`Column_Recode_Audit` + `Active_Rule_Sources` + `Active_Rules_Detail`）；自动置顶标出**半残二元重编码**（`ERROR: PARTIAL_BINARY_RECODE`，如漏了 `Acceptable`）与**疑似未合并量表**（`WARN: UNCOLLAPSED_SCALE`），并导出 `data/1.3_0ai_recode_prompt.txt`。 |
-| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` 之前 | 展示 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values`；自动标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` 或 `COLUMN_RENAME` 修复代码。 |
-| **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
-| **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` 之前 | 检查 `MULTI`/`NUMERIC` 拼写错误（模糊推荐 `1.5clear_q.csv` 中最相近的真实列名）、数值列非法文本、`ID` 空值及重复提交去重提示。 |
-| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 置顶标出未匹配历史题答（`UNMATCHED_HISTORY_QA`）、映射拼写错误（`INVALID_MAPPED_CURRENT_QA`）及**同年份多对一冲突（`DUPLICATE_TARGET_SAME_YEAR`）**并给出修复建议（配置 `HISTORY_FILE` 时自动运行）。 |
-
-> **隐私与剔除列最佳实践**：多余系统 ID（`Response ID`）、直接个资列（`First Name`、`Last Name`，以及未配名册 `POP_FILE` 时的 `Email`）和平台元数据会在第 1.1 步直接剔除，**不会**写入 `1.2qual.csv`（仅存放开放题评论），也不会另存个资副本，最大限度避免 PII 扩散；列名级审计记录保留在 `0_raw_profile.csv` 与 `1.1_0select_col_prep.xlsx` 中。
+> **内置诊断兜底**：在所有易因配置冲突中断的关键步骤之前，流水线都会自动在 `data/` 生成 **`*_prep.xlsx` 前置诊断核查表**（`ERROR` 行自动置顶 + `suggestion` 可复制修复建议）；即便紧接着的正式步骤暂停，打开对应核查表即可秒级定位修复。
 
 <details>
-<summary><strong>Recode 规则在哪里看？发现漏 Recode（如 <code>Acceptable</code> 或 <code>Definitely</code>）如何用 AI 一键补齐并永久生效？</strong></summary>
+<summary><strong>点击展开：内置前置诊断核查表一览（<code>data/*_prep.xlsx</code>）与隐私剔除最佳实践</strong></summary>
 
-1. **一眼看清所有生效规则（4 层优先级，高优先级锁定不被覆盖）**：运行 `survey run --through 1` 后打开 **`data/1.3_0recode_prep.xlsx`**：
-   - **`Column_Recode_Audit`**：逐列展示重编码前后的取值对照，并自动置顶 **`ERROR: PARTIAL_BINARY_RECODE`**（例如某题已含 `Yes` 却残留 `Acceptable`）与 **`WARN: UNCOLLAPSED_SCALE`**（例如量表题未折叠为二元，同时自动放过人数/频次/单一分类题）。
-   - **`Active_Rule_Sources` & `Active_Rules_Detail`**：完整列出本轮从 4 层加载的每一条规则来源（① 项目 `RECODE_BY_QUESTION` → ② 项目 `RECODE_MAP_FILE` → ③ 机构持久化 `local_overrides/recode_map.xlsx` → ④ 项目 `RECODE` + 共享 `FIS_RULES` + `local_overrides/recode_rules.py` + `RECODE_PROFILE`）。
-2. **用 AI 一键生成可下载的 `recode_patch.xlsx`**：
-   - 直接把自动生成的 **`data/1.3_0ai_recode_prompt.txt`** 上传给 AI（或全选粘贴）；
-   - AI 会直接生成可下载的 **`recode_patch.xlsx`**（列：`question`、`raw_value`、`new_value`、`notes`；`question` 留空=全局生效，`new_value` 留空=剔除该选项）。
-3. **怎么放才能「只管本项目」还是「以后所有项目自动 Pickup」？**
-   - **仅对当前项目生效**：下载 `recode_patch.xlsx` 放入 **`data/`**，在 `src/0.setup/0_1.3recode_options.py` 填 `RECODE_MAP_FILE = "recode_patch.xlsx"`，重跑 `survey run --through 1` 即可。
-   - **让以后所有本机项目永远自动 Pickup（推荐）**：把通用规则行放进仓库根目录 **`local_overrides/recode_map.xlsx`**（已被 `.gitignore` 忽略、绝不泄露到 GitHub，无需写 Python 代码，以后新建或重跑任何项目都会自动加载）；或者把 AI 附带的 2 行字典粘贴进 `local_overrides/recode_rules.py` 的 `LOCAL_RULES`。
+| 诊断核查表（位于 `data/`） | 执行位置 | 自动检查内容与修复提示（`flag` + `suggestion`） |
+|---|---|---|
+| **`1.1_0select_col_prep.xlsx`** | `1.1select_col` 之前 | 按 `PPID_VALUE_PATTERN`（默认 `^P0000`）识别主键 `ppid`、自动剔除平台元数据（`Time Started`/`IP Address`/`Country`/`Is Manager`/`Job Title`/`Source` 等）及多余 ID，提示可加入 `EXCLUDE` 的候选列。 |
+| **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | 记录定性/定量分流依据（`decision`、`reason`、`unique_n`、`unique_ratio`）；结合自述/填空语气（`Please specify`、`self-describe`、`Write In`、`::`）、超长文本与自由文本自动归入 `1.2qual.csv`，同时保护纯勾选列与数值题。 |
+| **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 三页签重编码全透明审计（`Column_Recode_Audit` + `Active_Rule_Sources` + `Active_Rules_Detail`）；自动置顶**半残二元重编码**（`ERROR: PARTIAL_BINARY_RECODE`）与**疑似未合并量表**（`WARN: UNCOLLAPSED_SCALE`），并导出 `data/1.3_0ai_recode_prompt.txt`。 |
+| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` 之前 | 展示 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values`；标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
+| **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
+| **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` 之前 | 检查 `MULTI`/`NUMERIC` 拼写错误（模糊推荐 `1.5clear_q.csv` 中最相近列名）、数值列非法文本、`ID` 空值及重复提交去重提示。 |
+| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 置顶标出本年漏重编码（`RECODE_MISMATCH_WITH_HISTORY`）、未匹配历史题答（`UNMATCHED_HISTORY_QA`）、映射拼写错误（`INVALID_MAPPED_CURRENT_QA`）及同年份多对一冲突（`DUPLICATE_TARGET_SAME_YEAR`）。 |
+
+> **隐私与剔除列最佳实践**：多余系统 ID（`Response ID`）、直接个资列（`First Name`、`Last Name`，以及未配名册 `POP_FILE` 时的 `Email`）和平台元数据会在 Step 1.1 直接剔除，**不会**写入 `1.2qual.csv`（仅存放开放题评论），也不会另存个资副本，列名级审计记录保留在 `0_raw_profile.csv` 与 `1.1_0select_col_prep.xlsx` 中。
+
+</details>
+
+<details>
+<summary><strong>点击展开：Recode 规则在哪里看？发现漏 Recode（如 <code>Acceptable</code> / <code>Definitely</code>）如何用 AI 一键补齐并永久生效？</strong></summary>
+
+1. **查看全部生效规则（4 层优先级，高优先级命中后自动锁定不被覆盖）**：打开 **`data/1.3_0recode_prep.xlsx`**：
+   - **`Column_Recode_Audit`**：逐列展示重编码前后对照，自动置顶 **`ERROR: PARTIAL_BINARY_RECODE`**（已含二元标签却残留未转换选项）与 **`WARN: UNCOLLAPSED_SCALE`**（未折叠序数量表，自动放过人数/频次/单一分类题与勾选框）。
+   - **`Active_Rule_Sources` & `Active_Rules_Detail`**：列出本轮 4 层全部规则来源（① 项目 `RECODE_BY_QUESTION` → ② 项目 `RECODE_MAP_FILE` → ③ 机构持久化 `local_overrides/recode_map.xlsx` → ④ 项目 `RECODE` + 共享 `FIS_RULES` + `local_overrides/recode_rules.py` + `RECODE_PROFILE`）。
+2. **用 AI 一键生成可下载的 `recode_patch.xlsx`**：直接把自动生成的 **`data/1.3_0ai_recode_prompt.txt`** 上传给 AI（或全选粘贴），下载 AI 生成的 **`recode_patch.xlsx`**（`question` 留空=全局生效，`new_value` 留空=剔除该选项）。
+3. **选择作用范围**：
+   - **仅对本项目生效**：将 `recode_patch.xlsx` 放入 **`data/`**，在 `src/0.setup/0_1.3recode_options.py` 设 `RECODE_MAP_FILE = "recode_patch.xlsx"`，重跑 `survey run --through 1`。
+   - **让以后所有本机项目自动 Pickup（推荐）**：将通用规则行放入仓库根目录 **`local_overrides/recode_map.xlsx`**（已被 `.gitignore` 忽略、免写代码、全机所有新旧项目自动加载），或把 AI 附带的 2 行字典粘贴进 `local_overrides/recode_rules.py` 的 `LOCAL_RULES`。
 
 </details>
 
 ---
 
-### Step 5（可选）：接入历年历史数据并匹配新旧题干（第 4 步）
+### Step 4（可选）：接入历年历史数据并匹配新旧题干（`0_4history.py`、`data/4.*`）
 
-> **为什么放在「跑完第 1–3 步之后、第 4 步」最合适？**
-> - **没有往年数据时**：直接跳过本步（`0_4history.py` 保持默认 `HISTORY_FILE = None`）。
-> - **有往年数据时**：第 4 步才首次读取历史表，且匹配依赖第 1–3 步定型后的本年标准题答（`data/4.0current.xlsx`）。先让第 1–3 步稳定再接历史，程序会自动完成精确匹配与大小写/标点归一化匹配，**只把真正改写或停用的少数题交给你确认**，零返工。
+> 无往年数据请直接跳到 **Step 5–8**（保持默认 `HISTORY_FILE = None`）。有往年数据时，等 **Step 1–3** 清洗定型后再接历史表最省事——程序会自动完成精确与归一化匹配，只把真正改写、停用或漏重编码的少数项交给你确认。
 
-按以下 **4 步** 直接照做：
-
-1. **放入历史表到 `data/` 目录**（支持 `.csv` / `.xlsx`）：
-   - **去年也用 `survey-assess`（最省事）**：直接把去年项目的 **`data/4.3merged.csv`** 复制到今年 `data/`（如改名 `history_2025.csv`），格式天生兼容。
-   - **其他来源的历史表**：需为**仅含年度总体的汇总表**（切勿把含人口分组的 `4.4full_pct.xlsx` 或 `7.1tableau.xlsx` 当作历史表），支持三种表头（比例写 `0.56` 或 `"56%"` 均可）：
-     - `long`：`question, answer, group, percent`（可选 `total_n, count`）
-     - `item`：`item, year, prt`
-     - `wide`：`item` + 多个四位年份列（如 `2024, 2025`）
-2. **修改 `src/0.setup/0_4history.py`（先只填 3 行）**：
+1. **放入历史表到 `data/`**：去年也用 `survey-assess` 可直接复制去年的 **`data/4.3merged.csv`**（如改名 `history_2025.csv`）；其他来源需为**仅含年度总体的汇总表**（切勿传入含人口分组的 `4.4full_pct.xlsx` / `7.1tableau.xlsx`），自动兼容 `long` / `item` / `wide` 三种格式及 `0.56` / `"56%"` 比例。
+2. **编辑 `src/0.setup/0_4history.py`（含控制展示最近几年）**：
    ```python
    HISTORY_FILE = "history_2025.csv"   # 放进 data/ 的文件名
    HISTORY_LAYOUT = "auto"             # 自动识别 long / item / wide
@@ -320,71 +307,61 @@ survey run --through 3    # 名册拼接、衍生变量与今年全部百分比�
    HISTORY_RECENT_YEARS = None         # 默认 None = 显示全部历史年份；填整数如 3 = 仅留最近 3 年（含本年）
    HISTORY_EXCLUDE_YEARS = []          # 可选：显式剔除指定年份，例如 [2022]
    ```
-3. **运行第 1 轮自动匹配，并按结果二选一处理未匹配项**：
-   ```bash
-   survey run --through 4
-   ```
-   - **终端直接跑通**：全部历史题已自动匹配完毕，直接跳到 **Step 6**。
-   - **若提示存在未匹配项**：流水线在 `4.2` 安全暂停，并在 `data/` 自动生成干活文件（二选一）：
-     - **少量未匹配（手工秒填）**：打开 **`data/4.1_2qa_map_template.xlsx`**，参考 `suggested_current_qa` 填入正确的 `current_qa`（今年已停用的旧题留空表示排除），另存为 `data/qa_map.xlsx`。
-     - **大量未匹配（AI 直接生成可下载表格）**：把 **`data/4.1_2ai_match_prompt.txt`** 上传给 AI（或全选粘贴）——提示词已内置**“同年份 1 对 1 防冲突规则”**与本年已占用题单，AI 会**直接生成可下载的 `qa_map.xlsx`**（附带 `notes` 列方便扫一眼复核，停用题自动留空）；**下载 `qa_map.xlsx` 后直接拖进本项目 `data/` 文件夹即可**。
-4. **回填映射配置并验收**：
-   - 打开 **`src/0.setup/0_4history.py`**，把 `QA_MAP_FILE` 改为 `"qa_map.xlsx"`（若是 CSV 则填 `"qa_map.csv"`）。
-   - 重新运行 `survey run --through 4`，确认零报错后即可进入 **Step 6** 生成多年趋势表与图表。
+3. **运行第 1 轮自动匹配**：执行 `survey run --through 4`：
+   - **直接跑通**：全部历史题已自动对齐，跳去 **Step 5–8**。
+   - **提示未匹配（流水线在 `4.2` 安全暂停）**：少量未匹配改 **`data/4.1_2qa_map_template.xlsx`**（停用题留空）另存为 `data/qa_map.xlsx`；大量未匹配直接把 **`data/4.1_2ai_match_prompt.txt`** 上传给 AI，AI 会按内置“同年份 1 对 1 防冲突规则”**直接生成可下载的 `qa_map.xlsx`**，下载拖进 `data/` 即可。
+4. **回填并验收**：在 `src/0.setup/0_4history.py` 设 `QA_MAP_FILE = "qa_map.xlsx"`，重跑 `survey run --through 4` 通过后进入 **Step 5–8**。
 
 <details>
-<summary><strong>第 4 步常见报错与一键排错（如同年多个历史行映射到相同题答、年份重复、百分比越界）</strong></summary>
+<summary><strong>点击展开：Step 4 常见报错与一键排错（漏 Recode、同年多对一冲突、源表重复、百分比越界等）</strong></summary>
 
 | 报错 / 诊断标志 | 常见原因 | 一步到位处理方式 |
 |---|---|---|
-| **`4.1_2` 标为 `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>（自动生成 `data/4.1_2ai_recode_prompt.txt`） | **往年该题已合并为二元标签**（如 `... would you enroll here Yes`），但**本年同题漏了重编码**仍保留多级选项（如 `Definitely` + `Probably`）。 | **切勿在 `qa_map.xlsx` 硬映射多行！**直接把 **`data/4.1_2ai_recode_prompt.txt`** 上传给 AI 生成并下载 **`recode_patch.xlsx`**，拖入 `data/`（或放进 `local_overrides/recode_map.xlsx` 永久对所有项目生效），在 `src/0.setup/0_1.3recode_options.py` 设 `RECODE_MAP_FILE = "recode_patch.xlsx"` 后重跑 `survey run --through 4` 即可自动对齐。 |
-| **`4.2` 报错：`同年多个历史行映射到相同题答，须核对分子和分母再合并`**<br/>（`4.1_2map_fullqa.xlsx` 置顶标为 `ERROR: DUPLICATE_TARGET_SAME_YEAR`） | **同一历史年份**里有 2 条及以上 `history_qa` 指向了同一个 `current_qa`（常见于：① AI/手工把未匹配项映射到了一个**同年已被自动匹配占用**的 `current_qa`；② 往年拆成多级选项如 `Strongly Agree` + `Agree`，而今年折成了一个合并项）。<br/>*注：不同年份（如 2024 旧措辞与 2025 新措辞）映射到同一 `current_qa` 是完全合法的，不会冲突。* | 打开 **`data/4.1_2map_fullqa.xlsx`**（报错信息也会直接列出冲突年份与冲突项），按场景处理：<br/>1. **多余项/停用项/旧子项**：在 `data/qa_map.xlsx` 中**仅保留真正 1 对 1 对应的 1 行**，把其余冲突行的 `current_qa` **留空**（显式排除）后重跑。<br/>2. **往年未折叠李克特选项想合并**：不能直接把两行百分比硬映射成同一题；若确认它们来自**同一道单选题且分母 `total_n` 完全一致**，请先在源历史表中合并为一行（分子 `count` 相加、`total_n` 不变、重算 `percent`）后再运行；若分母不同或属多选题，请留空排除以免口径失真。 |
-| **`4.1_1` 报错：`历史源文件自身存在重复的 (年份, history_qa) 行`** | 历史表本身在同一年度出现重复题答（最常见：误把含人口分组的 `4.4full_pct.xlsx` 或 `7.1tableau.xlsx` 当成 `HISTORY_FILE`）。 | 改用仅含年度总体的历史汇总表（如去年 `data/4.3merged.csv`），或先去重/筛除人口分组行。 |
-| **`4.1_2` 标为 `ERROR: INVALID_MAPPED_CURRENT_QA`** 或 **`QA_MAP_FILE 含重复 history_qa`** | 映射表中填了不存在于本年 `data/4.0current.xlsx` 的字符串，或同一条 `history_qa` 写了多行。 | 查看 `data/4.1_2map_fullqa.xlsx` 的 `suggestion` 列，改为本年精确原文或留空排除，并删除映射表重复行。 |
-| **`4.2` 报错：`历史百分比应为 0 到 1 的比例`** | 历史表中比例写成了裸数字 `56`（而非 `0.56` 或 `"56%"`）。 | 将比例列除以 100 转为 `0–1` 小数（或加上 `%` 号）后重跑。 |
-| **`4.3` 报错：`题答与年份重复`** | 历史表里已经包含今年年份，或 `src/0.setup/0_0filepath.py` 里的 `YEAR` 忘改导致与去年重号。 | 核对 `0_0filepath.py` 中的 `YEAR` 是否为今年整数，或从历史表中删除本年行。 |
+| **`4.1_2` 标为 `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>（自动生成 `data/4.1_2ai_recode_prompt.txt`） | **往年该题已合并为二元标签**（如 `... would you enroll here Yes`），但**本年同题漏了重编码**仍保留多级选项（如 `Definitely` + `Probably`）。 | **切勿在 `qa_map.xlsx` 硬映射多行！**把 **`data/4.1_2ai_recode_prompt.txt`** 上传给 AI 下载 **`recode_patch.xlsx`**，放入 `data/`（或 `local_overrides/recode_map.xlsx` 永久生效），在 `0_1.3recode_options.py` 设 `RECODE_MAP_FILE = "recode_patch.xlsx"` 后重跑 `survey run --through 4`。 |
+| **`4.2` 报错：`同年多个历史行映射到相同题答`**<br/>（`4.1_2map_fullqa.xlsx` 置顶标为 `ERROR: DUPLICATE_TARGET_SAME_YEAR`） | **同一历史年份**里有 2+ 条 `history_qa` 指向了同一 `current_qa`（常见于撞上了同年已自动占用的题，或往年拆分了多级量表而今年合并）。*注：不同年份映射到同一 `current_qa` 完全合法。* | 打开 **`data/4.1_2map_fullqa.xlsx`** 查看具体冲突年份与项：<br/>1. **多余/停用旧子项**：在 `data/qa_map.xlsx` 仅保留 1 条 1 对 1 匹配，其余冲突行 `current_qa` **留空**排除后重跑。<br/>2. **往年未折叠单选题想合并**：确认同题且分母 `total_n` 完全一致后，先在源历史表中合并为一行（`count` 相加、重算 `percent`）再跑；分母不同或多选题请留空排除。 |
+| **`4.1_1` 报错：`历史源文件自身存在重复的 (年份, history_qa) 行`** | 历史源表自身同年度重复（最常见：误传入含人口分组的 `4.4full_pct.xlsx` / `7.1tableau.xlsx`）。 | 换用仅含年度总体的汇总表（如去年 `data/4.3merged.csv`）或先去重/筛除人口分组行。 |
+| **`4.1_2` 标为 `ERROR: INVALID_MAPPED_CURRENT_QA`** 或 **映射表重复 `history_qa`** | 填了不存在于本年 `data/4.0current.xlsx` 的字符串，或同一 `history_qa` 写了多行。 | 对照 `4.1_2map_fullqa.xlsx` 的 `suggestion` 改为本年精确原文（或留空排除）并删去重复行。 |
+| **`4.2` 报错：`历史百分比应为 0 到 1 的比例`** | 比例写成了裸数字 `56` 而非 `0.56` 或 `"56%"`。 | 除以 100 转为 `0–1` 小数（或加上 `%`）后重跑。 |
+| **`4.3` 报错：`题答与年份重复`** | 历史表混入了本年年份，或 `0_0filepath.py` 的 `YEAR` 忘改与去年重号。 | 核对 `0_0filepath.py` 的 `YEAR` 或删去历史表中的本年行。 |
 
 </details>
+
 ---
 
-### Step 6：导出 Tableau 宽表与分组 PNG 图表 / Word 图册（第 5–8 步）
+### Step 5–8：导出 Tableau 宽表与分组 PNG / Word 图册（`5.*`–`8.*`、`output/7.1*`、`output/<group>/`）
 
 ```bash
-survey run --through 7    # 产出 output/7.1tableau.xlsx（小样本掩码 + Wilson 95% 区间 + Fisher 回退）
-survey run --through 8    # 产出各分组 Altair PNG 图表 + Word 图册（report_for_<group>.docx）
-survey status             # 随时查看已生成文件清单与下一步建议
+survey run --through 7    # Step 5–7：排序、格式化并产出 output/7.1tableau.xlsx（掩码 + Wilson 95% CI + Fisher 回退）
+survey run --through 8    # Step 8：产出各分组 Altair PNG 图表 + Word 图册（report_for_<group>.docx）
+survey status             # 随时查看已完成阶段、产出文件与下一步建议
 ```
 
-- **第 8 步分组图册输出结构**（新项目模板默认已开启 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True` 与 `CHART_DOC = True`）：
-  - `output/overall/`：总体 PNG 图表 + `report_for_overall.docx`
-  - `output/year/`：历年趋势 PNG 图表 + `report_for_year.docx`（默认展示全部可用年份，可在 `0_4history.py` 用 `HISTORY_RECENT_YEARS` / `HISTORY_EXCLUDE_YEARS` 筛选）
-  - `output/<人口或交叉分组>/`：为每个有效人口/交叉分组自动生成的对比图 + `report_for_<group>.docx`（可在 `src/0.setup/0_8viz.py` 自定义 `CHART_GROUPS` 或关闭自动分组）
-- **下一步做什么**：先对照 `output/7.1tableau.xlsx` 与 Word 图册抽查关键数字（分子、分母、掩码与历年趋势），确认数据与图表完全无误后再撰写正式报告或 PPT。如果只需 Tableau 与图册，至此即可交付；如需出排版报告、汇报 PPT 或开放题质性解读，继续 **Step 7**。
+- **默认分组图册产出**（新项目模板默认开启 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`）：自动生成 `output/overall/`、`output/year/`（默认展示全部可用年份；想只看最近几年如最近 3 年，在 `src/0.setup/0_4history.py` 设 `HISTORY_RECENT_YEARS = 3` 或用 `HISTORY_EXCLUDE_YEARS = [2022]` 剔除指定年份）及每个有效人口/交叉分组的 `output/<group>/`（各含 PNG 与 `report_for_<group>.docx`；可在 `src/0.setup/0_8viz.py` 自定义）。
+- **下一步**：对照 `output/7.1tableau.xlsx` 与 Word 图册抽查核心数字（分子、分母、掩码与历年趋势）。若只需 Tableau 与图册，至此即可交付；如需正式排版报告、管理层 PPT 或质性解读，继续 **Step 9–11**。
 
 ---
 
-### Step 7（可选）：生成正式报告、汇报 PPT 与开放题质性整合（第 9–11 步）
+### Step 9–11（可选）：正式报告、管理层 PPT 与开放题质性整合（`src/9pdf/`、`src/10ppt/`、`src/11qual/`）
 
-这一步对应新建项目中的 **`src/9pdf/`、`src/10ppt/` 与 `src/11qual/`** 三个工作目录。**推荐工作顺序：先定稿定量报告（第 9 步）→ 提炼管理层 PPT（第 10 步）→ 按需用开放题原话补充关键发现并回填重渲染（第 11 步）。**
+推荐按 **Step 9（定量报告）→ Step 10（管理层 PPT）→ Step 11（开放题原话补充并回填重渲染）** 推进（Step 9/10 渲染需本机安装 **Quarto**，PDF 另需 LaTeX / TinyTeX；无 Quarto 时可直接交付 Step 8 纯 Python Word 图册）：
 
-> **前置工具提示**：第 9 步渲染 PDF/DOCX 与第 10 步渲染 PPTX 需本机已安装 **Quarto**（渲染 PDF 另需 LaTeX / TinyTeX）；若未安装，可直接先交付第 8 步的纯 Python Word 图册 `report_for_<group>.docx`。
+| 阶段 | 编辑的工作区文件 | 开启总控开关（`0_0filepath.py`） | 执行命令 | 产出位置 |
+|---|---|---|---|---|
+| **Step 9（正式报告）** | `src/9pdf/9.1_1rawtxt.txt` → `9.1_2dynamic.ipynb` | `REPORT_FORMATS = ("docx", "pdf")` | `survey run --through 9` | `output/<SURVEY_NAME>.pdf` / `.docx` |
+| **Step 10（管理层 PPT）** | `src/10ppt/10.1_1rawtxt.txt` → `10.1dynamic.ipynb` | `SLIDES = True` | `survey run --through 10` | `output/<survey_title>.pptx` |
+| **Step 11（质性整合）** | `src/11qual/11.1_1rawtx.txt`（取材自 `data/1.2qual.csv`） | 回填至 Step 9/10 笔记本 | 重跑 `survey run --through 10` | 更新后的定稿 PDF / DOCX / PPTX |
 
-#### 7A. 第 9 步：撰写并渲染正式 PDF / DOCX 报告（`src/9pdf/`）
+<details>
+<summary><strong>点击展开：Step 9–11 详细分步操作指南（插图规范、PPT <code>slides</code> 字典示例与质性回填流程）</strong></summary>
 
-1. **整理草稿（`src/9pdf/9.1_1rawtxt.txt`）**：围绕 `output/<group>/*.png` 与 `output/7.1tableau.xlsx` 记录调查概况、核心发现与行动建议（可配合仓库内 `helperfunction/9pdf/9.0note_report.txt` 与 `9.0_0prompt_report.txt` 中的 AI 提示词批量生成图表解读初稿）。
-2. **编写报告源稿（`src/9pdf/9.1_2dynamic.ipynb`）**：将核对后的执行摘要、分节解读与结论填入 Markdown 单元格，插图使用相对路径 `![](../../output/<分组目录>/<图片名>.png)`，并注明分子/分母与小样本掩码规则。
-3. **开启开关并一键渲染**：
-   - 在 `src/0.setup/0_0filepath.py` 中设置 `REPORT_FORMATS = ("docx", "pdf")`（或单选 `("pdf",)` / `("docx",)`）。
-   - 执行：
-     ```bash
-     survey run --through 9
-     ```
-   - **产出位置**：`output/<SURVEY_NAME>.pdf` 与 `.docx`（自动优先套用 `local_overrides/assets/IR.png` 与 `report.tex`；单项目定制可在 `step_options.py` 设 `PDF_TEMPLATE`）。
+#### 9. 正式 PDF / DOCX 报告（`src/9pdf/`）
+1. 在 `src/9pdf/9.1_1rawtxt.txt` 整理调查概况、核心发现与行动建议（可配合 `helperfunction/9pdf/9.0note_report.txt` 与 `9.0_0prompt_report.txt` 的 AI 提示词批量生成图表解读初稿）。
+2. 将核对后的执行摘要、分节解读与结论写入 `src/9pdf/9.1_2dynamic.ipynb` 的 Markdown 单元格，插图使用相对路径 `![](../../output/<分组目录>/<图片名>.png)`，注明分子/分母与小样本掩码规则。
+3. 在 `0_0filepath.py` 设 `REPORT_FORMATS = ("docx", "pdf")`（或单选其一）并运行 `survey run --through 9`（自动优先套用 `local_overrides/assets/IR.png` 与 `report.tex`；单项目定制见 `step_options.py` 的 `PDF_TEMPLATE`）。
 
-#### 7B. 第 10 步：生成可编辑管理层 PPTX（`src/10ppt/`）
-
-1. **提炼逐页要点（`src/10ppt/10.1_1rawtxt.txt`）**：将第 9 步报告段落压缩为每页 2–4 条行动导向要点（亮点 / 改进机会 / 建议行动，可参考 `helperfunction/10ppt/10.0note.txt` 的 AI 提示词直接生成结构化字典）。
-2. **填入结构化幻灯片清单（`src/10ppt/10.1dynamic.ipynb`）**：编辑代码单元格中的 `survey_title`、`author`、`author_email` 与 `slides` 列表：
+#### 10. 可编辑管理层 PPTX（`src/10ppt/`）
+1. 在 `src/10ppt/10.1_1rawtxt.txt` 将报告压缩为每页 2–4 条行动要点（可参考 `helperfunction/10ppt/10.0note.txt` 的 AI 提示词生成结构化字典）。
+2. 编辑 `src/10ppt/10.1dynamic.ipynb` 代码单元格中的 `survey_title`、`author`、`author_email` 与 `slides`：
    ```python
    survey_title = "2026 Student Experience Survey"
    author = "Office of Institutional Research"
@@ -393,46 +370,45 @@ survey status             # 随时查看已生成文件清单与下一步建议
        {
            "title": "Advising satisfaction rose 6pp",
            "points": [
-               "62% satisfied overall (n = 310), up from 56% in 2025.",
+               "62% satisfied overall (N = 310), up from 56% in 2025.",
                "Opportunity: Sophomore satisfaction trails at 50%.",
                "Action: Expand peer advising outreach before spring registration.",
            ],
-           "image": "year/regular_1_Advising_satisfaction.png",  # 相对本项目 output/ 的路径；纯文字页留 ""
+           "image": "year/regular_1_Advising_satisfaction.png",  # 相对 output/ 的路径；纯文字页留 ""
        },
    ]
    ```
-3. **开启开关并一键渲染**：
-   - 在 `src/0.setup/0_0filepath.py` 中设置 `SLIDES = True`。
-   - 执行：
-     ```bash
-     survey run --through 10
-     ```
-   - **产出位置**：`output/<survey_title>.pptx`（自动优先套用 `local_overrides/assets/reference.pptx` 机构母版；单项目定制可在 `step_options.py` 设 `REFERENCE_PPTX`）。
+3. 在 `0_0filepath.py` 设 `SLIDES = True` 并运行 `survey run --through 10`（自动优先套用 `local_overrides/assets/reference.pptx`；单项目定制见 `step_options.py` 的 `REFERENCE_PPTX`）。
 
-#### 7C. 第 11 步：开放题质性解读与回填定稿（`src/11qual/`，人工 + AI 辅助）
+#### 11. 开放题质性解读与回填定稿（`src/11qual/`，人工 + AI 辅助）
+1. 在 `src/11qual/11.1_1rawtx.txt` 列出报告/PPT 中需要追问“为什么”的重点定量发现。
+2. 打开 **`data/1.2qual.csv`**（注意：每列评论已独立压紧，**行号不代表受访者编号**），按主题检索对应开放题列，参考 `helperfunction/11qual/11.0note.txt` 提示词提炼主题与匿名原话写回 `11.1_1rawtx.txt`（**务必剔除姓名、邮箱及可反推个人的小群体组合**）。
+3. 将确认后的质性段落回填至 `9.1_2dynamic.ipynb` 与 `10.1dynamic.ipynb` 对应章节（删去“后续收集学生反馈”类重复建议），重跑 `survey run --through 10` 输出最终交付版。
 
-第 11 步不是自动脚本，而是**用学生开放题原话解释第 9/10 步定量发现**的质量加分步骤：
-
-1. **列出待解释的定量发现**：打开 **`src/11qual/11.1_1rawtx.txt`**，记下报告/PPT 中需要追问“为什么”的重点定量发现。
-2. **提取并匿名化原始评论**：打开第 1 步生成的 **`data/1.2qual.csv`**（注意：每列评论已独立压紧，**行号不代表受访者编号**），按主题检索对应开放题列，参考 `helperfunction/11qual/11.0note.txt` 的提示词逐条发现提炼核心主题与代表原话，写回 `11.1_1rawtx.txt`。**务必剔除姓名、邮箱及可反推个人的小群体组合**。
-3. **回填报告与 PPT 并重渲染定稿**：将确认后的质性解释段落插入 `src/9pdf/9.1_2dynamic.ipynb` 与 `src/10ppt/10.1dynamic.ipynb` 的对应章节（同时删掉“后续收集学生反馈”类重复建议），重新运行 `survey run --through 10` 输出最终交付版。
+</details>
 
 ---
 
-### Step 8（可选）：学生级回归特征准备与留存预测建模（第 12 步）
+### Step 12（可选）：学生级回归特征准备与留存预测建模（`12.*`、`output/12_*`）
 
-需要将问卷结果与校内官方 **Enrollment / GPA / Retention** 数据横向合并做预测分析时执行（详尽方法见项目内 `REG_PREP_GUIDE.md`）：
+确保至少已跑通 **Step 1–3** 后，采用两轮法生成严格每位学生一行的 **`output/12_student_regression_ready.xlsx`**（详尽方法见项目内 `REG_PREP_GUIDE.md`）：
 
-1. **第 1 轮探索维度**：确保至少已跑通第 3 步，执行：
-   ```bash
-   survey reg-prep
-   ```
-   打开 `output/12_student_regression_ready.xlsx` 检查 `Encoding_Audit`（核对编码方向与 `REG_REVERSE_ITEMS`）、`PCA_Loadings` 与 `High_Corr_Pairs`，并参考 `output/12_reg_prep_guide.txt` 提供的配置草稿。
-2. **第 2 轮定稿导出**：在根目录 `step_options.py` 中确认业务命名清晰的 `REG_COMPOSITES` 与 `REG_KEEP_STANDALONE`，重跑 `survey reg-prep`（约 1 秒完成），核查 `Dimension_Reliability`（Cronbach's α）与 `Variable_Dictionary`（VIF < 5）。
-3. **衔接下游留存预测建模（`examples/retention_modeling/`）**：
-   - 将校内官方 Enrollment/GPA/Retention 主表放入 `examples/retention_modeling/data/`。
-   - 修改 `examples/retention_modeling/config.py` 的 `SURVEY_SOURCES` 指向 `../2026_student_survey/output/12_student_regression_ready.xlsx`（同份问卷跨学年用**相同 `prefix`** 纵向叠加；同学年多份不同问卷用**不同 `prefix`** 横向合并）。
-   - 执行 `python examples/retention_modeling/run_retention.py --check`，通过后运行 `python examples/retention_modeling/run_retention.py`。
+```bash
+survey reg-prep   # 第 1 轮：查看 Encoding_Audit / PCA_Loadings / output/12_reg_prep_guide.txt 草稿
+                  # 第 2 轮：在 step_options.py 确认命名清晰的 REG_COMPOSITES 后重跑（约 1 秒导出定稿，核查 α 与 VIF < 5）
+```
+
+<details>
+<summary><strong>点击展开：如何衔接下游留存预测建模（<code>examples/retention_modeling/</code>）</strong></summary>
+
+1. 将校内官方 Enrollment / GPA / Retention 主表放入 **`examples/retention_modeling/data/`**。
+2. 编辑 **`examples/retention_modeling/config.py`** 中的 `SURVEY_SOURCES`，指向 `../2026_student_survey/output/12_student_regression_ready.xlsx`：
+   - **同份问卷跨学年纵向叠加**：设为**相同 `prefix`**（自动纵向拼接后按 `(ppid, cohort_year)` 左连接）。
+   - **同学年多份不同问卷横向合并**：设为**不同 `prefix`**（自动加前缀防重名）。
+3. 执行 `python examples/retention_modeling/run_retention.py --check`，通过后运行 `python examples/retention_modeling/run_retention.py`。
+
+</details>
+
 ---
 
 ## Python API 调用示例（Jupyter Notebook / 脚本）
@@ -461,6 +437,9 @@ print(res["pca_loadings"].head())
 
 ## 仓库目录导览与机构定制指南
 
+<details>
+<summary><strong>点击展开：仓库完整目录结构一览（<code>survey_assess/</code>、<code>helperfunction/</code>、<code>local_overrides/</code>、<code>examples/</code>）</strong></summary>
+
 ```text
 survey-assess/
 ├── survey_assess/                  # 全局 CLI (`survey`) 与高阶 Python API
@@ -484,6 +463,8 @@ survey-assess/
 └── CONTRIBUTING.md                 # 本地开发、测试与发版说明
 ```
 
+</details>
+
 ### 机构私有配置定制（单仓库 + `.gitignore` 隔离 `local_overrides/`）
 
 把本机构的私有 Logo、PPT 母版、专属重编码规则与内部笔记放进仓库根目录 **`local_overrides/`**，即可在单个仓库中同步开源更新，同时零泄露风险（详见 [`local_overrides/README.md`](local_overrides/README.md)）：
@@ -494,7 +475,7 @@ survey-assess/
 | **PPT 幻灯片母版** | `local_overrides/assets/reference.pptx`，第 10 步自动优先加载 | 在 `step_options.py` 设 `REFERENCE_PPTX` |
 | **机构专属重编码规则 / 持久化映射表** | 放入 **`local_overrides/recode_map.xlsx`**（免代码 Excel，全机项目自动生效）或编辑 `local_overrides/recode_rules.py` | 在项目 `0_1.3recode_options.py` 设 `RECODE_MAP_FILE` / `RECODE` |
 | **内部操作笔记 / 机构专属 Prompt** | 放入 `local_overrides/notes/`，本地随时查阅且永不被 Git 追踪 | 通用脱敏笔记位于 `helperfunction/` |
-| **扩展答案与分组显示顺序** | `helperfunction/0.setup/0_5.1nameOrder_sec.py` 的 `ANSWER_ORDER` / `GROUP_ORDER` | 在项目同名文件中覆盖 |
+| **扩展默认答案与分组显示顺序**（如新增频次/量表，全机项目默认生效） | 直接在 `helperfunction/0.setup/0_5.1nameOrder_sec.py` 的 `ANSWER_ORDER` / `GROUP_ORDER` / `SUBANSWER_ORDER` 按目标顺序插入（可编辑安装 `-e` 保存即生效，大小写不敏感） | 单项目仅需临时调整时，在项目 `src/0.setup/0_5.1nameOrder_sec.py` 注释导入并覆写 `ANSWER_ORDER = [...]` |
 | **调整隐私阈值与显著性开关** | `helperfunction/0.setup/0_7tableau.py` 的 `MASK_N`、`WILSON_UNSTABLE_PP`、`USE_FISHER_FALLBACK` | 在项目同名文件中覆盖 |
 | **单步覆写算法** | 在项目内新建 `src/<对应步骤路径>.py` 并定义 `def run(p): ...` | 管线自动优先执行并标注 `[local]` |
 
@@ -504,7 +485,7 @@ survey-assess/
 > - 运行 `survey check` 可查看当前生效的 `local_overrides/` 项；推送前顺手跑 `git status -uall` 核查，切勿对私有目录使用 `git add -f`。
 
 <details>
-<summary><strong>单项目独立设置速查表（只改当前这一份问卷，绝不影响其他项目与共享默认）</strong></summary>
+<summary><strong>点击展开：单项目独立设置速查表（只改当前这一份问卷，绝不影响其他项目与共享默认）</strong></summary>
 
 所有配置按 **单项目 `src/0.setup/` & `step_options.py` ＞ `local_overrides/` ＞ `helperfunction/` 共享默认** 生效。只需改动单项目文件即可独立生效：
 

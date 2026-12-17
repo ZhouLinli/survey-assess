@@ -72,7 +72,7 @@ survey list
 ```
 
 <details>
-<summary><strong>Minimal Core Install (Stages 1–7 & Stage 12 only, without charts or retention modeling)</strong></summary>
+<summary><strong>Click to expand: Minimal Core Install (Stages 1–7 &amp; Stage 12 only, without charts or retention modeling)</strong></summary>
 
 If you only need minimal dependencies (`pandas`, `numpy`, `openpyxl`, `scipy`):
 
@@ -155,24 +155,28 @@ Running `python examples/retention_modeling/run_retention.py --demo` stacks 2 sy
 
 ---
 
-## Step-by-Step Operational Manual (Running Your Own Survey)
+## Step-by-Step Operational Manual (Numbered 1-to-1 with `src/` & `data/`)
 
-Follow an end-to-end **8-step linear workflow** from raw export to final reports, slide decks, qualitative integration, and retention modeling (Steps 5, 7, and 8 are optional per project):
+Every step number below matches the file prefixes in **`src/0.setup/0_*`, `data/1.*–8.*`, `src/9pdf–11qual`, `output/12_*`, and `survey run --through N`**—follow the top-level commands straight through and expand detailed references only when needed:
 
 ```text
-Step 1 Create Project → Step 2 Inspect & Configure Files → Step 3 Pre-Flight Check → Step 4 Clean & Finalize (Stages 1–3)
-  → Step 5 (Optional) Add Historical Data (Stage 4) → Step 6 Tableau & Grouped Chart Books (Stages 5–8)
-  → Step 7 (Optional) Reports, Slides & Qualitative Integration (Stages 9–11) → Step 8 (Optional) Regression Prep & Retention (Stage 12)
+Step 0     Initialize, Inspect & Check      → src/0.setup/ & output/0_*
+Step 1–3   Clean, Roster Merge & Stats      → data/1.*–3.*          (survey run --through 1 / --through 3)
+Step 4     [Optional] Historical Alignment  → 0_4history.py & data/4.* (survey run --through 4)
+Step 5–8   Tableau & Grouped Chart Books    → output/7.1* & output/<group>/ (survey run --through 7 / --through 8)
+Step 9–11  [Optional] Reports / PPT / Qual  → src/9pdf–11qual       (survey run --through 9 / --through 10)
+Step 12    [Optional] Regression & Retention → output/12_*          (survey reg-prep)
 ```
 
 ---
 
-### Step 1: Create a Clean New Project
+### Step 0: Project Setup, Inspection & Pre-Flight Check (`src/0.setup/`, `output/0_*`)
 
-Run the command from **any directory** where you want to store your survey project:
+#### 0.1 Create a Project
+Run from **any directory** where you want to store your survey project, then `cd` into it:
 
 ```bash
-# Option A: Brand-new survey (from the built-in minimal template)
+# Option A: Brand-new survey (from built-in minimal template)
 survey new 2026_student_survey --raw path/to/raw_export.xlsx
 cd 2026_student_survey
 
@@ -184,135 +188,118 @@ survey new 2027_student_survey \
 cd 2027_student_survey
 ```
 
-- **Minimal skeleton:** ~25 files, zero boilerplate step scripts, backed by the shared `helperfunction` engine.
-- **Important:** Always `cd` into the newly created project folder before running the commands below; if the target folder already exists, `survey new` aborts safely without overwriting files.
-
-**Forgot `--raw`, `--year`, or `--template` when creating the project? Here is how to add them later:**
-- **Forgot `--raw` (or swapping in an updated raw export):** Drop your `.xlsx` / `.csv` file into **`data/`**, open **`src/0.setup/0_0filepath.py`** and update `RAW_FILE = "your_export.xlsx"` (for multi-sheet Excel files, also set `SHEET = "Sheet2"`), then run `survey inspect && survey check`.
-- **Forgot `--year` (or folder name uses a different year):** Open **`src/0.setup/0_0filepath.py`** and set `YEAR` to a fixed integer (e.g., `YEAR = 2026` instead of `date.today().year`).
-- **Forgot `--template`:**
-  - *No edits made in the new folder yet:* Delete the empty folder and re-run `survey new` with `--template`.
-  - *Already added data or edits:* Scaffold a fresh sibling folder with `--template` (e.g., `2027_student_survey_v2`) and move your `data/` files over—or copy only the needed rule dictionaries (`RECODE`, `MULTI`, `SECTIONS`, `TEST_GROUPS`, and `step_options.py`) from last year's `src/0.setup/` into this year's matching files (**never overwrite this year's `0_0filepath.py`**).
+> Scaffolds ~25 files with zero boilerplate step scripts (aborts safely without overwriting if the target folder already exists). Forgot `--raw`, `--year`, or `--template`? Expand below to add them anytime.
 
 <details>
-<summary><strong>How <code>--template</code> works &amp; which annual files still need updates</strong></summary>
+<summary><strong>Click to expand: Forgot <code>--raw</code> / <code>--year</code> / <code>--template</code>? Plus how <code>--template</code> inheritance works</strong></summary>
 
-`--template` uses **"Fresh Package Skeleton + Whitelisted Rule Inheritance"** rather than blindly copying an old directory:
-1. Builds the skeleton from the latest built-in template so parameters and docs always match your installed package version.
-2. Statically parses 9 whitelisted rule files via Python AST (`0_1.1`, `0_1.2`, `0_1.3`, `0_3.0`, `0_5.1`, `0_6.2`, `0_7`, `0_8`, and `step_options.py`) without executing old code—inheriting only non-empty uppercase variables that exist in the new template, and never copying old `data/` or `output/`.
-3. **Annual files to update for this year:** `0_0filepath.py` (if `--raw`/`--year` were omitted), `0_2population.py` (this year's `POP_FILE`), `0_4history.py` (`HISTORY_FILE`), and any newly added survey items—see the **Project File-by-File Manual** in Step 2 below.
+**How to add omitted flags later:**
+- **Forgot `--raw` (or swapping in an updated raw export):** Drop your `.xlsx` / `.csv` into **`data/`**, set `RAW_FILE = "your_export.xlsx"` in **`src/0.setup/0_0filepath.py`** (and `SHEET = "Sheet2"` for multi-sheet Excel files), then run `survey inspect && survey check`.
+- **Forgot `--year` (or folder name uses a different year):** Set `YEAR` to a fixed integer in **`src/0.setup/0_0filepath.py`** (e.g., `YEAR = 2026`).
+- **Forgot `--template`:**
+  - *No edits made yet:* Delete the empty folder and re-run `survey new` with `--template`.
+  - *Already added data or edits:* Scaffold a sibling folder with `--template` (e.g., `2027_student_survey_v2`) and move `data/` over—or copy only the needed rule dicts (`RECODE`, `MULTI`, `SECTIONS`, `TEST_GROUPS`, and `step_options.py`) from last year's `src/0.setup/` (**never overwrite this year's `0_0filepath.py`**).
+
+**How `--template` works (Fresh Skeleton + Whitelisted AST Inheritance):**
+1. Always builds the project from the latest built-in template (never copies old scripts, `data/`, or `output/`).
+2. Statically parses 9 whitelisted rule files (`0_1.1`, `0_1.2`, `0_1.3`, `0_3.0`, `0_5.1`, `0_6.2`, `0_7`, `0_8`, `step_options.py`) and inherits only non-empty matching uppercase settings; annual files (`0_0filepath.py`, `0_2population.py`, `0_4history.py`) are updated for the new year.
 
 </details>
 
----
-
-### Step 2: Profile Your Raw Export & Configure Project Files
+#### 0.2 Profile Raw Headers & Adjust Config
 
 ```bash
 survey inspect
 ```
 
-This read-only scan creates two helper files in `output/`:
-- **`output/0_raw_profile.csv`:** Missing rates, unique counts, and sample values for every raw column.
-- **`output/0_setup_draft.txt`:** Auto-detected `ID`, metadata drops, open-ended text items, numeric items, and multi-select groups.
-
-Use both files together with the file-by-file reference below—**only edit files relevant to your survey** (everything else inherits shared defaults from `helperfunction`), then proceed to **Step 3**.
+Runs a read-only scan and writes a column profile and setup draft to `output/` (`0_raw_profile.csv`, `0_setup_draft.txt`); edit only the relevant files in `src/0.setup/` (everything else inherits shared defaults from `helperfunction`), then proceed to **0.3**.
 
 <details>
-<summary><strong>Project File-by-File Manual (Every file in <code>src/0.setup/*</code>, <code>step_options.py</code>, and <code>src/9pdf–11qual</code> &amp; what to do)</strong></summary>
+<summary><strong>Click to expand: <code>output/0_*</code> Draft Guide &amp; Project File-by-File Manual</strong></summary>
 
-| File Path in Your Project | Stage | Purpose | What You Should Do (Action) |
+- **`output/0_raw_profile.csv`:** Missing rates, unique counts, and sample values for every raw column.
+- **`output/0_setup_draft.txt`:** Auto-detected `ID`, metadata drops, open-ended items, numeric items, and multi-select groups.
+
+| File Path in Your Project | Step | Purpose | What You Should Do (Action) |
 |---|---|---|---|
 | `src/0.setup/0_0filepath.py` | Global | Raw filename, year, ID key, and stage toggles | **Verify first:** confirm `RAW_FILE`, integer `YEAR`, and `ID`; enable `CHARTS` (`True` by default), `REPORT_FORMATS`, `SLIDES`, or `REG_PREP` when ready. |
-| `src/0.setup/0_1contact.py` | 1 (Fielding) | *Optional:* generate non-respondent reminder lists during survey collection | Populate `CONTACT_ROSTER` / `CONTACT_RESPONSES` only during active survey fielding; leave `None` to skip. |
-| `src/0.setup/0_1.1kept_col.py` | 1.1 Columns | Column selection, exclusions, and ID renaming | Use `0_setup_draft.txt` to set `RENAME` (e.g., map ID column to `ppid`), `EXCLUDE`, or `FIRST_QUESTION`; override `PPID_VALUE_PATTERN` if needed. |
-| `src/0.setup/0_1.2name_qual.py` | 1.2 Split | Manual overrides for open-ended vs. quantitative routing | Usually leave empty (auto-detected); add columns to `QUAL_COLUMNS` or `QUANT_COLUMNS` only if Stage 1 misroutes an item. |
-| `src/0.setup/0_1.3recode_options.py` | 1.3–1.5 Clean | Value recoding, duplicate stem renames, and display-logic suffixes | Set `RECODE` / `RECODE_BY_QUESTION`, `RECODE_EXCLUDE` (keep raw scales), `COLUMN_RENAME` (resolve duplicate stems), or `LOGIC_PATTERNS`. |
-| `src/0.setup/0_2population.py` | 2 Roster | *Optional:* merge institutional demographic roster & grouping vars | Drop roster into `data/` and configure `POP_FILE`, `POP_KEY`, `SURVEY_KEY`, `POP_COLUMNS` (plus optional `GROUP_COLUMNS`, `LOOKUP_FILE`). |
-| `src/0.setup/0_3.0setup_questions.py` | 3 Stats | Define multi-select groups and continuous numeric items (others auto-single) | Fill `MULTI` and `NUMERIC` using `0_setup_draft.txt` and Stage 1's `data/3.0numeric_candidates.csv`. |
-| `src/0.setup/0_4history.py` | 4 History | *Optional:* connect prior-year summary table & QA mapping | Configure right after Stages 1–3 stabilize (see **Step 5**): set `HISTORY_FILE`, `HISTORY_LAYOUT = "auto"`, and `QA_MAP_FILE`. |
-| `src/0.setup/0_5.1nameOrder_sec.py` | 5 Order | Group items into report `SECTIONS` and customize sort orders | Add keyword rules to `SECTIONS`; answer/group orders inherit shared defaults unless overridden. |
-| `src/0.setup/0_6.2renameRegp_Q.py` | 6 Format | Shorten verbose question/answer labels via regex | Add `QUESTION_PATTERNS` or `ANSWER_PATTERNS` if labels wrap awkwardly in Tableau or charts. |
-| `src/0.setup/0_7tableau.py` | 7 Tableau | Privacy masking, significance tests, and display group labels | Set `TEST_GROUPS` (mutually exclusive subgroups only), `PRACTICAL_GROUPS`, `GROUP_LABELS`; `MASK_N` defaults to `5`. |
-| `src/0.setup/0_8viz.py` | 8 Charts | Grouped PNG charts, stale-image cleanup, and Word chart books | `AUTO_CHART_DEMO_GROUPS = True` and `CHART_DOC = True` by default; customize `CHART_GROUPS` or `SIG_CHARTS_ONLY` as needed. |
-| `step_options.py` | 2/3/6–10/12 | Advanced step-level options (derived scores, positive rollups, PCA dims) | Leave defaults for standard surveys; edit `DERIVED_ITEMS`, `POSITIVE_ANSWERS`, `REG_COMPOSITES`, etc. when needed. |
-| `src/9pdf/9.1_1rawtxt.txt` & `9.1_2dynamic.ipynb` | 9 Report | *Optional:* draft narrative notes & Quarto report source notebook | Edit after verifying Stage 8 charts, set `REPORT_FORMATS`, and run `survey run --through 9` (see **Step 7**). |
-| `src/10ppt/10.1_1rawtxt.txt` & `10.1dynamic.ipynb` | 10 Slides | *Optional:* slide outline notes & structured `slides` list | Fill slide titles, bullets, and `output/` image paths, set `SLIDES = True`, and run `survey run --through 10` (see **Step 7**). |
-| `src/11qual/11.1_1rawtx.txt` | 11 Qual | *Optional:* open-ended theme cards & anonymized quotes workspace | Summarize relevant comments from `data/1.2qual.csv`, fold them into Stage 9 & 10 notebooks, and re-render (see **Step 7**). |
-| `CHECKLIST.md` / `REG_PREP_GUIDE.md` | QA / Stage 12 | Project QA & privacy checklist / Stage 12 regression prep manual | Check off before delivery; follow `REG_PREP_GUIDE.md` for two-round `survey reg-prep`. |
+| `src/0.setup/0_1contact.py` | Step 1 (Fielding) | *Optional:* generate non-respondent reminder lists | Fill `CONTACT_ROSTER` / `CONTACT_RESPONSES` during active fielding only; leave `None` to skip. |
+| `src/0.setup/0_1.1kept_col.py` | Step 1.1 | Column selection, exclusions, and ID renaming | Use `0_setup_draft.txt` to set `RENAME` (e.g., map ID to `ppid`), `EXCLUDE`, or `FIRST_QUESTION`; override `PPID_VALUE_PATTERN` if needed. |
+| `src/0.setup/0_1.2name_qual.py` | Step 1.2 | Manual overrides for open-ended vs. quant routing | Usually leave empty (auto-detected); add columns to `QUAL_COLUMNS` or `QUANT_COLUMNS` only if misrouted. |
+| `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | Value recoding, patch maps, stem renames & display logic | Set `RECODE` / `RECODE_BY_QUESTION`, `RECODE_MAP_FILE`, `RECODE_EXCLUDE` (keep raw scales), `COLUMN_RENAME`, `LOGIC_PATTERNS`. |
+| `src/0.setup/0_2population.py` | Step 2 | *Optional:* merge institutional demographic roster | Drop roster into `data/` and set `POP_FILE`, `POP_KEY`, `SURVEY_KEY`, `POP_COLUMNS` (plus optional `GROUP_COLUMNS`, `LOOKUP_FILE`). |
+| `src/0.setup/0_3.0setup_questions.py` | Step 3 | Multi-select groups & continuous numeric items | Fill `MULTI` and `NUMERIC` using `0_setup_draft.txt` and `data/3.0numeric_candidates.csv` (all others auto-single). |
+| `src/0.setup/0_4history.py` | Step 4 | *Optional:* prior-year summary table, year filters & QA map | Configure after Step 1–3 stabilizes: set `HISTORY_FILE`, `HISTORY_LAYOUT = "auto"`, `QA_MAP_FILE`, and optional year filters. |
+| `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | Report `SECTIONS` & custom display sort orders | Add keyword rules to `SECTIONS`; answer/group orders inherit shared defaults unless overridden. |
+| `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | Shorten verbose question/answer labels via regex | Add `QUESTION_PATTERNS` or `ANSWER_PATTERNS` if labels wrap awkwardly in Tableau or charts. |
+| `src/0.setup/0_7tableau.py` | Step 7 | Privacy masking, significance tests & group labels | Set `TEST_GROUPS` (mutually exclusive subgroups only), `PRACTICAL_GROUPS`, `GROUP_LABELS`; `MASK_N` defaults to `5`. |
+| `src/0.setup/0_8viz.py` | Step 8 | Grouped PNGs, stale-image cleanup & Word chart books | `AUTO_CHART_DEMO_GROUPS = True` and `CHART_DOC = True` by default; customize `CHART_GROUPS` or `SIG_CHARTS_ONLY`. |
+| `step_options.py` | 2/3/6–10/12 | Advanced options (derived scores, rollups, templates, PCA) | Leave defaults for standard surveys; edit `DERIVED_ITEMS`, `POSITIVE_ANSWERS`, `REG_COMPOSITES`, etc. when needed. |
+| `src/9pdf/9.1_1rawtxt.txt` & `9.1_2dynamic.ipynb` | Step 9 | *Optional:* report draft notes & Quarto source notebook | Edit after verifying Step 8 charts, set `REPORT_FORMATS`, and run `survey run --through 9`. |
+| `src/10ppt/10.1_1rawtxt.txt` & `10.1dynamic.ipynb` | Step 10 | *Optional:* slide outline & structured `slides` list | Fill slide titles, bullets, and `output/` image paths, set `SLIDES = True`, and run `survey run --through 10`. |
+| `src/11qual/11.1_1rawtx.txt` | Step 11 | *Optional:* open-ended themes & anonymized quotes | Summarize relevant comments from `data/1.2qual.csv`, fold into Step 9 & 10 notebooks, and re-render. |
+| `CHECKLIST.md` / `REG_PREP_GUIDE.md` | QA / Step 12 | Project QA checklist / Stage 12 regression prep guide | Check off before delivery; follow `REG_PREP_GUIDE.md` for two-round `survey reg-prep`. |
 
 </details>
 
----
-
-### Step 3: Run Pre-Flight Checks & Preview Execution Plan
-
-Always validate syntax, types, and paths after editing configuration files:
+#### 0.3 Pre-Flight Check & Dry Run
 
 ```bash
 survey check
 survey run --dry-run --through 8
 ```
 
+Validate syntax, types, and paths after any config edit; proceed once there are zero `[FAIL]` items.
+
 ---
 
-### Step 4: Clean & Finalize Current-Year Data (Stages 1–3)
-
-Run Stage 1 first to verify cleaning/recoding, then run through Stage 3 so current-year question stems and response labels are finalized:
+### Step 1–3: Clean, Roster Merge & Current-Year Stats (`data/1.*`–`3.*`)
 
 ```bash
-survey run --through 1    # Clean & split quant/qual; inspect data/1.2qual.csv, 1.2quan.csv & 3.0numeric_candidates.csv
-survey run --through 3    # Roster merge, derived variables & all current-year percentages (before historical alignment)
+survey run --through 1    # Step 1: clean, split quant/qual & recode (review data/1.2*, 1.3_0*, 3.0numeric_candidates.csv)
+survey run --through 3    # Step 2–3: roster merge, derived vars & all current-year percentages (before history)
 ```
 
-#### Built-In Diagnostic Prep Checkpoints (`data/*_prep.xlsx`)
+> **Built-In Safety Net:** Before every high-risk cleaning, merging, or matching step, `survey-assess` writes a **`data/*_prep.xlsx` diagnostic workbook** (`ERROR` rows sorted to the top with copy-pasteable `suggestion` fixes), so even if a step halts on a conflict you can fix it in seconds.
 
-Before any high-risk cleaning, merging, or matching step executes, `survey-assess` automatically writes a diagnostic Excel checkpoint with **`ERROR` rows sorted to the top** and copy-pasteable **`suggestion`** fixes. Even if the next step halts on a configuration conflict, the prep table is already saved in `data/` for instant troubleshooting:
+<details>
+<summary><strong>Click to expand: Built-In Diagnostic Prep Checkpoints (<code>data/*_prep.xlsx</code>) &amp; Privacy Best Practice</strong></summary>
 
 | Diagnostic Table (in `data/`) | Runs Before | What It Checks & Suggests (`flag` + `suggestion`) |
 |---|---|---|
 | **`1.1_0select_col_prep.xlsx`** | `1.1select_col` | Auto-detects `ppid` (`PPID_VALUE_PATTERN`, default `^P0000`), drops platform metadata (`Time Started`, `IP Address`, `Country`, `Is Manager`, `Job Title`, `Source`, etc.) & redundant IDs, and flags candidate `EXCLUDE` columns. |
-| **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | Full quant/qual routing audit (`decision`, `reason`, `unique_n`, `unique_ratio`); auto-routes write-in cues (`Please specify`, `self-describe`, `Write In`, `::`), long text, and arbitrary free-text to `1.2qual.csv` while protecting pure checkboxes & numeric items. |
-| **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 3-sheet recode audit (`Column_Recode_Audit`, `Active_Rule_Sources`, `Active_Rules_Detail`); flags **incomplete binary recodes** (`ERROR: PARTIAL_BINARY_RECODE`, e.g., leftover `Acceptable`) and **uncollapsed ordinal scales** (`WARN: UNCOLLAPSED_SCALE`), and writes `data/1.3_0ai_recode_prompt.txt`. |
-| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with ready-to-paste `QUAL_COLUMNS` or `COLUMN_RENAME` fixes. |
+| **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | Full quant/qual routing audit (`decision`, `reason`, `unique_n`, `unique_ratio`); routes write-in cues (`Please specify`, `self-describe`, `Write In`, `::`), long text, and free-text to `1.2qual.csv` while protecting pure checkboxes & numeric items. |
+| **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 3-sheet recode audit (`Column_Recode_Audit`, `Active_Rule_Sources`, `Active_Rules_Detail`); flags **incomplete binary recodes** (`ERROR: PARTIAL_BINARY_RECODE`) and **uncollapsed ordinal scales** (`WARN: UNCOLLAPSED_SCALE`), and writes `data/1.3_0ai_recode_prompt.txt`. |
+| **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with `QUAL_COLUMNS` / `COLUMN_RENAME` fixes. |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` | Flags roster-survey column overlaps, duplicate roster keys, missing merge keys, and low match rates (runs when `POP_FILE` is set). |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` | Flags missing `MULTI`/`NUMERIC` column names (with fuzzy-matched suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, null `ID`s, and duplicate respondent counts. |
-| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` | Flags unmatched historical keys (`UNMATCHED_HISTORY_QA`), invalid mapped targets (`INVALID_MAPPED_CURRENT_QA`), and **same-year many-to-one collisions (`DUPLICATE_TARGET_SAME_YEAR`)** with actionable fixes (runs when `HISTORY_FILE` is set). |
+| **`4.1_2map_fullqa.xlsx`** | `4.2update_history` | Flags current-year missed recodes (`RECODE_MISMATCH_WITH_HISTORY`), unmatched historical keys (`UNMATCHED_HISTORY_QA`), invalid mapped targets (`INVALID_MAPPED_CURRENT_QA`), and same-year many-to-one collisions (`DUPLICATE_TARGET_SAME_YEAR`). |
 
-> **Privacy & Column-Drop Best Practice:** Redundant IDs (`Response ID`), direct PII (`First Name`, `Last Name`, and `Email` when `POP_FILE` is unset), and platform metadata are dropped in Stage 1.1 rather than copied into `1.2qual.csv` (reserved for open-ended comments) or a separate PII workbook—minimizing sensitive data sprawl while `0_raw_profile.csv` and `1.1_0select_col_prep.xlsx` preserve column-level audit logs.
+> **Privacy & Column-Drop Best Practice:** Redundant IDs (`Response ID`), direct PII (`First Name`, `Last Name`, and `Email` when `POP_FILE` is unset), and platform metadata are dropped in Step 1.1 rather than copied into `1.2qual.csv` (reserved for open-ended comments) or a separate PII workbook—while `0_raw_profile.csv` and `1.1_0select_col_prep.xlsx` preserve column-level audit logs.
+
+</details>
 
 <details>
-<summary><strong>Where are recode rules stored? How do I fix missed recodes (e.g., <code>Acceptable</code> / <code>Definitely</code>) with AI &amp; keep them for future projects?</strong></summary>
+<summary><strong>Click to expand: Where are recode rules stored? Fixing missed recodes (e.g., <code>Acceptable</code> / <code>Definitely</code>) with AI &amp; permanent pickup</strong></summary>
 
-1. **Inspect every active rule transparently (4-layer precedence with cell locking):** Open **`data/1.3_0recode_prep.xlsx`** after `survey run --through 1`:
-   - **`Column_Recode_Audit`:** Shows before/after value mappings per column, sorting **`ERROR: PARTIAL_BINARY_RECODE`** (e.g., `Yes` + leftover `Acceptable`) and **`WARN: UNCOLLAPSED_SCALE`** (uncollapsed Likert scales, while automatically ignoring standalone count/categorical items) to the top.
+1. **Inspect every active rule transparently (4-layer precedence with cell locking):** Open **`data/1.3_0recode_prep.xlsx`**:
+   - **`Column_Recode_Audit`:** Shows before/after mappings per column, sorting **`ERROR: PARTIAL_BINARY_RECODE`** (binary column with leftover unrecoded values) and **`WARN: UNCOLLAPSED_SCALE`** (uncollapsed ordinal scales, while ignoring standalone count/categorical items & checkboxes) to the top.
    - **`Active_Rule_Sources` & `Active_Rules_Detail`:** Lists every active rule across all 4 layers (① project `RECODE_BY_QUESTION` → ② project `RECODE_MAP_FILE` → ③ persistent institutional `local_overrides/recode_map.xlsx` → ④ project `RECODE` + shared `FIS_RULES` + `local_overrides/recode_rules.py` + `RECODE_PROFILE`).
-2. **Generate a drop-in `recode_patch.xlsx` with AI:**
-   - Upload (or copy-paste) **`data/1.3_0ai_recode_prompt.txt`** to an AI assistant;
-   - Download the generated **`recode_patch.xlsx`** (`question`, `raw_value`, `new_value`, `notes`; blank `question` = global rule, blank `new_value` = drop/exclude option).
+2. **Generate a drop-in `recode_patch.xlsx` with AI:** Upload (or copy-paste) **`data/1.3_0ai_recode_prompt.txt`** to an AI assistant and download the generated **`recode_patch.xlsx`** (blank `question` = global rule, blank `new_value` = drop/exclude option).
 3. **Choose project-only vs. permanent cross-project pickup:**
    - **Current project only:** Drop `recode_patch.xlsx` into **`data/`**, set `RECODE_MAP_FILE = "recode_patch.xlsx"` in `src/0.setup/0_1.3recode_options.py`, and re-run `survey run --through 1`.
-   - **Auto-picked up by ALL future projects on your machine (recommended):** Place universal rows into **`local_overrides/recode_map.xlsx`** (gitignored, zero Python editing, auto-loaded by every project)—or paste the AI's 2-line `LOCAL_RULES` snippet into `local_overrides/recode_rules.py`.
+   - **Auto-picked up by ALL future projects (recommended):** Put universal rows in **`local_overrides/recode_map.xlsx`** (gitignored, no Python editing, auto-loaded everywhere)—or paste the AI's 2-line `LOCAL_RULES` snippet into `local_overrides/recode_rules.py`.
 
 </details>
 
 ---
 
-### Step 5 (Optional): Add Historical Data & Match Wording Changes (Stage 4)
+### Step 4 (Optional): Add Historical Data & Match Wording Changes (`0_4history.py`, `data/4.*`)
 
-> **Why is Stage 4 (right after Stages 1–3) the best time to connect historical data?**
-> - **No historical data?** Skip this step entirely (`HISTORY_FILE = None` by default).
-> - **Have prior-year data?** Stage 4 is the first stage that reads `HISTORY_FILE`, and item matching depends on the finalized current-year `current_qa` catalog produced right after Stage 3 (`data/4.0current.xlsx`). Waiting until Stages 1–3 stabilize avoids rework—and Stage 4 automatically resolves exact + case/punctuation-normalized matches first, leaving only truly reworded or retired items for you to confirm.
+> No historical data? Skip directly to **Step 5–8** (`HISTORY_FILE = None` by default). Connecting history right after **Step 1–3** stabilizes avoids rework—Stage 4 automatically resolves exact + case/punctuation-normalized matches first, leaving only reworded, retired, or unrecoded items to confirm.
 
-Follow these **4 straightforward steps**:
-
-1. **Place your prior-year table inside `data/`** (`.csv` or `.xlsx`):
-   - **Fastest carry-forward (prior year also used `survey-assess`):** Copy last year's **`data/4.3merged.csv`** directly into this year's `data/` folder (e.g., rename to `history_2025.csv`)—it works out of the box.
-   - **External / legacy tables:** Must be an **overall-by-year summary table** (do NOT pass demographic-expanded files like `4.4full_pct.xlsx` or `7.1tableau.xlsx`). Any of three layouts works (percentages may be `0.56` or `"56%"`):
-     - `long`: `question, answer, group, percent` (optional `total_n, count`)
-     - `item`: `item, year, prt`
-     - `wide`: `item` + 4-digit year columns (e.g., `2024, 2025`)
-2. **Edit 3 lines in `src/0.setup/0_4history.py`:**
+1. **Drop your prior-year table into `data/`:** Copy last year's **`data/4.3merged.csv`** (e.g., rename to `history_2025.csv`) for zero-effort carry-forward. External files must be **overall-by-year summaries** (do NOT pass demographic-expanded `4.4full_pct.xlsx` or `7.1tableau.xlsx`), supporting `long` / `item` / `wide` layouts and `0.56` or `"56%"` rates.
+2. **Edit `src/0.setup/0_4history.py` (including how many recent years to display):**
    ```python
    HISTORY_FILE = "history_2025.csv"   # Filename placed inside data/
    HISTORY_LAYOUT = "auto"             # Auto-detects long / item / wide
@@ -320,71 +307,61 @@ Follow these **4 straightforward steps**:
    HISTORY_RECENT_YEARS = None         # Default None = show ALL historical years; e.g. 3 = recent 3 years incl. current
    HISTORY_EXCLUDE_YEARS = []          # Optional: exclude specific years, e.g. [2022]
    ```
-3. **Run Round 1 auto-matching & resolve any unmatched items:**
-   ```bash
-   survey run --through 4
-   ```
-   - **If it finishes cleanly:** 100% of historical items matched automatically—jump straight to **Step 6**.
-   - **If unmatched items remain:** The pipeline halts safely at Stage `4.2` and writes helper files in `data/` (choose one):
-     - **A few unmatched items (quick manual edit):** Open **`data/4.1_2qa_map_template.xlsx`**, review `suggested_current_qa`, fill in the exact `current_qa` for reworded items (leave retired items **blank** to exclude them), and save as `data/qa_map.xlsx`.
-     - **Many unmatched items (AI generates downloadable Excel directly):** Upload (or copy-paste) **`data/4.1_2ai_match_prompt.txt`** to an AI assistant—the prompt includes **strict 1-to-1 per-year collision-prevention rules** and the list of already-claimed targets, instructing the AI to **generate a ready-to-download `qa_map.xlsx`** (with an optional `notes` column for quick review and blank cells for retired items). **Download `qa_map.xlsx` and drop it straight into `data/`.**
-4. **Update `0_4history.py` & verify:**
-   - Open **`src/0.setup/0_4history.py`**, set `QA_MAP_FILE = "qa_map.xlsx"` (or `"qa_map.csv"` if exported as CSV).
-   - Re-run `survey run --through 4` to confirm clean alignment, then continue to **Step 6** for multi-year tables and trend charts.
+3. **Run Round 1 auto-matching:** Execute `survey run --through 4`:
+   - **Finishes cleanly:** 100% matched automatically—proceed to **Step 5–8**.
+   - **Halts at `4.2` with unmatched items:** For a few items, edit **`data/4.1_2qa_map_template.xlsx`** (leave retired items blank) and save as `data/qa_map.xlsx`. For many items, upload **`data/4.1_2ai_match_prompt.txt`** to an AI assistant—the prompt enforces strict 1-to-1 per-year collision rules and **generates a downloadable `qa_map.xlsx`** to drop straight into `data/`.
+4. **Apply mapping & verify:** Set `QA_MAP_FILE = "qa_map.xlsx"` in `src/0.setup/0_4history.py` and re-run `survey run --through 4`, then continue to **Step 5–8**.
 
 <details>
-<summary><strong>Stage 4 Troubleshooting (Same-Year Duplicate Target Collisions, Overlapping Years, Percentage Scale)</strong></summary>
+<summary><strong>Click to expand: Step 4 Troubleshooting (Missed Recodes, Same-Year Collisions, Duplicate Source Rows, Percentage Scale)</strong></summary>
 
 | Error / Diagnostic Flag | Root Cause | Exact Fix |
 |---|---|---|
-| **Stage `4.1_2` flag: `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>(auto-exports `data/4.1_2ai_recode_prompt.txt`) | **Prior year collapsed this item to a binary label** (e.g., `... would you enroll here Yes`), while **this year still has uncollapsed options** (e.g., `Definitely` + `Probably`). | **Do NOT force-map multiple rows in `qa_map.xlsx`!** Upload **`data/4.1_2ai_recode_prompt.txt`** to an AI assistant to download **`recode_patch.xlsx`**, drop it into `data/` (or `local_overrides/recode_map.xlsx` for permanent cross-project pickup), set `RECODE_MAP_FILE = "recode_patch.xlsx"` in `src/0.setup/0_1.3recode_options.py`, and re-run `survey run --through 4`. |
-| **Stage `4.2` error: `同年多个历史行映射到相同题答` (Same-year many-to-one collision)**<br/>(`ERROR: DUPLICATE_TARGET_SAME_YEAR` at the top of `data/4.1_2map_fullqa.xlsx`) | Two or more `history_qa` rows **from the same historical year** mapped to the same `current_qa` (most commonly: ① an unmatched item was mapped to a `current_qa` **already claimed** by an auto-matched item in that year, or ② the prior year had separate Likert levels like `Strongly Agree` + `Agree` while this year has one collapsed item).<br/>*Note: Mapping different years (e.g., 2024 old wording and 2025 new wording) to the same `current_qa` is completely valid and will NOT collide.* | Open **`data/4.1_2map_fullqa.xlsx`** (the error message also prints the exact colliding year and items):<br/>1. **Extra / retired / split item:** Keep only the single true 1-to-1 match in `data/qa_map.xlsx`, and leave the extra colliding row's `current_qa` **blank** (excluded), then re-run.<br/>2. **Uncollapsed prior-year Likert levels you want to combine:** Never map two rows to one target directly. If both options come from the **same mutually exclusive single-select question with identical `total_n`**, combine them into one row inside your history file first (sum `count`, keep `total_n`, recompute `percent`). Otherwise, leave them blank so incomparable denominators are not mixed. |
-| **Stage `4.1_1` error: duplicate `(year, history_qa)` in source history file** | The source `HISTORY_FILE` itself contains duplicate rows for the same year (commonly caused by accidentally using demographic-expanded `4.4full_pct.xlsx` or `7.1tableau.xlsx`). | Use an overall-by-year summary file (such as last year's `data/4.3merged.csv`), or deduplicate / filter out demographic rows first. |
-| **`ERROR: INVALID_MAPPED_CURRENT_QA`** or **duplicate `history_qa` in `QA_MAP_FILE`** | A mapped `current_qa` does not exist in this year's `data/4.0current.xlsx`, or the same `history_qa` appears twice in `qa_map.xlsx`. | Check the `suggestion` column in `data/4.1_2map_fullqa.xlsx`, fix the exact verbatim string (or leave blank to exclude), and remove duplicate rows from `qa_map.xlsx`. |
-| **Stage `4.2` error: historical percentage outside `[0, 1]`** | Percentages are stored as bare numbers like `56` instead of `0.56` or `"56%"`. | Divide percentages by 100 (`0.56`) or format with `%` (`"56%"`) and re-run. |
-| **Stage `4.3` error: duplicate `(question, answer, year)`** | `HISTORY_FILE` already contains the current year, or `YEAR` in `src/0.setup/0_0filepath.py` was not updated to this year. | Confirm `YEAR` in `0_0filepath.py` matches this year's integer, or remove current-year rows from `HISTORY_FILE`. |
+| **Stage `4.1_2` flag: `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>(auto-exports `data/4.1_2ai_recode_prompt.txt`) | **Prior year collapsed this item to a binary label** (e.g., `... would you enroll here Yes`), while **this year still has uncollapsed options** (e.g., `Definitely` + `Probably`). | **Do NOT force-map multiple rows in `qa_map.xlsx`!** Upload **`data/4.1_2ai_recode_prompt.txt`** to an AI assistant to download **`recode_patch.xlsx`**, drop into `data/` (or `local_overrides/recode_map.xlsx` for permanent pickup), set `RECODE_MAP_FILE = "recode_patch.xlsx"` in `0_1.3recode_options.py`, and re-run `survey run --through 4`. |
+| **Stage `4.2` error: Same-year many-to-one collision**<br/>(`ERROR: DUPLICATE_TARGET_SAME_YEAR` at top of `4.1_2map_fullqa.xlsx`) | 2+ `history_qa` rows **from the same year** mapped to the same `current_qa` (e.g., colliding with an auto-matched item or uncollapsed prior-year Likert levels). *Note: Different years mapping to the same `current_qa` is valid.* | Open **`data/4.1_2map_fullqa.xlsx`** for exact colliding items:<br/>1. **Extra / retired item:** Keep 1 true 1-to-1 match in `data/qa_map.xlsx` and leave extra colliding rows **blank** (excluded).<br/>2. **Uncollapsed prior-year single-select levels:** Combine inside the source history file first only if identical `total_n` (sum `count`, recompute `percent`); otherwise leave blank. |
+| **Stage `4.1_1` error: duplicate `(year, history_qa)` in source file** | Source `HISTORY_FILE` has duplicate rows in the same year (often demographic-expanded `4.4full_pct.xlsx` / `7.1tableau.xlsx`). | Use an overall-by-year summary file (such as last year's `data/4.3merged.csv`), or deduplicate / filter out demographic rows first. |
+| **`ERROR: INVALID_MAPPED_CURRENT_QA`** or **duplicate `history_qa` in `QA_MAP_FILE`** | Target string not in `data/4.0current.xlsx`, or duplicate `history_qa` rows in `qa_map.xlsx`. | Follow `suggestion` in `4.1_2map_fullqa.xlsx` to fix exact verbatim string (or leave blank) and remove duplicate rows. |
+| **Stage `4.2` error: historical percentage outside `[0, 1]`** | Rates stored as bare numbers like `56` instead of `0.56` or `"56%"`. | Divide by 100 (`0.56`) or format with `%` (`"56%"`) and re-run. |
+| **Stage `4.3` error: duplicate `(question, answer, year)`** | `HISTORY_FILE` contains the current year, or `YEAR` in `0_0filepath.py` wasn't updated. | Confirm integer `YEAR` in `0_0filepath.py` or remove current-year rows from `HISTORY_FILE`. |
 
 </details>
+
 ---
 
-### Step 6: Export Tableau Tables & Grouped PNG Charts / Word Chart Books (Stages 5–8)
+### Step 5–8: Export Tableau Tables & Grouped PNG / Word Chart Books (`5.*`–`8.*`, `output/7.1*`, `output/<group>/`)
 
 ```bash
-survey run --through 7    # Export output/7.1tableau.xlsx (privacy-masked + Wilson 95% CI + Fisher fallback)
-survey run --through 8    # Export grouped Altair PNGs + Word chart books (report_for_<group>.docx)
-survey status             # Check generated deliverables & next recommended step
+survey run --through 7    # Step 5–7: order, format & export output/7.1tableau.xlsx (masked + Wilson 95% CI + Fisher fallback)
+survey run --through 8    # Step 8: export grouped Altair PNGs + Word chart books (report_for_<group>.docx)
+survey status             # Check completed milestones, generated deliverables & next recommended step
 ```
 
-- **Stage 8 grouped chart book outputs** (`CHARTS = True`, `AUTO_CHART_DEMO_GROUPS = True`, and `CHART_DOC = True` are enabled by default in new projects):
-  - `output/overall/`: overall PNG charts + `report_for_overall.docx`
-  - `output/year/`: multi-year trend PNG charts + `report_for_year.docx` (shows all available years by default; filter via `HISTORY_RECENT_YEARS` / `HISTORY_EXCLUDE_YEARS` in `0_4history.py`)
-  - `output/<group>/`: separate comparison charts + `report_for_<group>.docx` automatically generated for every demographic/crosstab `group_sec` (customize in `src/0.setup/0_8viz.py`)
-- **What to do next:** Spot-check key counts, denominators, masked subgroups, and multi-year trends in `output/7.1tableau.xlsx` and the Word chart books before writing narrative reports. If Tableau + chart books are your final deliverables, you are done; to build formatted reports, slides, or qualitative synthesis, continue to **Step 7**.
+- **Default grouped chart books** (`CHARTS = True`, `AUTO_CHART_DEMO_GROUPS = True`, and `CHART_DOC = True` by default): automatically writes `output/overall/`, `output/year/` (all available years by default; to show only the most recent N years, set `HISTORY_RECENT_YEARS = 3` or `HISTORY_EXCLUDE_YEARS = [2022]` in `src/0.setup/0_4history.py`), and `output/<group>/` for every demographic/crosstab group (each with PNGs + `report_for_<group>.docx`; customize in `src/0.setup/0_8viz.py`).
+- **What to do next:** Spot-check key counts, denominators, masked cells, and multi-year trends in `output/7.1tableau.xlsx` and Word chart books. If Tableau + chart books are your deliverables, you are done; for formatted reports, slides, or qualitative synthesis, continue to **Step 9–11**.
 
 ---
 
-### Step 7 (Optional): Formatted Reports, Executive Slides & Qualitative Synthesis (Stages 9–11)
+### Step 9–11 (Optional): Formatted Reports, Executive Slides & Qualitative Synthesis (`src/9pdf/`, `src/10ppt/`, `src/11qual/`)
 
-This step uses the **`src/9pdf/`, `src/10ppt/`, and `src/11qual/`** workspaces inside your project. **Recommended order: draft the quantitative report (Stage 9) → distill executive slides (Stage 10) → integrate anonymized open-ended student quotes and re-render final deliverables (Stage 11).**
+Recommended order: **Step 9 (Report) → Step 10 (Executive Slides) → Step 11 (Integrate anonymized quotes & re-render finals)** *(Steps 9–10 require **Quarto**, plus LaTeX/TinyTeX for PDF; without Quarto, deliver Step 8's pure-Python Word chart books)*:
 
-> **System tool prerequisite:** Rendering PDF/DOCX in Stage 9 and PPTX in Stage 10 requires **Quarto** (plus LaTeX / TinyTeX for PDF). Without Quarto, you can still deliver Stage 8's pure-Python Word chart books (`report_for_<group>.docx`).
+| Step | Workspace Files to Edit | Toggle (`0_0filepath.py`) | Command | Output |
+|---|---|---|---|---|
+| **Step 9 (Report)** | `src/9pdf/9.1_1rawtxt.txt` → `9.1_2dynamic.ipynb` | `REPORT_FORMATS = ("docx", "pdf")` | `survey run --through 9` | `output/<SURVEY_NAME>.pdf` / `.docx` |
+| **Step 10 (Slides)** | `src/10ppt/10.1_1rawtxt.txt` → `10.1dynamic.ipynb` | `SLIDES = True` | `survey run --through 10` | `output/<survey_title>.pptx` |
+| **Step 11 (Qual)** | `src/11qual/11.1_1rawtx.txt` (from `data/1.2qual.csv`) | Fold into Step 9/10 notebooks | Re-run `survey run --through 10` | Updated final PDF / DOCX / PPTX |
 
-#### 7A. Stage 9: Author & Render Formal PDF / DOCX Reports (`src/9pdf/`)
+<details>
+<summary><strong>Click to expand: Step 9–11 Detailed Guide (Figure Paths, PPT <code>slides</code> Example &amp; Qualitative Integration)</strong></summary>
 
-1. **Draft findings (`src/9pdf/9.1_1rawtxt.txt`):** Outline survey metadata, verified numbers from `output/7.1tableau.xlsx`, and chart interpretations (see `helperfunction/9pdf/9.0note_report.txt` and `9.0_0prompt_report.txt` for ready-to-use AI chart-narrative prompts).
-2. **Edit report source (`src/9pdf/9.1_2dynamic.ipynb`):** Place your verified Executive Summary, Findings, and Recommendations in the Markdown cells. Embed Stage 8 figures using relative paths `![](../../output/<group>/<filename>.png)`, citing numerators, denominators, and small-cell masking rules.
-3. **Enable & render:**
-   - In `src/0.setup/0_0filepath.py`, set `REPORT_FORMATS = ("docx", "pdf")` (or just `("pdf",)` / `("docx",)`).
-   - Run:
-     ```bash
-     survey run --through 9
-     ```
-   - **Outputs:** `output/<SURVEY_NAME>.pdf` and/or `.docx` (automatically prefers `local_overrides/assets/IR.png` and `report.tex`; per-project override via `PDF_TEMPLATE` in `step_options.py`).
+#### 9. Formal PDF / DOCX Reports (`src/9pdf/`)
+1. Outline survey metadata, verified numbers, and chart interpretations in `src/9pdf/9.1_1rawtxt.txt` (see `helperfunction/9pdf/9.0note_report.txt` and `9.0_0prompt_report.txt` for AI chart-narrative prompts).
+2. Populate Executive Summary, Findings, and Recommendations in `src/9pdf/9.1_2dynamic.ipynb` Markdown cells, embedding figures via `![](../../output/<group>/<filename>.png)` with numerators, denominators, and masking notes.
+3. Set `REPORT_FORMATS = ("docx", "pdf")` in `0_0filepath.py` and run `survey run --through 9` (auto-prefers `local_overrides/assets/IR.png` and `report.tex`; per-project override via `PDF_TEMPLATE` in `step_options.py`).
 
-#### 7B. Stage 10: Build Editable Executive PowerPoint Decks (`src/10ppt/`)
-
-1. **Draft slide outlines (`src/10ppt/10.1_1rawtxt.txt`):** Condense Stage 9 findings into concise Growth / Opportunity / Action bullets (see `helperfunction/10ppt/10.0note.txt` for an AI prompt that outputs structured slide dictionaries).
-2. **Populate slide definitions (`src/10ppt/10.1dynamic.ipynb`):** Edit `survey_title`, `author`, `author_email`, and `slides` in the code cell:
+#### 10. Editable Executive PowerPoint Decks (`src/10ppt/`)
+1. Condense Step 9 findings into concise Growth / Opportunity / Action bullets in `src/10ppt/10.1_1rawtxt.txt` (see `helperfunction/10ppt/10.0note.txt` for an AI slide-dictionary prompt).
+2. Edit `survey_title`, `author`, `author_email`, and `slides` in `src/10ppt/10.1dynamic.ipynb`:
    ```python
    survey_title = "2026 Student Experience Survey"
    author = "Office of Institutional Research"
@@ -393,46 +370,45 @@ This step uses the **`src/9pdf/`, `src/10ppt/`, and `src/11qual/`** workspaces i
        {
            "title": "Advising satisfaction rose 6pp",
            "points": [
-               "62% satisfied overall (n = 310), up from 56% in 2025.",
+               "62% satisfied overall (N = 310), up from 56% in 2025.",
                "Opportunity: Sophomore satisfaction trails at 50%.",
                "Action: Expand peer advising outreach before spring registration.",
            ],
-           "image": "year/regular_1_Advising_satisfaction.png",  # Path relative to project output/; "" for text-only
+           "image": "year/regular_1_Advising_satisfaction.png",  # Relative to project output/; "" for text-only
        },
    ]
    ```
-3. **Enable & render:**
-   - In `src/0.setup/0_0filepath.py`, set `SLIDES = True`.
-   - Run:
-     ```bash
-     survey run --through 10
-     ```
-   - **Output:** `output/<survey_title>.pptx` (automatically prefers `local_overrides/assets/reference.pptx`; per-project override via `REFERENCE_PPTX` in `step_options.py`).
+3. Set `SLIDES = True` in `0_0filepath.py` and run `survey run --through 10` (auto-prefers `local_overrides/assets/reference.pptx`; per-project override via `REFERENCE_PPTX` in `step_options.py`).
 
-#### 7C. Stage 11: Qualitative Comment Integration (`src/11qual/`, Human + AI-Assisted)
+#### 11. Qualitative Comment Integration (`src/11qual/`, Human + AI-Assisted)
+1. List quantitative findings needing "why" context in `src/11qual/11.1_1rawtx.txt`.
+2. Search matching open-ended columns in **`data/1.2qual.csv`** (each column is compacted independently—**row numbers do not represent respondent IDs**). Use `helperfunction/11qual/11.0note.txt` to summarize themes and quotes into `11.1_1rawtx.txt`, strictly stripping names, emails, or identifying subgroup combinations.
+3. Fold verified qualitative paragraphs into `9.1_2dynamic.ipynb` and `10.1dynamic.ipynb` (removing redundant "gather future student feedback" action items), then re-run `survey run --through 10` for final deliverables.
 
-Stage 11 is an analyst-driven workflow that adds "why" context from open-ended responses directly into your Stage 9 report and Stage 10 slides:
-
-1. **List quantitative findings needing explanation:** Record key findings from Stages 9–10 in **`src/11qual/11.1_1rawtx.txt`**.
-2. **Extract & de-identify comments:** Search the corresponding open-ended columns in **`data/1.2qual.csv`** (note: each column is compacted independently—**row numbers do not represent respondent IDs**). Use the prompt in `helperfunction/11qual/11.0note.txt` one finding at a time to summarize themes and illustrative quotes into `11.1_1rawtx.txt`, strictly stripping names, emails, or identifying subgroup combinations.
-3. **Fold into report/slides & re-render finals:** Insert the verified qualitative paragraphs into the matching sections of `src/9pdf/9.1_2dynamic.ipynb` and `src/10ppt/10.1dynamic.ipynb` (removing redundant "gather future student feedback" action items), then re-run `survey run --through 10` to generate final deliverables.
+</details>
 
 ---
 
-### Step 8 (Optional): Student-Level Regression Prep & Retention Modeling (Stage 12)
+### Step 12 (Optional): Student-Level Regression Prep & Retention Modeling (`12.*`, `output/12_*`)
 
-Run this stage when merging survey attitudes with official **Enrollment / GPA / Retention** panels (see `REG_PREP_GUIDE.md` inside your project for full methodology):
+After running at least **Step 1–3**, use the two-round workflow to export one-row-per-student **`output/12_student_regression_ready.xlsx`** (full methodology in `REG_PREP_GUIDE.md`):
 
-1. **Round 1 — Explore dimensions:** After running at least Stage 3, execute:
-   ```bash
-   survey reg-prep
-   ```
-   Open `output/12_student_regression_ready.xlsx` to inspect `Encoding_Audit` (verify Likert direction and `REG_REVERSE_ITEMS`), `PCA_Loadings`, and `High_Corr_Pairs`, alongside the copy-paste draft in `output/12_reg_prep_guide.txt`.
-2. **Round 2 — Finalize composites:** Confirm cleanly named `REG_COMPOSITES` and `REG_KEEP_STANDALONE` in root `step_options.py`, re-run `survey reg-prep` (~1 second), and verify `Dimension_Reliability` (Cronbach's α) and `Variable_Dictionary` (VIF < 5).
-3. **Connect to downstream retention modeling (`examples/retention_modeling/`):**
-   - Place your official enrollment/retention table in `examples/retention_modeling/data/`.
-   - Point `SURVEY_SOURCES` in `examples/retention_modeling/config.py` to `../2026_student_survey/output/12_student_regression_ready.xlsx` (use the **same `prefix`** to stack longitudinal waves of one survey vertically; use **different `prefix`** values to merge distinct surveys horizontally).
-   - Run `python examples/retention_modeling/run_retention.py --check`, then `python examples/retention_modeling/run_retention.py`.
+```bash
+survey reg-prep   # Round 1: review Encoding_Audit / PCA_Loadings / output/12_reg_prep_guide.txt draft
+                  # Round 2: confirm cleanly named REG_COMPOSITES in step_options.py & re-run (~1s; verify α & VIF < 5)
+```
+
+<details>
+<summary><strong>Click to expand: Connecting to Downstream Retention Modeling (<code>examples/retention_modeling/</code>)</strong></summary>
+
+1. Place your official Enrollment / GPA / Retention table in **`examples/retention_modeling/data/`**.
+2. Point `SURVEY_SOURCES` in **`examples/retention_modeling/config.py`** to `../2026_student_survey/output/12_student_regression_ready.xlsx`:
+   - **Longitudinal waves of the same survey:** use the **same `prefix`** (stacks vertically before left-joining on `(ppid, cohort_year)`).
+   - **Multiple distinct surveys in the same year:** use **different `prefix`** values (merges horizontally without collisions).
+3. Run `python examples/retention_modeling/run_retention.py --check`, then `python examples/retention_modeling/run_retention.py`.
+
+</details>
+
 ---
 
 ## Python API Usage (Jupyter Notebook / Scripts)
@@ -461,6 +437,9 @@ print(res["pca_loadings"].head())
 
 ## Repository & File Guide + Customization
 
+<details>
+<summary><strong>Click to expand: Complete Repository Directory Tree (<code>survey_assess/</code>, <code>helperfunction/</code>, <code>local_overrides/</code>, <code>examples/</code>)</strong></summary>
+
 ```text
 survey-assess/
 ├── survey_assess/                  # Installable CLI (`survey`) & high-level Python API
@@ -484,6 +463,8 @@ survey-assess/
 └── CONTRIBUTING.md                 # Development workflow, testing & release checklist
 ```
 
+</details>
+
 ### Institutional Customization (Single-Repo & Gitignored `local_overrides/`)
 
 Maintain **one** local repository for both open-source updates and your institution's private branding/rules with zero risk of pushing internal files to GitHub—simply drop private assets into **`local_overrides/`** (auto-loaded at runtime and strictly ignored by `.gitignore` and `pip wheel`; see [`local_overrides/README.md`](local_overrides/README.md)):
@@ -494,7 +475,7 @@ Maintain **one** local repository for both open-source updates and your institut
 | **PowerPoint Slide Master** | `local_overrides/assets/reference.pptx`; auto-loaded in Stage 10 | Set `REFERENCE_PPTX` in `step_options.py` |
 | **Institutional Recode Rules & Persistent Map** | Drop **`local_overrides/recode_map.xlsx`** (no-code Excel, auto-loaded everywhere) or edit `local_overrides/recode_rules.py` | Set `RECODE_MAP_FILE` / `RECODE` in `0_1.3recode_options.py` |
 | **Private Internal Notes & Prompts** | Store inside `local_overrides/notes/` (never tracked by Git) | Public neutral notes live in `helperfunction/` |
-| **Extend Answer & Group Display Orders** | `ANSWER_ORDER` / `GROUP_ORDER` in `helperfunction/0.setup/0_5.1nameOrder_sec.py` | Override in project `0_5.1nameOrder_sec.py` |
+| **Extend Default Answer & Group Display Orders** (applies across all projects) | Insert options in desired order in `helperfunction/0.setup/0_5.1nameOrder_sec.py` (`ANSWER_ORDER` / `GROUP_ORDER` / `SUBANSWER_ORDER`; case-insensitive, instant under `-e` install) | Per-project override: comment out the import in `src/0.setup/0_5.1nameOrder_sec.py` and set `ANSWER_ORDER = [...]` |
 | **Adjust Privacy & Statistical Thresholds** | `MASK_N`, `WILSON_UNSTABLE_PP`, `USE_FISHER_FALLBACK` in `helperfunction/0.setup/0_7tableau.py` | Override in project `0_7tableau.py` |
 | **Override Any Single Pipeline Step** | Create `src/<step_path>.py` in a project defining `def run(p): ...` | Runs automatically with a `[local]` tag |
 
@@ -504,7 +485,7 @@ Maintain **one** local repository for both open-source updates and your institut
 > - Run `survey check` to inspect active `local_overrides/` files, check `git status -uall` before pushing, and never use `git add -f` on private directories.
 
 <details>
-<summary><strong>Per-Project Standalone Settings Cheat Sheet (Customize ONE survey without affecting other projects or shared defaults)</strong></summary>
+<summary><strong>Click to expand: Per-Project Standalone Settings Cheat Sheet (Customize ONE survey without affecting other projects or shared defaults)</strong></summary>
 
 Precedence is strictly **Project `src/0.setup/` & `step_options.py` > `local_overrides/` > shared `helperfunction/` defaults**. Edit only the project file below to override independently:
 
