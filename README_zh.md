@@ -296,6 +296,8 @@ survey run --through 3    # 名册拼接、衍生变量与今年全部百分比�
    HISTORY_FILE = "history_2025.csv"   # 放进 data/ 的文件名
    HISTORY_LAYOUT = "auto"             # 自动识别 long / item / wide
    QA_MAP_FILE = None                  # 第 1 轮留 None，先跑自动匹配
+   HISTORY_RECENT_YEARS = None         # 默认 None = 显示全部历史年份；填整数如 3 = 仅留最近 3 年（含本年）
+   HISTORY_EXCLUDE_YEARS = []          # 可选：显式剔除指定年份，例如 [2022]
    ```
 3. **运行第 1 轮自动匹配，并按结果二选一处理未匹配项**：
    ```bash
@@ -333,7 +335,7 @@ survey status             # 随时查看已生成文件清单与下一步建议
 
 - **第 8 步分组图册输出结构**（新项目模板默认已开启 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True` 与 `CHART_DOC = True`）：
   - `output/overall/`：总体 PNG 图表 + `report_for_overall.docx`
-  - `output/year/`：历年趋势 PNG 图表 + `report_for_year.docx`
+  - `output/year/`：历年趋势 PNG 图表 + `report_for_year.docx`（默认展示全部可用年份，可在 `0_4history.py` 用 `HISTORY_RECENT_YEARS` / `HISTORY_EXCLUDE_YEARS` 筛选）
   - `output/<人口或交叉分组>/`：为每个有效人口/交叉分组自动生成的对比图 + `report_for_<group>.docx`（可在 `src/0.setup/0_8viz.py` 自定义 `CHART_GROUPS` 或关闭自动分组）
 - **下一步做什么**：先对照 `output/7.1tableau.xlsx` 与 Word 图册抽查关键数字（分子、分母、掩码与历年趋势），确认数据与图表完全无误后再撰写正式报告或 PPT。如果只需 Tableau 与图册，至此即可交付；如需出排版报告、汇报 PPT 或开放题质性解读，继续 **Step 7**。
 

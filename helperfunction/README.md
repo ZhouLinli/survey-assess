@@ -60,7 +60,8 @@ survey reg-prep             #（可选）生成第 12 步学生级回归宽表
 |---|---|---|
 | 主键正则、空行/空列阈值、自动剔除平台元数据 | `0.setup/0_1.1kept_col.py` | `PPID_VALUE_PATTERN`、`MIN_ROW_VALUES`、`MIN_COL_VALUES` |
 | 开放题长度阈值与自述判定辅助配置 | `0.setup/0_1.2name_qual.py` | `MAX_ANSWER_LENGTH` |
-| 是否启用共享重编码规则 | `0.setup/0_1.3recode_options.py` | `USE_DEFAULT_RECODE` |
+| 是否启用共享重编码规则（含默认 Top-2-Box） | `0.setup/0_1.3recode_options.py` | `USE_DEFAULT_RECODE`、`FIS_RULES` |
+| 历史年份默认范围与剔除年份 | `0.setup/0_4history.py` | `HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS` |
 | 名册默认标签映射（class/gender 等） | `0.setup/0_2population.py` | `USE_POP_DEFAULTS` |
 | 多选未勾选补 No / 自动识别选项 / 去重保留策略 | `0.setup/0_3.0setup_questions.py` | `FILL_UNCHECKED`、`AUTO_OPTIONS`、`DEDUP_KEEP` |
 | **答案、分组与子答案显示顺序** | `0.setup/0_5.1nameOrder_sec.py` | `ANSWER_ORDER`、`GROUP_ORDER`、`SUBANSWER_ORDER` |

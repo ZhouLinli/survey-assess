@@ -1,9 +1,11 @@
 # 共享设置（对应模板 src/0.setup/0_1.3recode_options.py）。共用替换规则见 1.split_raw/1.3rename_values.py。
 USE_DEFAULT_RECODE = True   # 启用共享替换规则
 
-# 共享替换规则（通用李克特量表、满意度、重要性、频率、担忧度、收入分段等）。
+# 共享替换规则（通用李克特量表、满意度、认同度、意愿、期望、重要性、频率、担忧度、收入分段等）。
 # 由 1.3rename_values.rename_values 使用；保留 FIS_RULES 导出名以兼容历史项目。
-# 如需自定义问卷专属规则集，可在 EARLIER_ADDITIONS 中添加 profile 并在项目的 RECODE_PROFILE 中启用。
+# 说明：默认按 Top-2-Box 合并通用态度量表以保持跨年/跨群体对比口径一致；
+#       若个别核心题需保留原始强度分布，将该列名加入项目 0_1.3recode_options.py 的 RECODE_EXCLUDE 即可；
+#       第 12 步回归准备默认直接读取重编码前的 1.2quan.csv，不受此处合并影响。
 FIS_RULES = {
     '^(4.0|5.0|6.0|4|5|6|Quite a bit|Very much)$': 'Yes',
     '^(1.0|2.0|3.0|1|2|3|Very little|Very Little|Some)$': 'No',
@@ -26,6 +28,19 @@ FIS_RULES = {
         'No, an increase in financial aid would not have made me more likely to enroll\.|'
         '1.0|2.0|3.0|1|2|3|Very little|Some)$'
     ): 'No',
+    # 通用满意度 / 认同度 / 意愿 / 质量评价 / 期望 / 兴趣 / 舒适度默认合并（独立键值，不会被 local_overrides 旧大正则键覆盖）
+    '^(Strongly Agree|Agree|Somewhat Agree)$': 'Agree',
+    '^(Strongly Disagree|Disagree|Somewhat Disagree)$': 'Disagree',
+    '^(Extremely Satisfied|Very Satisfied|Satisfied|Somewhat Satisfied)$': 'Satisfied',
+    '^(Extremely Dissatisfied|Very Dissatisfied|Dissatisfied|Somewhat Dissatisfied)$': 'Dissatisfied',
+    '^(Definitely|Probably)$': 'Yes',
+    '^(Definitely not|Probably not|Acceptable)$': 'No',
+    '^(Better than I expected|Much better than I expected)$': 'Above expectations',
+    '^(Worse than I expected|Much worse than I expected)$': 'Below expectations',
+    '^(Moderately interested|Very interested|Extremely interested)$': 'Interested',
+    '^(Not at all interested|Slightly interested)$': 'Not interested',
+    '^(Very comfortable|Comfortable)$': 'Comfortable',
+    '^(Very uncomfortable|Uncomfortable)$': 'Not Comfortable',
     '^(Unsure|Not sure|About the Same|The Same Value)$': None,
     '^(\$20,000)$': '$20K',
     '^(\$30,000)$': '$30K',
@@ -53,8 +68,8 @@ FIS_RULES = {
 # 可选自定义规则集示例（在项目 src/0.setup/0_1.3recode_options.py 中设 RECODE_PROFILE = "example_student_satisfaction" 即可启用）
 EARLIER_ADDITIONS = {
     'example_student_satisfaction': {
-        '^(Extremely Satisfied|Very Satisfied|Satisfied)$': 'Satisfied',
-        '^(Extremely Dissatisfied|Very Dissatisfied|Dissatisfied)$': 'Dissatisfied',
+        '^(Extremely Satisfied|Very Satisfied|Satisfied|Somewhat Satisfied)$': 'Satisfied',
+        '^(Extremely Dissatisfied|Very Dissatisfied|Dissatisfied|Somewhat Dissatisfied)$': 'Dissatisfied',
         '^(Strongly Agree|Agree|Somewhat Agree)$': 'Agree',
         '^(Strongly Disagree|Disagree|Somewhat Disagree)$': 'Disagree',
         '^(Better than I expected|Much better than I expected)$': 'Above expectations',

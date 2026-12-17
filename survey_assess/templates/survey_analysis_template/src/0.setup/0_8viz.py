@@ -1,4 +1,4 @@
-# 默认导出 Overall（总体）与 Year（本年及前两年趋势；尚无历史或缺少同题项的年份不补零）。
+# 默认导出 Overall（总体）与 Year（全部可用历史与本年趋势；年份筛选请在 0_4history.py 中配置）。
 # 若同时配置了人口名册或 GROUP_COLUMNS，AUTO_CHART_DEMO_GROUPS = True 会自动为每个有效人口/交叉分组
 # 生成独立的 output/<group>/ 图表与 Word 图册（report_for_<group>.docx）。
 CHART_GROUPS = {

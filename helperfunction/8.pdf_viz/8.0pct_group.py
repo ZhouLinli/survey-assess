@@ -24,12 +24,13 @@ def _slugify_folder(name: str) -> str:
 
 def select_chart_data(table, section, details=(), significant_only=False, min_count=None, min_points=10, exclude_question=None):
     """
-    取一个 group_sec，如 Overall、Year 或 Class。details 是要比较的组别，空列表取全部。
-    支持 group_sec 大小写容错匹配；显著图只保留通过第 7 步展示阈值的题答。忽略 masked 行；图中缺项没有观测值。
+    取一个 group_sec，如 Overall、Year 或 Class。details 是要比较的组别，空列表或 None 取全部。
+    支持 group_sec 大小写容错匹配；忽略 masked 行与比例题中的真实 0%（percent <= 0）；图中缺项没有观测值。
 
     调用位置：template_alchemer/src/8.pdf_viz/8.0pct_group.py。
     """
-    valid = table.loc[table.percent.notna()].copy()
+    is_num = table.question_type.astype("string").str.strip().str.casefold().isin({"num sum", "num_sum"})
+    valid = table.loc[table.percent.notna() & (is_num | table.percent.gt(0))].copy()
     sec_mask = valid.group_sec.astype(str).eq(str(section))
     if not sec_mask.any():
         sec_mask = valid.group_sec.astype(str).str.casefold().eq(str(section).casefold())
@@ -60,7 +61,8 @@ def resolve_chart_groups(table, chart_groups, auto_demo_groups=True):
     existing_sections = {str(sec).casefold() for sec, _ in resolved.values()}
 
     if auto_demo_groups and "group_sec" in table.columns:
-        valid = table.loc[table.percent.notna()]
+        is_num = table.question_type.astype("string").str.strip().str.casefold().isin({"num sum", "num_sum"}) if "question_type" in table.columns else False
+        valid = table.loc[table.percent.notna() & (is_num | table.percent.gt(0))]
         # 若老项目仅配置了 {"year": ("Year", None)}，自动补齐 overall 以便同步输出总体图册
         if "overall" not in existing_sections and valid.group_sec.astype(str).str.casefold().eq("overall").any():
             resolved = {"overall": ("Overall", []), **resolved}
@@ -94,12 +96,11 @@ def run_select_chart_data(p, min_count, min_points, exclude_question):
     p.chart_sets = {}
     p.images = {}
     for folder, (section, details) in active_groups.items():
-        if str(section).casefold() == "year" and details is None:
-            details = [str(int(p.YEAR) - offset) for offset in range(3)]
+        # details=None 默认保留该分组中的全部年份/类别（不再硬编码截断为 3 年；年份筛选统一在 0_4history.py 配置）
         data = select_chart_data(
             p.table,
             section,
-            details,
+            details or (),
             folder in p.SIG_CHARTS_ONLY,
             min_count if folder in p.SIG_CHARTS_ONLY else None,
             min_points,

@@ -238,6 +238,7 @@ class Project(SimpleNamespace):
                     title = question if page == 1 else f"(Continued) {question}"
                     chart = (build_chart(frame).properties(title={"text": title, "anchor": "start"})
                              .configure_view(strokeWidth=0)
+                             .configure_axis(grid=False, domain=False)
                              .configure_title(font="Times New Roman", fontSize=12, fontWeight="bold")
                              .configure_legend(labelFont="Times New Roman", symbolType="square", orient="bottom")
                              .configure_range(category=["#B2BEB5", "#69b3e7", "#13294b", "#fcb53b", "#da291c", "#bcbd22", "#5c88da", "#641F45"]))
@@ -288,6 +289,7 @@ def main(project):
         '0.setup/0_1.3recode_options.py',
         '0.setup/0_2population.py',
         '0.setup/0_3.0setup_questions.py',
+        '0.setup/0_4history.py',
         '0.setup/0_5.1nameOrder_sec.py',
         '0.setup/0_6.2renameRegp_Q.py',
         '0.setup/0_7tableau.py',

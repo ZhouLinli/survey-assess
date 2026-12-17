@@ -1,20 +1,30 @@
 from helperfunction import order_ans
 
 
-
 def rank_answers(table, project_order=()):
     """
-    分题应用项目及共享答案顺序，其余按总体比例降序；并列按输入顺序。返回 ans_num 从 1 开始的明细。历史独有值排在最后。
+    分题应用项目及共享答案顺序（大小写不敏感匹配，如 Strongly Agree 与 Strongly agree 均可命中），
+    其余按总体比例降序；并列按输入顺序。返回 ans_num 从 1 开始的明细。历史独有值排在最后。
 
     调用位置：template_alchemer/src/5.order/5.3ans_num.py。
     """
     out = table.copy()
     out["ans_num"] = 0
     priority = order_ans(project_order)
+    priority_rank = {}
+    for idx, val in enumerate(priority):
+        key = str(val).strip().casefold()
+        if key not in priority_rank:
+            priority_rank[key] = idx
+
     for _, rows in out.groupby(["section", "question"], sort=False):
-        present = rows.answer.unique()
+        present = list(rows.answer.unique())
+        matched = sorted(
+            [v for v in present if str(v).strip().casefold() in priority_rank],
+            key=lambda v: priority_rank[str(v).strip().casefold()],
+        )
         overall = rows.loc[rows.group.eq("overall")].sort_values("percent", ascending=False, kind="stable")
-        ranked = dict.fromkeys([*(v for v in priority if v in present), *overall.answer, *present])
+        ranked = dict.fromkeys([*matched, *overall.answer, *present])
         out.loc[rows.index, "ans_num"] = rows.answer.map({v: i for i, v in enumerate(ranked, 1)})
     return out
 

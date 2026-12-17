@@ -22,7 +22,39 @@ def _parse_percent_series(series: pd.Series) -> pd.Series:
     return nums
 
 
-def prep_history(history, layout="long"):
+def filter_history_years(history, current_year=None, recent_years=None, exclude_years=()):
+    """按配置筛选历史年份：默认保留全部历史年份；支持按 recent_years（含本年最近 N 年）或 exclude_years 剔除指定年份。"""
+    out = history.copy()
+    if out.empty:
+        return out
+    yr_str = (
+        out["group"]
+        .astype(str)
+        .str.replace(r"(?i)^year:\s*", "", regex=True)
+        .str.strip()
+        .str.replace(r"\.0$", "", regex=True)
+    )
+    mask = pd.Series(True, index=out.index)
+    if exclude_years:
+        excl = {
+            re.sub(r"\.0$", "", re.sub(r"(?i)^year:\s*", "", str(y).strip()).strip())
+            for y in exclude_years
+            if y is not None and str(y).strip() != ""
+        }
+        mask &= ~yr_str.isin(excl)
+    if recent_years is not None:
+        k = int(recent_years)
+        if k < 1:
+            raise ValueError("HISTORY_RECENT_YEARS 必须为正整数或 None")
+        yr_num = pd.to_numeric(yr_str, errors="coerce")
+        anchor = int(current_year) if current_year is not None else (int(yr_num.max()) if yr_num.notna().any() else None)
+        if anchor is not None:
+            min_yr = anchor - (k - 1)
+            mask &= yr_num.isna() | ((yr_num >= min_yr) & (yr_num <= anchor))
+    return out.loc[mask].reset_index(drop=True)
+
+
+def prep_history(history, layout="long", current_year=None, recent_years=None, exclude_years=()):
     """
     接收历史原表。支持四种 layout：
     - "long"（默认，即去年输出的 data/4.3merged.csv 格式）：列为 question, answer, group, percent（可选 total_n, count）；
@@ -30,6 +62,7 @@ def prep_history(history, layout="long"):
     - "wide"：列为 item + 多个四位年份列（如 2024, 2025）；
     - "auto"：按表头自动判定以上格式。
     支持 0–1 比例或 "56%" 百分比字符串，自动标准化为 0–1 比例；并校验源历史表自身无重复 (history_qa, group)。
+    支持通过 recent_years / exclude_years 过滤展示年份（默认全部保留）。
 
     调用位置：template_alchemer/src/4.add_pct/4.1_1prep_history.py。
     """
@@ -84,11 +117,27 @@ def prep_history(history, layout="long"):
             "而非混入人口分组的 4.4full_pct.xlsx / 7.1tableau.xlsx，并清理重复行后重跑。"
         )
 
-    return out[["history_qa", "group", "percent", "total_n", "count"]]
+    out = out[["history_qa", "group", "percent", "total_n", "count"]]
+    out = filter_history_years(
+        out,
+        current_year=current_year,
+        recent_years=recent_years,
+        exclude_years=exclude_years,
+    )
+    return out
 
 
 def run_prep_history(p):
     """由项目 src/4.add_pct/4.1_1prep_history.py 调用。p 为本次项目状态。"""
     if p.HISTORY_FILE:
-        p.history = p.record("4.0history.csv", prep_history(p.read(p.HISTORY_FILE), p.HISTORY_LAYOUT))
+        p.history = p.record(
+            "4.0history.csv",
+            prep_history(
+                p.read(p.HISTORY_FILE),
+                p.HISTORY_LAYOUT,
+                current_year=getattr(p, "YEAR", None),
+                recent_years=getattr(p, "HISTORY_RECENT_YEARS", None),
+                exclude_years=getattr(p, "HISTORY_EXCLUDE_YEARS", ()),
+            ),
+        )
         p.record("4.1_1prep_qa_map.csv", p.history[["history_qa"]].drop_duplicates())

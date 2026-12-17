@@ -256,6 +256,14 @@ def _module(relative_path):
     spec.loader.exec_module(module)
     return module
 
+_MODULES['HISTORY_RECENT_YEARS'] = '0.setup/0_4history.py'
+_MODULES['HISTORY_EXCLUDE_YEARS'] = '0.setup/0_4history.py'
+_MODULES['filter_history_years'] = '4.add_pct/4.1_1prep_history.py'
+_MODULES['round_distribution_to_100'] = '6.format/6.4add_txt.py'
+_MODULES['DEFAULT_PALETTE'] = '8.pdf_viz/8.1define_viz.py'
+_MODULES['ANSWER_PALETTE'] = '8.pdf_viz/8.1define_viz.py'
+_MODULES['contrast_text_color'] = '8.pdf_viz/8.1define_viz.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

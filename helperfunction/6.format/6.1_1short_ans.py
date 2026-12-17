@@ -1,18 +1,49 @@
 from helperfunction import SHORTEN_ANSWERS
 import re
 
+_MODIFIER_RE = re.compile(r"^(Much more|Somewhat more|Very|Extremely|Somewhat)\s+(.+)$", re.I)
+# 带有明确情感/态度词干的选项（如 Extremely satisfied / Very satisfied / Strongly agree）绝不砍成孤立副词
+_PROTECTED_STEMS = {"satisfied", "dissatisfied", "agree", "disagree", "comfortable", "uncomfortable", "interested"}
 
 
 def short_answers(table, enabled=SHORTEN_ANSWERS):
     """
-    返回保留 ans_origional 的表。启用后将 Very important 等级缩为 Very；原始答案继续用于辨别不同量表。
+    返回保留 ans_origional 的表。启用后执行上下文安全缩写：
+    - 仅当同一道题的全部展示选项（>=2 个）都共享相同的尾部词干（例如 Extremely important + Very important），
+      且该词干不属于核心态度词（satisfied / agree 等）时，才去掉冗余后缀缩为 Extremely / Very；
+    - 绝不再把 Extremely satisfied + Satisfied 误砍为残缺的 Extremely + Satisfied。
 
     调用位置：template_alchemer/src/6.format/6.1_1short_ans.py。
     """
     out = table.copy()
     out["ans_origional"] = out.answer
-    if enabled:
-        out["answer"] = out.answer.str.replace(r"^(Much more|Somewhat more|Very|Extremely|Somewhat)\b.*$", r"\1", flags=re.I, regex=True)
+    if not enabled or out.empty:
+        return out
+
+    group_col = "question" if "question" in out.columns else None
+    groups = out.groupby(group_col, sort=False) if group_col else [(None, out)]
+    for _, sub in groups:
+        distinct = [str(v).strip() for v in sub["answer"].dropna().unique() if str(v).strip()]
+        if len(distinct) < 2:
+            continue
+        parsed = []
+        stems = set()
+        all_match = True
+        for val in distinct:
+            m = _MODIFIER_RE.match(val)
+            if not m:
+                all_match = False
+                break
+            mod, stem = m.group(1), m.group(2).strip().lower()
+            parsed.append((val, mod))
+            stems.add(stem)
+        if all_match and len(stems) == 1:
+            stem = next(iter(stems))
+            if stem not in _PROTECTED_STEMS:
+                replace_map = dict(parsed)
+                out.loc[sub.index, "answer"] = sub["answer"].map(
+                    lambda v: replace_map.get(str(v).strip(), v) if isinstance(v, str) else v
+                )
     return out
 
 

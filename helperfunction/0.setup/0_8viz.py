@@ -1,6 +1,6 @@
 # 共享设置（对应模板 src/0.setup/0_8viz.py）。分步脚本以此为默认；项目可在本项目 0.setup 覆盖。
 
-# 默认导出 Overall（总体）与 Year（本年及前两年趋势；无历史时仅展示当年）
+# 默认导出 Overall（总体）与 Year（全部可用年份趋势，年份范围统一在 0_4history.py 中控制）
 CHART_GROUPS = {
     "overall": ("Overall", []),
     "year": ("Year", None),

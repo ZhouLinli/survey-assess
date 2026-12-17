@@ -296,6 +296,8 @@ Follow these **4 straightforward steps**:
    HISTORY_FILE = "history_2025.csv"   # Filename placed inside data/
    HISTORY_LAYOUT = "auto"             # Auto-detects long / item / wide
    QA_MAP_FILE = None                  # Leave None on Round 1 to run auto-matching first
+   HISTORY_RECENT_YEARS = None         # Default None = show ALL historical years; e.g. 3 = recent 3 years incl. current
+   HISTORY_EXCLUDE_YEARS = []          # Optional: exclude specific years, e.g. [2022]
    ```
 3. **Run Round 1 auto-matching & resolve any unmatched items:**
    ```bash
@@ -333,7 +335,7 @@ survey status             # Check generated deliverables & next recommended step
 
 - **Stage 8 grouped chart book outputs** (`CHARTS = True`, `AUTO_CHART_DEMO_GROUPS = True`, and `CHART_DOC = True` are enabled by default in new projects):
   - `output/overall/`: overall PNG charts + `report_for_overall.docx`
-  - `output/year/`: multi-year trend PNG charts + `report_for_year.docx`
+  - `output/year/`: multi-year trend PNG charts + `report_for_year.docx` (shows all available years by default; filter via `HISTORY_RECENT_YEARS` / `HISTORY_EXCLUDE_YEARS` in `0_4history.py`)
   - `output/<group>/`: separate comparison charts + `report_for_<group>.docx` automatically generated for every demographic/crosstab `group_sec` (customize in `src/0.setup/0_8viz.py`)
 - **What to do next:** Spot-check key counts, denominators, masked subgroups, and multi-year trends in `output/7.1tableau.xlsx` and the Word chart books before writing narrative reports. If Tableau + chart books are your final deliverables, you are done; to build formatted reports, slides, or qualitative synthesis, continue to **Step 7**.
 
