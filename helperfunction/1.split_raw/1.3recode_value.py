@@ -247,7 +247,7 @@ def load_recode_map_table(df: pd.DataFrame) -> tuple[dict[str, str | None], dict
     q_col = col_lookup.get("question") or col_lookup.get("column")
     if not raw_col or not new_col:
         raise ValueError(
-            f"RECODE_MAP_FILE / local_overrides/recode_map 必须包含列 raw_value 与 new_value（当前列：{list(m.columns)}）"
+            f"RECODE_MAP_FILE / local_overrides/recode_map must contain `raw_value` and `new_value` columns (found: {list(m.columns)})."
         )
 
     global_map: dict[str, str | None] = {}
@@ -605,9 +605,9 @@ def recode_value_with_audit(
                 role = "partial_binary"
                 flag = "ERROR: PARTIAL_BINARY_RECODE"
                 suggestion = (
-                    f"该列已含二元标签但仍残留未重编码值 {non_bin_vals}。"
-                    "请把 data/1.3_0ai_recode_prompt.txt 传给 AI 生成 data/recode_patch.xlsx（或写入 local_overrides/recode_map.xlsx 永久生效），"
-                    "在 0_1.3recode_options.py 设 RECODE_MAP_FILE = 'recode_patch.xlsx'；若特意保留原多级标签请加入 RECODE_EXCLUDE。"
+                    f"Step 1 [OPEN]: data/1.3_0recode_prep.xlsx (unrecoded residual values: {non_bin_vals}; prompt ready at data/1.3_0ai_recode_prompt.txt). "
+                    "Step 2 [EDIT]: Save data/recode_patch.xlsx and set RECODE_MAP_FILE = 'recode_patch.xlsx' in src/0.setup/0_1.3recode_options.py (or add to local_overrides/recode_map.xlsx; or add column to RECODE_EXCLUDE). "
+                    "Step 3 [RERUN]: survey run --through 1."
                 )
                 sev = 0
             elif (not all_num_or_range) and (not is_non_scale_stem) and (
@@ -616,9 +616,9 @@ def recode_value_with_audit(
                 role = "scale_candidate"
                 flag = "WARN: UNCOLLAPSED_SCALE"
                 suggestion = (
-                    f"检测到疑似未合并的序数/态度量表取值（命中 {scale_hits}）。"
-                    "如需统一折叠为二元指标，请将 data/1.3_0ai_recode_prompt.txt 传给 AI 生成 data/recode_patch.xlsx；"
-                    "若刻意保留原多级分布请加入 RECODE_EXCLUDE。"
+                    f"Step 1 [OPEN]: data/1.3_0recode_prep.xlsx (detected uncollapsed scale labels: {scale_hits}). "
+                    "Step 2 [EDIT]: Collapse via data/1.3_0ai_recode_prompt.txt -> data/recode_patch.xlsx (RECODE_MAP_FILE), or add column to RECODE_EXCLUDE in src/0.setup/0_1.3recode_options.py to keep multi-level scale. "
+                    "Step 3 [RERUN]: survey run --through 1."
                 )
                 sev = 1
             else:
@@ -664,7 +664,7 @@ def recode_value_with_audit(
             "location": "helperfunction/0.setup/0_1.3recode_options.py",
             "active": bool(use_auto_na),
             "rule_count": len(DEFAULT_NA_PATTERNS) if use_auto_na else 0,
-            "notes": f"自动剥离 HTML 标签并移出 Not Applicable/N/A/Prefer not to say 等非实质作答（豁免 NA_KEEP_VALUES={list(na_keep_values)}）",
+            "notes": f"Strips HTML tags and converts non-substantive values (Not Applicable/N/A/Prefer not to say/Not used) to NA (exemptions NA_KEEP_VALUES={list(na_keep_values)})",
         },
         {
             "priority": "1 (Highest)",
@@ -672,7 +672,7 @@ def recode_value_with_audit(
             "location": "src/0.setup/0_1.3recode_options.py",
             "active": bool(exact_by_question),
             "rule_count": sum(len(v or {}) for v in (exact_by_question or {}).values()),
-            "notes": "单项目按题精确替换（--template 自动继承）",
+            "notes": "Per-question exact overrides (inherited via --template)",
         },
         {
             "priority": "2",
@@ -680,7 +680,7 @@ def recode_value_with_audit(
             "location": str(recode_map_label or "(not set)"),
             "active": bool(proj_map_rows),
             "rule_count": len(proj_map_rows),
-            "notes": "单项目 Excel/CSV 补丁表（如 data/recode_patch.xlsx）",
+            "notes": "Project-level Excel/CSV patch map (e.g., data/recode_patch.xlsx)",
         },
         {
             "priority": "3",
@@ -688,7 +688,7 @@ def recode_value_with_audit(
             "location": str(local_recode_map_label or "(not present)"),
             "active": bool(inst_map_rows),
             "rule_count": len(inst_map_rows),
-            "notes": "机构持久化映射表（gitignored，对本机全部新旧项目自动生效）",
+            "notes": "Persistent institutional map (gitignored; auto-loaded across all local projects)",
         },
         {
             "priority": "4a",
@@ -696,7 +696,7 @@ def recode_value_with_audit(
             "location": "src/0.setup/0_1.3recode_options.py",
             "active": bool(overrides),
             "rule_count": len(overrides),
-            "notes": "单项目正则覆写（--template 自动继承）",
+            "notes": "Project-level regex overrides (inherited via --template)",
         },
         {
             "priority": "4b",
@@ -712,7 +712,7 @@ def recode_value_with_audit(
             "location": "local_overrides/recode_rules.py",
             "active": bool(use_defaults and local_regex),
             "rule_count": len(local_regex) if use_defaults else 0,
-            "notes": f"机构私有正则库（含 {len(local_profiles)} 个私有 profile）",
+            "notes": f"Private institutional regex rules ({len(local_profiles)} custom profile(s))",
         },
         {
             "priority": "4d",
@@ -720,7 +720,7 @@ def recode_value_with_audit(
             "location": "helperfunction / local_overrides",
             "active": bool(use_defaults and earlier_profile),
             "rule_count": len(profile_rules) if use_defaults else 0,
-            "notes": "可选历史问卷预设规则集",
+            "notes": "Optional named historical recode profile",
         },
     ]
     sources_df = pd.DataFrame(sources_rows)
@@ -853,25 +853,25 @@ def run_recode_value(p):
         prompt_txt = build_ai_recode_prompt(audit_df)
         (p.PROJECT / "data" / "1.3_0ai_recode_prompt.txt").write_text(prompt_txt, encoding="utf-8")
         print(
-            f" [Recode 审计: {n_err} ERROR / {n_warn} WARN, 自动剔除NA={n_auto_na}格 -> 详见 data/1.3_0recode_prep.xlsx 与 data/1.3_0ai_recode_prompt.txt]",
+            f" [Recode audit: {n_err} ERROR / {n_warn} WARN, Auto-NA={n_auto_na} cell(s) -> data/1.3_0recode_prep.xlsx & data/1.3_0ai_recode_prompt.txt]",
             end="",
             flush=True,
         )
 
     if hasattr(p, "add_note"):
         cnt_cols = audit_df.loc[audit_df["role"].eq("count_distribution"), "column"].tolist()
-        parts = [f"Auto-NA 移出分母 {n_auto_na} 格"]
+        parts = [f"Auto-NA excluded {n_auto_na} non-substantive cell(s) from denominators"]
         if cnt_cols:
-            preview = ", ".join(repr(c) for c in cnt_cols[:3]) + (f" 等{len(cnt_cols)}题" if len(cnt_cols) > 3 else "")
-            parts.append(f"自动保护计数/分段题 {len(cnt_cols)} 题不被二元折叠（{preview}）")
+            preview = ", ".join(repr(c) for c in cnt_cols[:3]) + (f" ({len(cnt_cols)} total)" if len(cnt_cols) > 3 else "")
+            parts.append(f"Protected {len(cnt_cols)} count/bucket item(s) from binary collapse ({preview})")
         if n_err or n_warn:
-            parts.append(f"审计标记 {n_err} ERROR / {n_warn} WARN（已生成 data/1.3_0ai_recode_prompt.txt）")
+            parts.append(f"Flagged {n_err} ERROR / {n_warn} WARN (wrote data/1.3_0ai_recode_prompt.txt)")
         p.add_note(
             "1.3",
-            "重编码与 Auto-NA 审计",
-            "；".join(parts),
+            "Recode & Auto-NA Denominator Audit",
+            "; ".join(parts),
             review_file="data/1.3_0recode_prep.xlsx",
-            edit_where="src/0.setup/0_1.3recode_options.py (RECODE_MAP_FILE / RECODE_EXCLUDE / NA_KEEP_VALUES) 或 local_overrides/recode_map.xlsx",
+            edit_where="src/0.setup/0_1.3recode_options.py (RECODE_MAP_FILE / RECODE_EXCLUDE / NA_KEEP_VALUES) or local_overrides/recode_map.xlsx",
             severity="warn" if (n_err or n_warn) else "info",
         )
 

@@ -1,4 +1,4 @@
-# Python 缓存与虚拟环境
+# Python cache and virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,7 +6,7 @@ __pycache__/
 venv/
 .env
 
-# 操作系统与编辑器临时文件
+# OS and editor temporary files
 .DS_Store
 ._*
 Thumbs.db
@@ -15,12 +15,12 @@ Thumbs.db
 ~$*.docx
 ~$*.pptx
 
-# Notebook 与 Quarto 缓存
+# Notebook and Quarto caches
 .ipynb_checkpoints/
 .quarto/
 *_files/
 
-# 项目原始数据与输出（避免敏感调研数据入库）
+# Raw survey data and outputs (never commit student PII or survey exports)
 data/*
 !data/.gitkeep
 output/*

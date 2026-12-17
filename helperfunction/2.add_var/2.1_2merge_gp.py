@@ -10,25 +10,25 @@ def merge_gp(df, roster, left_key, right_key, local_part=False):
     """
     if left_key not in df.columns:
         raise ValueError(
-            f"问卷中找不到合并键 SURVEY_KEY={left_key!r}；请查看 data/2.1_2_0merge_gp_prep.xlsx 并在 0_2population.py 核对 SURVEY_KEY。"
+            f"SURVEY_KEY={left_key!r} not found in survey table. Check data/2.1_2_0merge_gp_prep.xlsx and update SURVEY_KEY in src/0.setup/0_2population.py."
         )
     if right_key not in roster.columns:
         raise ValueError(
-            f"名册中找不到合并键 POP_KEY={right_key!r}；请查看 data/2.1_2_0merge_gp_prep.xlsx 并在 0_2population.py 核对 POP_KEY。"
+            f"POP_KEY={right_key!r} not found in roster table. Check data/2.1_2_0merge_gp_prep.xlsx and update POP_KEY in src/0.setup/0_2population.py."
         )
     left = df.assign(_roster_key=email_keys(df[left_key], local_part))
     right = roster.assign(_roster_key=email_keys(roster[right_key], local_part)).drop(columns=right_key)
     overlap = set(df).intersection(right)
     if overlap:
         raise ValueError(
-            f"名册字段与问卷重名：{overlap}；请打开 data/2.1_2_0merge_gp_prep.xlsx 查看 flag 与 suggestion。"
+            f"Roster columns overlap with survey columns: {overlap}. Open data/2.1_2_0merge_gp_prep.xlsx to review `flag` and `suggestion`."
         )
     right_valid = right.dropna(subset=["_roster_key"])
     dup_mask = right_valid["_roster_key"].duplicated(keep=False)
     if dup_mask.any():
         samples = right_valid.loc[dup_mask, "_roster_key"].unique()[:5].tolist()
         raise ValueError(
-            f"名册主键 {right_key!r} 存在重复值（样例：{samples}）；请打开 data/2.1_2_0merge_gp_prep.xlsx 查看 suggestion 并去重名册。"
+            f"Duplicate roster keys found in {right_key!r} (samples: {samples}). Open data/2.1_2_0merge_gp_prep.xlsx and deduplicate the roster."
         )
     return left.merge(right_valid, on="_roster_key", how="left",
                       validate="many_to_one").drop(columns="_roster_key")

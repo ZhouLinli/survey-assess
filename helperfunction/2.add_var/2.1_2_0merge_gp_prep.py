@@ -65,7 +65,7 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
             "check_item": "survey_key_exists",
             "metric_value": left_key,
             "flag": "ERROR: MISSING_SURVEY_KEY",
-            "suggestion": f"问卷中找不到 SURVEY_KEY={left_key!r}；请在 src/0.setup/0_2population.py 核对 SURVEY_KEY（参照 data/1.5clear_q.csv）。",
+            "suggestion": f"Step 1 [OPEN]: data/1.5clear_q.csv (SURVEY_KEY={left_key!r} not found). Step 2 [EDIT]: src/0.setup/0_2population.py -> update SURVEY_KEY. Step 3 [RERUN]: survey run --through 2.",
             "_sev": 0,
         })
     if right_key not in roster.columns:
@@ -73,7 +73,7 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
             "check_item": "pop_key_exists",
             "metric_value": right_key,
             "flag": "ERROR: MISSING_POP_KEY",
-            "suggestion": f"名册中找不到 POP_KEY={right_key!r}；请在 src/0.setup/0_2population.py 核对 POP_KEY 与 POP_RENAME。",
+            "suggestion": f"Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (POP_KEY={right_key!r} not found). Step 2 [EDIT]: src/0.setup/0_2population.py -> update POP_KEY or POP_RENAME. Step 3 [RERUN]: survey run --through 2.",
             "_sev": 0,
         })
 
@@ -85,7 +85,7 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                 "check_item": "pop_columns_check",
                 "metric_value": "0 analysis columns",
                 "flag": "WARN: EMPTY_POP_COLUMNS",
-                "suggestion": "名册仅含主键列、未配置 POP_COLUMNS，合并不会新增任何分组字段；请在 src/0.setup/0_2population.py 填写 POP_COLUMNS。",
+                "suggestion": "Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Column_Auto_Detect). Step 2 [EDIT]: src/0.setup/0_2population.py -> set POP_COLUMNS (or keep AUTO_DETECT_POP = True). Step 3 [RERUN]: survey run --through 3.",
                 "_sev": 1,
             })
 
@@ -108,7 +108,7 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                     "check_item": "email_key_sanity",
                     "metric_value": f"SURVEY_KEY={left_key}, POP_KEY={right_key}, EMAIL_KEY=True",
                     "flag": "WARN: EMAIL_KEY_ON_NON_EMAIL",
-                    "suggestion": "按 ppid / ID 合并时无需截取 @ 前缀，建议在 src/0.setup/0_2population.py 设置 EMAIL_KEY = False。",
+                    "suggestion": "Step 1 [OPEN]: src/0.setup/0_2population.py. Step 2 [EDIT]: Set EMAIL_KEY = False when merging on ppid/ID. Step 3 [RERUN]: survey run --through 3.",
                     "_sev": 1,
                 })
 
@@ -119,7 +119,7 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                 "check_item": "column_overlap",
                 "metric_value": ", ".join(overlap),
                 "flag": "ERROR: COLUMN_OVERLAP",
-                "suggestion": f"名册字段 {overlap} 与问卷列重名；请在 src/0.setup/0_2population.py 的 POP_RENAME 中改名并同步更新 POP_COLUMNS。",
+                "suggestion": f"Step 1 [OPEN]: data/2.1_2_0merge_gp_prep.xlsx (overlapping columns: {overlap}). Step 2 [EDIT]: src/0.setup/0_2population.py -> rename colliding roster column(s) in POP_RENAME and POP_COLUMNS. Step 3 [RERUN]: survey run --through 2.",
                 "_sev": 0,
             })
         else:
@@ -143,7 +143,7 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                 "check_item": "roster_key_uniqueness",
                 "metric_value": f"{dup_n} duplicate roster keys (e.g. {sample_dups})",
                 "flag": "ERROR: DUPLICATE_ROSTER_KEY",
-                "suggestion": "名册存在重复键会导致 many_to_one 合并报错；请去重名册或在 0_2population.py 改用唯一主键（或关闭 EMAIL_KEY）。",
+                "suggestion": "Step 1 [OPEN]: data/2.1_2_0merge_gp_prep.xlsx (inspect sample duplicate roster keys). Step 2 [EDIT]: Deduplicate the roster file to one row per student (or set EMAIL_KEY = False in src/0.setup/0_2population.py). Step 3 [RERUN]: survey run --through 2.",
                 "_sev": 0,
             })
         else:
@@ -177,8 +177,8 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                 ),
                 "flag": "WARN: LEADING_ZERO_MISMATCH",
                 "suggestion": (
-                    "检测到问卷与名册的纯数字键前导零位数不一致（例如一侧被 Excel 保存为数值丢掉了前导零）；"
-                    "请统一两侧 ppid 位数（如用文本格式导出或在导出前 zfill 补零），以免漏匹配。"
+                    "Step 1 [OPEN]: data/2.1_2_0merge_gp_prep.xlsx (leading-zero length mismatch between survey and roster numeric IDs). "
+                    "Step 2 [EDIT]: Zero-pad ppid as text to identical width in both files. Step 3 [RERUN]: survey run --through 3."
                 ),
                 "_sev": 1,
             })
@@ -197,8 +197,8 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                 "metric_value": f"{matched_n}/{total_resp} ({match_rate:.1%}), null_survey_keys={null_left}",
                 "flag": "WARN: LOW_MATCH_RATE (<70%)",
                 "suggestion": (
-                    f"匹配率偏低（未匹配样例：{unmatched_samples}）；请检查 EMAIL_KEY={local_part} 开关、"
-                    "前导零/域名差异或 0_2population.py 的 SURVEY_KEY / POP_KEY 是否对应。"
+                    f"Step 1 [OPEN]: data/2.1_2_0merge_gp_prep.xlsx (low match rate; sample unmatched: {unmatched_samples}). "
+                    f"Step 2 [EDIT]: src/0.setup/0_2population.py -> check SURVEY_KEY, POP_KEY, EMAIL_KEY={local_part}, and roster scope. Step 3 [RERUN]: survey run --through 3."
                 ),
                 "_sev": 1,
             })
@@ -207,7 +207,7 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                 "check_item": "survey_roster_match_rate",
                 "metric_value": f"{matched_n}/{total_resp} ({match_rate:.1%}), unmatched={total_resp - matched_n}",
                 "flag": "WARN: PARTIAL_UNMATCHED",
-                "suggestion": f"有 {total_resp - matched_n} 行未匹配名册（含空键 {null_left} 行；样例：{unmatched_samples}），左连接将保留为缺失。",
+                "suggestion": f"Step 1 [OPEN]: data/2.1_2_0merge_gp_prep.xlsx ({total_resp - matched_n} unmatched rows, {null_left} null keys; samples: {unmatched_samples}). Left join keeps all survey rows with NA demographics.",
                 "_sev": 1,
             })
         else:
@@ -234,19 +234,19 @@ def run_merge_gp_prep(p):
         n_err = int(diag["flag"].str.startswith("ERROR:").sum())
         n_warn = int(diag["flag"].str.startswith("WARN:").sum())
         if n_err:
-            print(f" [发现 {n_err} 处名册合并冲突 -> 详见 data/2.1_2_0merge_gp_prep.xlsx]", end="", flush=True)
+            print(f" [Found {n_err} roster-merge error(s) -> data/2.1_2_0merge_gp_prep.xlsx]", end="", flush=True)
         if hasattr(p, "add_note"):
             rate_row = diag.loc[diag["check_item"].eq("survey_roster_match_rate")]
             fmt_row = diag.loc[diag["check_item"].eq("key_format_normalization")]
             parts = []
             if not rate_row.empty:
-                parts.append(f"匹配率 {rate_row.iloc[0]['metric_value']} ({rate_row.iloc[0]['flag']})")
+                parts.append(f"Match rate {rate_row.iloc[0]['metric_value']} ({rate_row.iloc[0]['flag']})")
             if not fmt_row.empty:
                 parts.append(str(fmt_row.iloc[0]["metric_value"]))
             p.add_note(
                 "2.1",
-                "名册主键合并质量",
-                "；".join(parts) if parts else "名册合并检查完成",
+                "Roster Key Merge Quality",
+                "; ".join(parts) if parts else "Roster merge check complete",
                 review_file="data/2.1_2_0merge_gp_prep.xlsx",
                 edit_where="src/0.setup/0_2population.py (POP_KEY / SURVEY_KEY / EMAIL_KEY / POP_RENAME)",
                 severity="warn" if (n_err or n_warn) else "info",

@@ -758,7 +758,7 @@ def test_duplicate_curriculum_collision_fixed_and_prep_written_before_error(tmp_
     diag_saved = pd.read_excel(prep_file, sheet_name="Pop_Diagnostics")
     col_saved = pd.read_excel(prep_file, sheet_name="Column_Auto_Detect")
     assert diag_saved.iloc[0]["flag"] == "ERROR: DUPLICATE_POP_COLUMN"
-    assert "Step 1:" in diag_saved.iloc[0]["suggestion"]
+    assert "Step 1 [OPEN]:" in diag_saved.iloc[0]["suggestion"]
     assert (col_saved["flag"].str.startswith("ERROR: DUPLICATE_POP_COLUMN")).sum() == 2
 
 
@@ -801,7 +801,7 @@ def test_history_prep_crosstab_error_prep_and_group_compare_prep(tmp_path: Path)
     h_diag = pd.read_excel(h_prep)
     assert h_diag.iloc[0]["flag"] == "ERROR: DUPLICATE_HISTORY_SOURCE_ROWS"
     assert (h_diag["flag"] == "WARN: CURRENT_YEAR_IN_HISTORY").any()
-    assert "Step 1:" in h_diag.iloc[0]["suggestion"]
+    assert "Step 1 [OPEN]:" in h_diag.iloc[0]["suggestion"]
 
     # 2) 2.3_0crosstab_gp_prep.xlsx logs ERROR: MISSING_GROUP_COLUMN before raising
     cp = _HP(
@@ -875,10 +875,10 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     run3_out = capsys.readouterr().out
     assert "output/execution_log.md" in run3_out
     assert "Cmd+Shift+V" in run3_out
-    assert "重点审阅" in run3_out
+    assert "[REVIEW]" in run3_out
     assert "2.1_1_0pop_prep.xlsx" in run3_out
     assert "2.3_0crosstab_gp_prep.xlsx" in run3_out
-    assert "下一步" in run3_out
+    assert "[NEXT]" in run3_out
     assert (proj / "data" / "0_last_run_audit.json").is_file()
 
     # Verify output/execution_log.md has top preview tip, balanced nested <details> collapses, and impact analysis!
@@ -889,10 +889,10 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     assert "Cmd + Shift + V" in log_txt
     assert log_txt.count("<details>") == log_txt.count("</details>")
     assert log_txt.count("<details>") >= 4
-    assert "影响对比：不处理会怎样 vs. 解决后会怎样" in log_txt
-    assert "目前系统如何处理" in log_txt
-    assert "如果不处理" in log_txt
-    assert "解决后的影响" in log_txt
+    assert "Impact comparison: if left as-is vs. if fixed" in log_txt
+    assert "Current handling" in log_txt
+    assert "If left as-is" in log_txt
+    assert "Impact if fixed" in log_txt
     assert "Quantum Astrobiology" in log_txt
     assert "Banner Person Key->ppid" in log_txt
     assert "GROUP_COLUMNS = ['First gen status']" in log_txt
@@ -910,11 +910,11 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     capsys.readouterr()
     assert sa.project_status(proj) == 0
     st_out = capsys.readouterr().out
-    assert "[最近一次运行与执行日志]" in st_out
+    assert "[Last Run & Execution Log]" in st_out
     assert "output/execution_log.md" in st_out
-    assert "[重点核查清单 — data/*_prep.xlsx]" in st_out
+    assert "[Priority Review — data/*_prep.xlsx]" in st_out
     assert "data/2.1_1_0pop_prep.xlsx" in st_out
-    assert "未映射专业" in st_out
+    assert "Unmapped Majors" in st_out
     assert "data/2.3_0crosstab_gp_prep.xlsx" in st_out
 
     # 3) Run through 7 -> overwrites output/execution_log.md with Step 5.3 natural sort & Step 7.1 TEST_GROUPS
@@ -922,7 +922,7 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     sa.run_pipeline(proj, through=7)
     log_txt7 = log_path.read_text(encoding="utf-8")
     assert "Step 1–7" in log_txt7
-    assert "计数/区间题自动自然排序" in log_txt7
+    assert "Auto Natural Sort for Count/Range Items" in log_txt7
     assert "TEST_GROUPS (auto)" in log_txt7
 
     # 4) Failure guidance: duplicate POP_RENAME collision -> overwrites execution_log.md & prints concise pointer!
@@ -939,16 +939,16 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
         sa.run_pipeline(proj, through=3)
     fail_out = capsys.readouterr().out
     assert "output/execution_log.md" in fail_out
-    assert "请先打开诊断表：data/2.1_1_0pop_prep.xlsx" in fail_out
+    assert "Open diagnostic workbook first: data/2.1_1_0pop_prep.xlsx" in fail_out
     assert "ERROR: DUPLICATE_POP_COLUMN" in fail_out
     fail_log_txt = log_path.read_text(encoding="utf-8")
-    assert "中断于" in fail_log_txt and "DUPLICATE_POP_COLUMN" in fail_log_txt
+    assert "Halted at" in fail_log_txt and "DUPLICATE_POP_COLUMN" in fail_log_txt
 
     # `survey status` after failure also clearly shows failed step & ERROR
     capsys.readouterr()
     sa.project_status(proj)
     fail_st_out = capsys.readouterr().out
-    assert "失败中断" in fail_st_out
+    assert "Failed" in fail_st_out
     assert "2.add_var/2.1_1pop_gp.py" in fail_st_out
     assert "ERROR" in fail_st_out
 

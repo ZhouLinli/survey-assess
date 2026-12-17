@@ -1,13 +1,13 @@
-"""survey_assess —— 问卷分析、统计检验与学生级回归准备 Python 软件包。
+"""survey_assess — Python toolkit for institutional research survey analysis, significance testing, and regression prep.
 
-快速用法：
-1) 在任意终端使用全局命令：
+Quick start:
+1) From any terminal via the global CLI:
      survey new 2026_student_survey --raw raw.xlsx
      cd 2026_student_survey
      survey inspect && survey check && survey run --through 7
      survey reg-prep
 
-2) 在任意 Jupyter Notebook / Python 脚本中直接调用函数：
+2) From any Jupyter Notebook or Python script:
      import survey_assess as sa
      sa.run_pipeline("./2026_student_survey", through=7)
      encoded, audit, meta = sa.encode_student_responses(df, id_col="ppid", year=2026)
@@ -42,6 +42,6 @@ __all__ = [
 
 
 def __getattr__(name: str):
-    """透传 helperfunction 中的全部核心分析函数与共享常量（如 single_pct、mask_small_groups、ANSWER_ORDER 等）。"""
+    """Forward core analysis functions and shared constants from helperfunction (e.g., single_pct, mask_small_groups, ANSWER_ORDER)."""
     import helperfunction
     return getattr(helperfunction, name)

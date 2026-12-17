@@ -30,8 +30,8 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
             "role": "id",
             "flag": "ERROR: MISSING_ID_COL",
             "suggestion": (
-                f"当前表缺少 ID={id_col!r}；请在 0_1.1kept_col.py 的 RENAME/KEEP 映射主键，"
-                f"或在 0_0filepath.py 更改 ID（相近列：{near or cols[:3]}）。"
+                f"Step 1 [OPEN]: data/1.5clear_q.csv (ID={id_col!r} not found; closest: {near or cols[:3]}). "
+                "Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py (RENAME/KEEP) or 0_0filepath.py (ID). Step 3 [RERUN]: survey run --through 3."
             ),
             "_sev": 0,
         })
@@ -46,8 +46,8 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
                 "role": "id",
                 "flag": f"ERROR: NULL_ID_ROWS ({null_n} rows)",
                 "suggestion": (
-                    f"{id_col!r} 有 {null_n} 行空值，3.0_3dedupppid 将报错中断；"
-                    "请检查 data/1.1raw_selectcol.csv 是否含空白测试行或多余表头行，清理原始表或调高 MIN_ROW_VALUES。"
+                    f"Step 1 [OPEN]: data/1.1raw_selectcol.csv ({null_n} blank/null rows in {id_col!r}; Step 3.0_3 will halt). "
+                    "Step 2 [EDIT]: Remove blank test/header rows from raw export or raise MIN_ROW_VALUES in src/0.setup/0_1.1kept_col.py. Step 3 [RERUN]: survey run --through 3."
                 ),
                 "_sev": 0,
             })
@@ -57,7 +57,7 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
                 "configured_item": str(id_col),
                 "role": "id",
                 "flag": f"WARN: DUPLICATE_ID_ROWS ({dup_n} dup rows)",
-                "suggestion": f"3.0_3dedupppid 将按 DEDUP_KEEP={dedup_keep!r} 自动去重 {dup_n} 行（保留 {len(df) - dup_n} 人）。",
+                "suggestion": f"Auto-deduplicating {dup_n} duplicate row(s) using DEDUP_KEEP={dedup_keep!r} (retaining {len(df) - dup_n} unique respondents). To change: edit DEDUP_KEEP in src/0.setup/0_3.0setup_questions.py.",
                 "_sev": 1,
             })
         else:
@@ -66,7 +66,7 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
                 "configured_item": str(id_col),
                 "role": "id",
                 "flag": "OK",
-                "suggestion": f"共 {len(df)} 行唯一受访者编号。",
+                "suggestion": f"{len(df)} unique respondent IDs.",
                 "_sev": 2,
             })
 
@@ -83,21 +83,21 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
                 "configured_item": "",
                 "role": "multi",
                 "flag": "ERROR: EMPTY_MULTI_LIST",
-                "suggestion": f"src/0.setup/0_3.0setup_questions.py 中 MULTI[{q_name!r}] 不能为空列表。",
+                "suggestion": f"Step 1 [OPEN]: src/0.setup/0_3.0setup_questions.py. Step 2 [EDIT]: Populate or remove empty MULTI[{q_name!r}]. Step 3 [RERUN]: survey run --through 3.",
                 "_sev": 0,
             })
             continue
         for c in opt_cols:
             if c not in q_set:
                 near = get_close_matches(str(c), questions, n=2, cutoff=0.45)
-                reason = "被列在 SKIP_QUESTIONS/PROTECTED/demo_" if c in df.columns else "列名与 1.5 清理后表头不一致"
-                hint = f"最接近的 1.5 清理后列名：{near}" if near else "请核对 data/1.5clear_q.csv 表头"
+                reason = "excluded via SKIP_QUESTIONS/PROTECTED/demo_" if c in df.columns else "does not match cleaned Step 1.5 headers"
+                hint = f"closest: {near}" if near else "check data/1.5clear_q.csv headers"
                 rows.append({
                     "check_scope": f"MULTI:{q_name}",
                     "configured_item": str(c),
                     "role": "multi",
                     "flag": "ERROR: MISSING_MULTI_COL",
-                    "suggestion": f"{reason}；请更新 0_3.0setup_questions.py 中 MULTI[{q_name!r}]。{hint}",
+                    "suggestion": f"Step 1 [OPEN]: data/1.5clear_q.csv ({reason}; {hint}). Step 2 [EDIT]: src/0.setup/0_3.0setup_questions.py -> update MULTI[{q_name!r}]. Step 3 [RERUN]: survey run --through 3.",
                     "_sev": 0,
                 })
             elif opt_counts[c] > 1:
@@ -106,7 +106,7 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
                     "configured_item": str(c),
                     "role": "multi",
                     "flag": "ERROR: DUPLICATE_MULTI_OPTION",
-                    "suggestion": f"选项列 {c!r} 在 MULTI 中重复出现 {opt_counts[c]} 次，请只保留在一组中。",
+                    "suggestion": f"Step 1 [OPEN]: src/0.setup/0_3.0setup_questions.py. Step 2 [EDIT]: Column {c!r} appears {opt_counts[c]} times in MULTI; keep it in only one group. Step 3 [RERUN]: survey run --through 3.",
                     "_sev": 0,
                 })
             elif c in num_set:
@@ -115,7 +115,7 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
                     "configured_item": str(c),
                     "role": "multi",
                     "flag": "ERROR: OVERLAP_MULTI_NUMERIC",
-                    "suggestion": f"{c!r} 同时出现在 MULTI 与 NUMERIC 中，请从其中一处移除。",
+                    "suggestion": f"Step 1 [OPEN]: src/0.setup/0_3.0setup_questions.py. Step 2 [EDIT]: Remove {c!r} from either MULTI or NUMERIC. Step 3 [RERUN]: survey run --through 3.",
                     "_sev": 0,
                 })
             else:
@@ -132,13 +132,13 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
     for c in (numeric or ()):
         if c not in q_set:
             near = get_close_matches(str(c), questions, n=2, cutoff=0.45)
-            hint = f"最接近的 1.5 清理后列名：{near}" if near else "请核对 data/1.5clear_q.csv 表头"
+            hint = f"closest: {near}" if near else "check data/1.5clear_q.csv headers"
             rows.append({
                 "check_scope": "config:NUMERIC",
                 "configured_item": str(c),
                 "role": "numeric",
                 "flag": "ERROR: MISSING_NUMERIC_COL",
-                "suggestion": f"1.5 清理后表中找不到数值列 {c!r}；请更新 0_3.0setup_questions.py 的 NUMERIC。{hint}",
+                "suggestion": f"Step 1 [OPEN]: data/1.5clear_q.csv ({hint}). Step 2 [EDIT]: src/0.setup/0_3.0setup_questions.py -> fix {c!r} in NUMERIC. Step 3 [RERUN]: survey run --through 3.",
                 "_sev": 0,
             })
         else:
@@ -152,7 +152,7 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
                     "configured_item": str(c),
                     "role": "numeric",
                     "flag": "ERROR: NON_NUMERIC_VALUES",
-                    "suggestion": f"数值列 {c!r} 含非数字文本 {bad_vals}；请在 0_1.3recode_options.py 的 RECODE_BY_QUESTION 清理，或移出 NUMERIC。",
+                    "suggestion": f"Step 1 [OPEN]: data/3.0_0setup_prep.xlsx (non-numeric values in {c!r}: {bad_vals}). Step 2 [EDIT]: Clean values via RECODE_BY_QUESTION in src/0.setup/0_1.3recode_options.py, or remove from NUMERIC. Step 3 [RERUN]: survey run --through 3.",
                     "_sev": 0,
                 })
             else:
@@ -189,4 +189,4 @@ def run_step3_setup_prep(p):
     p.record("3.0_0setup_prep.xlsx", diag)
     n_err = int(diag["flag"].str.startswith("ERROR:").sum())
     if n_err:
-        print(f" [发现 {n_err} 处第 3 步配置错误 -> 详见 data/3.0_0setup_prep.xlsx]", end="", flush=True)
+        print(f" [Found {n_err} Stage 3 setup error(s) -> data/3.0_0setup_prep.xlsx]", end="", flush=True)

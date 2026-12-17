@@ -181,8 +181,8 @@ def diagnose_group_comparison(
             "in_practical_groups": cfg_name == "PRACTICAL_GROUPS",
             "flag": f"WARN: UNMATCHED_{cfg_name}",
             "suggestion": (
-                f"Step 1: 核对本表下方可用 group_sec 列表（最相近分组：{near or available_secs}）；"
-                f"Step 2: 打开 src/0.setup/0_7tableau.py 更正 {cfg_name} 中的 {bad_val!r}（或改为 'auto'）后重跑 survey run --through 7。"
+                f"Step 1 [OPEN]: data/7.1_0group_compare_prep.xlsx (closest available group_sec: {near or available_secs}). "
+                f"Step 2 [EDIT]: src/0.setup/0_7tableau.py -> fix {bad_val!r} in {cfg_name} (or set 'auto'). Step 3 [RERUN]: survey run --through 7."
             ),
             "_sev": 0,
         })
@@ -210,14 +210,13 @@ def diagnose_group_comparison(
         elif (in_test or in_prac) and unmasked_g < 2:
             flag = "INFO: INSUFFICIENT_UNMASKED_SUBGROUPS"
             suggestion = (
-                f"该分组未屏蔽亚组仅 {unmasked_g} 个（被 MASK_N 屏蔽 {masked_g} 个），需 >=2 个未屏蔽亚组才执行统计/实际差异检验，"
-                "故在 7.1tableau.xlsx 显示 Not tested / Not compared。"
+                f"Only {unmasked_g} unmasked subgroup(s) remain ({masked_g} masked by MASK_N); >=2 unmasked subgroups are required, so 7.1tableau.xlsx shows Not tested / Not compared."
             )
             sev = 1
         elif not in_test and not in_prac:
             flag = "INFO: NOT_IN_TEST_OR_PRACTICAL"
             suggestion = (
-                f"该分组未开启显著性或实际差异检验；如需对比，请在 src/0.setup/0_7tableau.py 将 {sec!r} 加入 TEST_GROUPS / PRACTICAL_GROUPS（或设为 'auto'）。"
+                f"Not configured for testing. Optional: Step 1 [EDIT]: src/0.setup/0_7tableau.py -> add {sec!r} to TEST_GROUPS / PRACTICAL_GROUPS (or set 'auto'). Step 2 [RERUN]: survey run --through 7."
             )
             sev = 2
         else:
@@ -278,7 +277,7 @@ def run_test_groups(p):
     p.group_compare_prep = p.record("7.1_0group_compare_prep.xlsx", diag)
     n_warn = int(diag["flag"].str.startswith("WARN:").sum()) if not diag.empty else 0
     if n_warn:
-        print(f" [发现 {n_warn} 处分组检验配置未命中 -> 详见 data/7.1_0group_compare_prep.xlsx]", end="", flush=True)
+        print(f" [Found {n_warn} unmatched group config(s) -> data/7.1_0group_compare_prep.xlsx]", end="", flush=True)
 
     use_fisher = getattr(p, "USE_FISHER_FALLBACK", USE_FISHER_FALLBACK)
     p.table = p.record("7.1_1sigtest.xlsx", test_groups(p.table, p.TEST_GROUPS, use_fisher))
@@ -289,16 +288,16 @@ def run_test_groups(p):
         chi_n = int(p.table["test_method"].eq("chi2").sum()) if "test_method" in p.table.columns else 0
         fisher_n = int(p.table["test_method"].isin(["fisher_exact", "fisher_mc"]).sum()) if "test_method" in p.table.columns else 0
         masked_n = int(p.table["percent_txt"].astype(str).eq("masked").sum()) if "percent_txt" in p.table.columns else 0
-        mode_tag = "auto" if isinstance(getattr(p, "TEST_GROUPS", None), str) else "显式配置"
+        mode_tag = "auto" if isinstance(getattr(p, "TEST_GROUPS", None), str) else "explicit"
         detail = (
-            f"TEST_GROUPS ({mode_tag}) 生效分组=[{', '.join(tested_secs) or '无'}]；"
-            f"chi2={chi_n}行、Fisher回退={fisher_n}行、隐私掩码={masked_n}行"
+            f"TEST_GROUPS ({mode_tag}) active=[{', '.join(tested_secs) or 'none'}]; "
+            f"chi2={chi_n} rows, Fisher fallback={fisher_n} rows, masked={masked_n} rows"
         )
         if unmatched_n:
-            detail += f"；⚠ {unmatched_n} 项分组配置未命中"
+            detail += f"; WARN: {unmatched_n} unmatched group name(s)"
         p.add_note(
             "7.1",
-            "分组显著性检验与展示标签",
+            "Subgroup Significance Tests & Display Labels",
             detail,
             review_file="data/7.1_0group_compare_prep.xlsx & output/7.1tableau.xlsx",
             edit_where="src/0.setup/0_7tableau.py (TEST_GROUPS / PRACTICAL_GROUPS / GROUP_LABELS / MASK_N)",

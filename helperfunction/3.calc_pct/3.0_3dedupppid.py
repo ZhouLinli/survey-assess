@@ -9,11 +9,11 @@ def dedup_respondents(df, id_col, keep=DEDUP_KEEP):
     """
     if id_col not in df:
         raise ValueError(
-            f"缺少 ID 列 {id_col!r}。请打开 data/3.0_0setup_prep.xlsx 查看 suggestion，并设置 0_0filepath.py 的 ID 或 0_1.1kept_col.py 的 RENAME"
+            f"Missing ID column {id_col!r}. Open data/3.0_0setup_prep.xlsx and check ID in 0_0filepath.py or RENAME in 0_1.1kept_col.py."
         )
     if df[id_col].isna().any() or df[id_col].astype("string").str.strip().eq("").any():
         raise ValueError(
-            f"{id_col} 有空值，请打开 data/3.0_0setup_prep.xlsx 查看 suggestion 并核对原始表或名册匹配"
+            f"Null/blank values found in {id_col!r}. Open data/3.0_0setup_prep.xlsx and clean blank rows in the raw export."
         )
     return df.drop_duplicates(subset=id_col, keep=keep).copy()
 

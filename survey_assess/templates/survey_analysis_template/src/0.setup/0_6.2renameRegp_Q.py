@@ -1,5 +1,5 @@
-YES_QUESTION_TERMS = []    # 指定将含 Yes 的条目拆成题干及选项的题干关键词
-ANSWER_PATTERNS = {}          # {问题: [(答案正则, 显示文字)]}
-QUESTION_PATTERNS = []        # [(题干正则, 显示文字)]，也用于分组显示名
-# 共享默认（helperfunction/0.setup/0_6.defaults.py）：SHORTEN_ANSWERS=True（Very important → Very，原值在 6.1 检查表）。覆盖请注释导入并设字面量。
+YES_QUESTION_TERMS = []       # Question stem keywords split out when displaying Yes-only items
+ANSWER_PATTERNS = {}          # {exact_question: [(answer_regex, display_text)]}
+QUESTION_PATTERNS = []        # [(question_regex, display_text)] (also applied to group_sec labels)
+# Shared default (helperfunction/0.setup/0_6.2renameRegp_Q.py): SHORTEN_ANSWERS=True (context-safe shortening).
 from helperfunction import SHORTEN_ANSWERS

@@ -129,8 +129,8 @@ def select_col(
         matches = [i for i, col in enumerate(cols) if col.startswith(first)]
         if len(matches) != 1:
             raise ValueError(
-                f"FIRST_QUESTION 匹配到 {len(matches)} 列：{first}；"
-                "请打开 data/1.1_0select_col_prep.xlsx 查看 flag 与 suggestion。"
+                f"FIRST_QUESTION matched {len(matches)} column(s): {first!r}. "
+                "Open data/1.1_0select_col_prep.xlsx to review `flag` and `suggestion`."
             )
         cols = list(dict.fromkeys([*keep_list, *cols[matches[0]:]]))
 
@@ -150,7 +150,7 @@ def select_col(
     out = df.loc[:, cols].drop(columns=all_drops).rename(columns=rename_map)
     if not out.columns.is_unique:
         raise ValueError(
-            "1.1 产生重名列，请打开 data/1.1_0select_col_prep.xlsx 查看 flag 与 suggestion 并检查 RENAME。"
+            "Step 1.1 produced duplicate column names. Open data/1.1_0select_col_prep.xlsx to review `flag` and `suggestion` and fix RENAME."
         )
     return out
 

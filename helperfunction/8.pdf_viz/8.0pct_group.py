@@ -83,7 +83,7 @@ def select_chart_data(
     if duplicate.any():
         out.loc[duplicate, "answer"] = out.loc[duplicate, "original_answer"]
         if out.duplicated(identity).any():
-            raise ValueError("同一题、答案及分组出现多条记录；请检查 6.format 的题目/答案缩写及 4.add_pct 的映射")
+            raise ValueError("Duplicate rows for the same (question, answer, subanswer, group_detail). Check label shortening in Stage 6 and mappings in Stage 4.")
     if details:
         out = out.loc[out.group_detail.astype(str).isin(map(str, details))]
     if significant_only:
@@ -228,22 +228,22 @@ def run_select_chart_data(p, min_count, min_points, exclude_question):
         pts = 10 if min_points is None else min_points
         parts = []
         if base_folders:
-            parts.append(f"基础图册: {', '.join(base_folders)}")
+            parts.append(f"Base chart folders: {', '.join(base_folders)}")
         if sig_folders:
             parts.append(
-                f"显著差异分组 ({len(sig_folders)} 组，规则 {sig_rule}: p<0.01 / >= {pts}pp): {', '.join(sig_folders)}"
+                f"Significant group folders ({len(sig_folders)}, rule={sig_rule}: p<0.01 / >={pts}pp): {', '.join(sig_folders)}"
             )
             if getattr(p, "SIGGROUP_DOC", True) and siggroup_prefix:
-                parts.append(f"一览汇总 Word: output/{siggroup_prefix}/report_for_{siggroup_prefix}.docx")
+                parts.append(f"Master Word chartbook: output/{siggroup_prefix}/report_for_{siggroup_prefix}.docx")
         elif siggroup_prefix and p.siggroup_skipped:
-            parts.append(f"未检出达到显著性/差异阈值的分组（已跳过: {', '.join(p.siggroup_skipped)}）")
+            parts.append(f"No demographic group met significance threshold (skipped: {', '.join(p.siggroup_skipped)})")
         if p.siggroup_skipped and sig_folders:
-            parts.append(f"无显著差异已跳过: {', '.join(p.siggroup_skipped)}")
+            parts.append(f"Skipped (no significant gaps): {', '.join(p.siggroup_skipped)}")
         if parts:
             p.add_note(
                 "8.0",
-                "分组图册与 siggroup 显著差异自动筛选",
-                "；".join(parts),
+                "Grouped Chartbooks & Siggroup Screening",
+                "; ".join(parts),
                 review_file=f"output/{siggroup_prefix}/report_for_{siggroup_prefix}.docx" if (sig_folders and siggroup_prefix) else None,
-                edit_where="src/0.setup/0_8viz.py (SIG_CHARTS_ONLY / SIGGROUP_DIR / SIGGROUP_RULE / SIGGROUP_DOC) 或 step_options.py (CHART_MIN_POINTS / CHART_MIN_COUNT)",
+                edit_where="src/0.setup/0_8viz.py (SIG_CHARTS_ONLY / SIGGROUP_DIR / SIGGROUP_RULE / SIGGROUP_DOC) or step_options.py (CHART_MIN_POINTS / CHART_MIN_COUNT)",
             )

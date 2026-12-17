@@ -7,7 +7,7 @@ def remove_nacol(raw, min_row_values=MIN_ROW_VALUES, min_col_values=MIN_COL_VALU
     调用位置：template_alchemer/src/1.split_raw/1.1remove_nacol.py。
     """
     if min(min_row_values, min_col_values) < 1:
-        raise ValueError("最少非空值数必须大于零")
+        raise ValueError("MIN_ROW_VALUES and MIN_COL_VALUES must be positive integers (>= 1).")
     df = raw.dropna(axis=0, thresh=min_row_values)
     return df.loc[:, df.notna().sum().ge(min_col_values) | df.columns.isin(protect)].copy()
 

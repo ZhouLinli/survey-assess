@@ -1,4 +1,4 @@
-"""第 3 步：防泄漏缺失处理 + 标准化 LASSO（L1）特征筛选 + 分层 K 折 AUC 交叉验证对比。"""
+"""Step 3: Leak-free imputation, standardized LASSO screening, and stratified K-fold CV."""
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -52,14 +52,14 @@ def _evaluate_cv_model(
     penalty: str = "l2",
     add_missing_indicator: bool = False,
 ) -> dict:
-    """在严格分层 K 折交叉验证下挑选最优正则化参数并计算 Out-of-Fold AUC/PR-AUC/Brier。"""
+    """Tune regularization via stratified K-fold CV and compute OOF metrics."""
     y = df[target_col].astype(int).to_numpy()
     X = df[num_cols + cat_cols].copy()
-    # 清理全空列
+    # Drop all-null cols
     num_cols = [c for c in num_cols if X[c].notna().any()]
     cat_cols = [c for c in cat_cols if X[c].notna().any()]
     if not num_cols and not cat_cols:
-        raise ValueError("没有可用预测特征，请检查 config.py 中的特征列设置。")
+        raise ValueError("No usable predictors found; check config.py.")
 
     min_class = int(min(np.sum(y == 0), np.sum(y == 1)))
     n_splits = max(2, min(cv_folds, min_class))
@@ -89,7 +89,7 @@ def _evaluate_cv_model(
             best_c = c_val
             best_oof = oof
 
-    # 用最优 C 在全样本拟合，提取标准化系数（用于 LASSO 筛选与风险打分）
+    # Refit at best C
     final_pre = _build_preprocessor(num_cols, cat_cols, add_missing_indicator=add_missing_indicator)
     final_clf = LogisticRegression(
         penalty=penalty,
@@ -126,7 +126,7 @@ def _evaluate_cv_model(
 
 
 def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
-    """运行全员与问卷作答者双场景的嵌套模型交叉验证对比与 LASSO 特征筛选。"""
+    """Run nested CV comparisons and LASSO screening."""
     valid = df.loc[df[cfg.TARGET_COL].notna()].copy()
     base_num = [c for c in getattr(cfg, "BASELINE_NUMERIC_COLS", []) if c in valid.columns]
     base_cat = [c for c in getattr(cfg, "BASELINE_CAT_COLS", []) if c in valid.columns]
@@ -140,12 +140,12 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
     min_abs = float(getattr(cfg, "LASSO_MIN_ABS_COEF", 0.03))
     force_keep = set(getattr(cfg, "FORCE_KEEP_IN_FINAL", []))
 
-    # --- 场景 A：全员样本（验证“加入问卷参与度与维度”是否提升整体预测力）---
+    # --- Full Cohort ---
     m1_full = _evaluate_cv_model(valid, cfg.TARGET_COL, base_num, base_cat, folds, seed, c_grid, penalty="l2", add_missing_indicator=True)
     m2_full = _evaluate_cv_model(valid, cfg.TARGET_COL, base_num + resp_flags + comp_cols, base_cat, folds, seed, c_grid, penalty="l2", add_missing_indicator=True)
     m3_full_lasso = _evaluate_cv_model(valid, cfg.TARGET_COL, base_num + resp_flags + comp_cols + surv_feats, base_cat, folds, seed, c_grid, penalty="l1", add_missing_indicator=True)
 
-    # --- 场景 B：问卷作答者子样本（精准评估问卷可解释维度的增量价值 & LASSO 筛选）---
+    # --- Survey Respondents ---
     resp_df = valid.loc[valid["any_survey_responded"] == 1].copy()
     m1_resp = None
     m2_resp_lasso = None
@@ -157,7 +157,7 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
         m1_resp = _evaluate_cv_model(resp_df, cfg.TARGET_COL, base_num, base_cat, folds, seed, c_grid, penalty="l2", add_missing_indicator=True)
         m2_resp_lasso = _evaluate_cv_model(resp_df, cfg.TARGET_COL, base_num + comp_cols + surv_feats, base_cat, folds, seed, c_grid, penalty="l1", add_missing_indicator=True)
 
-        # 汇总 LASSO 筛选表（面向问卷作答者全特征）
+        # Summarize LASSO coefficients
         l_rows = []
         for fname, coef in zip(m2_resp_lasso["feature_names"], m2_resp_lasso["coefs"]):
             is_surv = fname in surv_feats or fname in comp_cols
@@ -168,7 +168,7 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
                 "group": "survey" if is_surv else ("baseline_num" if fname in base_num else "baseline_cat_or_miss"),
                 "lasso_std_coef": round(float(coef), 4),
                 "abs_coef": round(float(abs(coef)), 4),
-                "direction": "正向促留存 (+)" if coef > 0.001 else ("负向增流失 (-)" if coef < -0.001 else "被 LASSO 压缩归零"),
+                "direction": "Higher retention (+)" if coef > 0.001 else ("Higher dropout risk (-)" if coef < -0.001 else "Shrunk to zero (LASSO)"),
                 "recommended": "Force Keep" if is_forced else ("Keep" if keep_flag else "Drop"),
             })
         lasso_table = pd.DataFrame(l_rows).sort_values("abs_coef", ascending=False)
@@ -181,16 +181,16 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
             *[r["feature"] for _, r in lasso_table.iterrows()
               if r["group"] == "baseline_num" and r["recommended"] in {"Keep", "Force Keep"}],
         ]))
-        # 兜底：若 LASSO 过严把所有问卷特征全压成 0，则按绝对值取前 2 个以便展示检验
+        # Fallback top 2
         if not selected_survey_features and surv_feats:
             top_surv = lasso_table.loc[lasso_table["group"] == "survey"].head(2)["feature"].tolist()
             selected_survey_features = top_surv
 
-    # 汇总交叉验证对比表
+    # CV table
     comp_rows = [
         {
-            "cohort": "Full Cohort (全员)",
-            "model": "M1_Baseline_Only (仅入学/成绩/背景)",
+            "cohort": "Full Cohort",
+            "model": "M1_Baseline_Only",
             "n_obs": m1_full["n_obs"],
             "cv_folds": m1_full["cv_folds"],
             "best_C": m1_full["best_C"],
@@ -201,8 +201,8 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
             "log_loss": m1_full["log_loss"],
         },
         {
-            "cohort": "Full Cohort (全员)",
-            "model": "M2_Baseline + Survey_Responded (加作答标记)",
+            "cohort": "Full Cohort",
+            "model": "M2_Baseline + Survey_Responded",
             "n_obs": m2_full["n_obs"],
             "cv_folds": m2_full["cv_folds"],
             "best_C": m2_full["best_C"],
@@ -213,8 +213,8 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
             "log_loss": m2_full["log_loss"],
         },
         {
-            "cohort": "Full Cohort (全员)",
-            "model": "M3_Full_LASSO (基线 + 作答标记 + 问卷维度)",
+            "cohort": "Full Cohort",
+            "model": "M3_Full_LASSO (+ Survey Dims)",
             "n_obs": m3_full_lasso["n_obs"],
             "cv_folds": m3_full_lasso["cv_folds"],
             "best_C": m3_full_lasso["best_C"],
@@ -228,8 +228,8 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
     if m1_resp is not None and m2_resp_lasso is not None:
         comp_rows.extend([
             {
-                "cohort": "Survey Respondents (问卷作答者)",
-                "model": "R1_Baseline_Only (仅入学/成绩/背景)",
+                "cohort": "Survey Respondents",
+                "model": "R1_Baseline_Only",
                 "n_obs": m1_resp["n_obs"],
                 "cv_folds": m1_resp["cv_folds"],
                 "best_C": m1_resp["best_C"],
@@ -240,8 +240,8 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
                 "log_loss": m1_resp["log_loss"],
             },
             {
-                "cohort": "Survey Respondents (问卷作答者)",
-                "model": "R2_Baseline + Survey_Dims (LASSO 筛选)",
+                "cohort": "Survey Respondents",
+                "model": "R2_Baseline + Survey_Dims (LASSO)",
                 "n_obs": m2_resp_lasso["n_obs"],
                 "cv_folds": m2_resp_lasso["cv_folds"],
                 "best_C": m2_resp_lasso["best_C"],
@@ -253,7 +253,7 @@ def run_lasso_and_cv(df: pd.DataFrame, survey_meta: dict, cfg) -> dict:
             },
         ])
 
-    # 计算校准十分位表（基于全员 M3 Out-of-Fold 预测概率）
+    # Calibration deciles
     cal_df = pd.DataFrame({
         "observed": valid[cfg.TARGET_COL].astype(int).to_numpy(),
         "predicted": m3_full_lasso["oof_prob"],

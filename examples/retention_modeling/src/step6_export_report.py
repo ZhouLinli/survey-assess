@@ -1,4 +1,4 @@
-"""第 6 步：导出多页签留存建模报告 Excel、个体风险分层表（内部用）与 4 张高分辨率诊断图。"""
+"""Step 6: Export multi-sheet Excel report, internal risk tiers, and 4 PNG charts."""
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -39,7 +39,7 @@ def _write_excel_atomic(path: Path, sheets: dict[str, pd.DataFrame], text_cols: 
 
 
 def _build_internal_risk_table(df: pd.DataFrame, cv_res: dict, cfg) -> pd.DataFrame:
-    """基于全员 LASSO Out-of-Fold 概率生成内部学业指导风险预警清单（含每位学生前 3 项可干预风险信号）。"""
+    """Build internal advising risk list from full-cohort LASSO OOF probabilities."""
     valid = df.loc[cv_res["valid_index"]].copy()
     m3 = cv_res["m3_full_lasso"]
     prob_ret = m3["oof_prob"]
@@ -49,7 +49,7 @@ def _build_internal_risk_table(df: pd.DataFrame, cv_res: dict, cfg) -> pd.DataFr
     med_t = float(getattr(cfg, "MED_RISK_DROPOUT_PROB", 0.20))
     tiers = np.where(prob_drop >= high_t, "High Risk", np.where(prob_drop >= med_t, "Medium Risk", "Low Risk"))
 
-    # 计算每位学生在标准化特征空间上的逐特征风险贡献（负贡献越大 = 越拉低留存）
+    # Feature contributions
     pipe = m3["pipeline"]
     X_used = valid[m3["used_num"] + m3["used_cat"]]
     X_trans = pipe.named_steps["pre"].transform(X_used)
@@ -60,10 +60,10 @@ def _build_internal_risk_table(df: pd.DataFrame, cv_res: dict, cfg) -> pd.DataFr
     top_drivers = []
     for i in range(len(valid)):
         row_c = contribs[i]
-        # 找出最负向（最增加流失风险）的最多 3 个特征
+        # Top 3 risk drivers
         neg_idx = np.argsort(row_c)[:3]
         drivers = [f"{fnames[j]} ({row_c[j]:+.2f})" for j in neg_idx if row_c[j] < -0.05]
-        top_drivers.append("; ".join(drivers) if drivers else "无显著单一风险因子")
+        top_drivers.append("; ".join(drivers) if drivers else "No dominant single risk factor")
 
     keep_meta = [c for c in [cfg.ID_COL, getattr(cfg, "COHORT_YEAR_COL", None), getattr(cfg, "SCHOOL_COL", None),
                              "any_survey_responded", cfg.TARGET_COL] if c and c in valid.columns]
@@ -83,7 +83,7 @@ def _save_diagnostic_charts(charts_dir: Path, cv_res: dict, logit_res: dict, sch
     charts_dir.mkdir(parents=True, exist_ok=True)
     saved = []
 
-    # 图 1：ROC 曲线对比（Baseline vs +Response vs +Survey Dims）
+    # Chart 1: ROC
     fig, ax = plt.subplots(figsize=(6.8, 5.2))
     m1, m2, m3 = cv_res["m1_full"], cv_res["m2_full"], cv_res["m3_full_lasso"]
     ax.plot(m1["fpr"], m1["tpr"], label=f"M1 Baseline Only (AUC={m1['roc_auc']:.3f})", lw=2, color="#7f8c8d")
@@ -99,7 +99,7 @@ def _save_diagnostic_charts(charts_dir: Path, cv_res: dict, logit_res: dict, sch
     fig.tight_layout(); fig.savefig(p1, dpi=180); plt.close(fig)
     saved.append(p1)
 
-    # 图 2：预测校准曲线（十分位预测留存率 vs 实际留存率）
+    # Chart 2: Calibration
     cal = cv_res["calibration_table"]
     if not cal.empty:
         fig, ax = plt.subplots(figsize=(6.2, 5.0))
@@ -115,7 +115,7 @@ def _save_diagnostic_charts(charts_dir: Path, cv_res: dict, logit_res: dict, sch
         fig.tight_layout(); fig.savefig(p2, dpi=180); plt.close(fig)
         saved.append(p2)
 
-    # 图 3：问卷作答者逻辑回归 Odds Ratio 森林图
+    # Chart 3: OR Forest
     rtbl = logit_res.get("resp_table")
     if rtbl is not None and not rtbl.empty:
         plot_df = rtbl.loc[(rtbl["term"] != "const") & rtbl["odds_ratio"].notna() & (rtbl["se"] < 5) & (rtbl["or_ci_upper"] <= 50)].copy()
@@ -140,7 +140,7 @@ def _save_diagnostic_charts(charts_dir: Path, cv_res: dict, logit_res: dict, sch
             fig.tight_layout(); fig.savefig(p3, dpi=180); plt.close(fig)
             saved.append(p3)
 
-    # 图 4：分学院原始留存率 vs 协变量调整后留存率对比
+    # Chart 4: School Retention
     school_col = getattr(cfg, "SCHOOL_COL", None)
     if school_df is not None and not school_df.empty and school_col in school_df.columns:
         splot = school_df.loc[school_df["raw_retention_rate"].notna()].copy()
@@ -175,22 +175,22 @@ def export_all_outputs(
     school_df: pd.DataFrame,
     cfg,
 ) -> dict:
-    """写出汇总报告 Excel、内部风险分层表（可选）与全部图表。"""
+    """Write summary Excel, merged CSV, optional risk list, and charts."""
     out_dir = cfg.PROJECT / "output"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 组装 Executive_Summary 页签
+    # Executive_Summary
     cv_tbl = cv_res["cv_comparison"]
     m1_auc = cv_res["m1_full"]["roc_auc"]
     m3_auc = cv_res["m3_full_lasso"]["roc_auc"]
     resp_diag = logit_res.get("resp_diag", {})
     summary_rows = [
-        {"section": "样本规模", "metric": "官方主表有效结局总人数", "value": cv_res["m1_full"]["n_obs"], "note": f"整体留存率 {cv_res['m1_full']['retention_rate']:.1%}"},
-        {"section": "问卷匹配", "metric": "至少填写一份问卷人数", "value": int(merged["any_survey_responded"].sum()), "note": f"匹配率 {merged['any_survey_responded'].mean():.1%}"},
-        {"section": "预测性能 (CV)", "metric": "M1 基线模型 ROC-AUC", "value": m1_auc, "note": "仅入学背景与成绩"},
-        {"section": "预测性能 (CV)", "metric": "M3 全量 LASSO 模型 ROC-AUC", "value": m3_auc, "note": f"相对基线增量 {m3_auc - m1_auc:+.4f}"},
-        {"section": "作答者可解释模型", "metric": "问卷作答者逻辑回归 McFadden R²", "value": resp_diag.get("mcfadden_r2", np.nan), "note": f"usable={resp_diag.get('usable')}，max_VIF={resp_diag.get('max_vif')}"},
-        {"section": "LASSO 推荐问卷特征", "metric": "入选问卷预测变量", "value": ", ".join(cv_res.get("selected_survey_features", [])) or "无", "note": "详见 LASSO_Screening 与 Logit_Respondents 页签"},
+        {"section": "Sample Size", "metric": "Valid Cohort Students (Non-Null Outcome)", "value": cv_res["m1_full"]["n_obs"], "note": f"Overall retention rate: {cv_res['m1_full']['retention_rate']:.1%}"},
+        {"section": "Survey Match", "metric": "Students Responding to >= 1 Survey", "value": int(merged["any_survey_responded"].sum()), "note": f"Match rate: {merged['any_survey_responded'].mean():.1%}"},
+        {"section": "Predictive CV", "metric": "M1 Baseline ROC-AUC", "value": m1_auc, "note": "Institutional baseline controls only"},
+        {"section": "Predictive CV", "metric": "M3 Full LASSO ROC-AUC", "value": m3_auc, "note": f"Delta vs. baseline: {m3_auc - m1_auc:+.4f}"},
+        {"section": "Interpretable Logit", "metric": "Respondent Logit McFadden R²", "value": resp_diag.get("mcfadden_r2", np.nan), "note": f"usable={resp_diag.get('usable')}, max_VIF={resp_diag.get('max_vif')}"},
+        {"section": "LASSO Screening", "metric": "Selected Survey Predictors", "value": ", ".join(cv_res.get("selected_survey_features", [])) or "None", "note": "See LASSO_Screening and Logit_Respondents sheets"},
     ]
     exec_df = pd.DataFrame(summary_rows)
 
@@ -209,7 +209,7 @@ def export_all_outputs(
     report_xlsx = out_dir / "retention_model_report.xlsx"
     _write_excel_atomic(report_xlsx, sheets, text_cols=(cfg.ID_COL,))
 
-    # 同步导出合并后的干净宽表 CSV，方便 R/Stata/Tableau 复用
+    # Merged CSV
     merged_csv = out_dir / "merged_student_panel.csv"
     merged.to_csv(merged_csv, index=False, encoding="utf-8-sig")
 

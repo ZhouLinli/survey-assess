@@ -1,6 +1,6 @@
-"""全局命令行工具 `survey` 与项目内 `run.py` 统一入口。
+"""Unified entry point for the global `survey` CLI and project-level `run.py`.
 
-全局命令示例（任意目录可用）：
+Global CLI examples (runnable from any directory):
   survey new 2026_student_survey [--raw path/to/raw.xlsx] [--population path/to/pop.xlsx] [--history path/to/history.csv] [--year 2026] [--dest .] [--template path/to/prev_project]
   survey inspect [project_dir]
   survey check [project_dir]
@@ -29,74 +29,74 @@ from .project_ops import (
 def _build_global_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="survey",
-        description="问卷分析与回归特征准备全局命令行工具（survey-assess）。",
+        description="Global CLI for IR survey analysis, statistical testing, and student-level regression prep (survey-assess).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # survey new
-    p_new = sub.add_parser("new", help="基于内置最新模板创建新问卷项目（可选从往年项目安全继承规则字典）")
-    p_new.add_argument("name", help="新项目文件夹名（如 2026_student_survey）")
-    p_new.add_argument("--raw", default=None, help="可选：原始数据文件路径（xlsx/csv），自动拷入 data/ 并更新 RAW_FILE")
+    p_new = sub.add_parser("new", help="Create a new survey project from the built-in template (optionally inherit rules from a prior project)")
+    p_new.add_argument("name", help="New project folder name (e.g., 2026_student_survey)")
+    p_new.add_argument("--raw", default=None, help="Optional path to raw survey export (.xlsx/.csv); copied into data/ and linked in RAW_FILE")
     p_new.add_argument(
         "--population",
         "--pop",
         dest="population",
         default=None,
-        help="可选：校内人口名册路径（xlsx/csv），自动拷入 data/ 并更新 0_2population.py 的 POP_FILE",
+        help="Optional path to institutional roster (.xlsx/.csv); copied into data/ and linked in 0_2population.py (POP_FILE)",
     )
     p_new.add_argument(
         "--history",
         default=None,
-        help="可选：往年历史汇总表路径（xlsx/csv，如去年 data/4.3merged.csv），自动拷入 data/ 并更新 0_4history.py 的 HISTORY_FILE",
+        help="Optional path to prior-year summary table (.xlsx/.csv, e.g., prior data/4.3merged.csv); copied into data/ and linked in 0_4history.py (HISTORY_FILE)",
     )
-    p_new.add_argument("--year", type=int, default=None, help="可选：调查年份整数（默认从项目名推断或取当年）")
-    p_new.add_argument("--dest", default=".", help="可选：目标父目录（默认当前目录）")
+    p_new.add_argument("--year", type=int, default=None, help="Optional integer survey year (inferred from project name or current year by default)")
+    p_new.add_argument("--dest", default=".", help="Optional parent directory for the new project (default: current directory)")
     p_new.add_argument(
         "--template",
         default=None,
-        help="可选：往年同类项目根目录（始终使用最新包骨架，仅按白名单继承规则字典与 step_options 参数，不覆盖 0_0filepath.py）",
+        help="Optional prior-year project directory (uses the latest built-in skeleton and safely inherits allowlisted rule dicts without overwriting 0_0filepath.py)",
     )
 
     # survey inspect
-    p_ins = sub.add_parser("inspect", help="只读扫描原始问卷，导出列画像与配置草稿")
-    p_ins.add_argument("project", nargs="?", default=".", help="项目目录（默认当前目录）")
+    p_ins = sub.add_parser("inspect", help="Read-only scan of raw survey export; writes column profile and setup draft")
+    p_ins.add_argument("project", nargs="?", default=".", help="Project directory (default: current directory)")
 
     # survey check
-    p_chk = sub.add_parser("check", help="开跑前体检：检查配置语法、类型、文件与占位符")
-    p_chk.add_argument("project", nargs="?", default=".", help="项目目录（默认当前目录）")
+    p_chk = sub.add_parser("check", help="Preflight check for config syntax, types, input files, and template placeholders")
+    p_chk.add_argument("project", nargs="?", default=".", help="Project directory (default: current directory)")
 
     # survey run
-    p_run = sub.add_parser("run", help="运行问卷分析流水线")
-    p_run.add_argument("project", nargs="?", default=".", help="项目目录（默认当前目录）")
-    p_run.add_argument("--through", type=int, choices=range(1, 13), default=11, help="运行到指定阶段（1–12，默认 11）")
-    p_run.add_argument("--dry-run", action="store_true", help="仅预览本次将执行的步骤及来源，不执行")
-    p_run.add_argument("--only-reg-prep", action="store_true", help="跳过前 11 步，仅运行第 12 步回归特征准备")
-    p_run.add_argument("--list", action="store_true", help="列出全部编号步骤")
+    p_run = sub.add_parser("run", help="Run the survey analysis pipeline")
+    p_run.add_argument("project", nargs="?", default=".", help="Project directory (default: current directory)")
+    p_run.add_argument("--through", type=int, choices=range(1, 13), default=11, help="Run through the specified stage (1-12, default: 11)")
+    p_run.add_argument("--dry-run", action="store_true", help="Preview planned steps and script sources without executing")
+    p_run.add_argument("--only-reg-prep", action="store_true", help="Skip Stages 1-11 and run only Stage 12 regression feature prep")
+    p_run.add_argument("--list", action="store_true", help="List all numbered pipeline steps")
 
     # survey reg-prep
-    p_reg = sub.add_parser("reg-prep", help="快捷运行第 12 步：相关性/PCA 探索 + 学生级回归宽表导出")
-    p_reg.add_argument("project", nargs="?", default=".", help="项目目录（默认当前目录）")
-    p_reg.add_argument("--dry-run", action="store_true", help="仅预览第 12 步计划")
+    p_reg = sub.add_parser("reg-prep", help="Shortcut to run Stage 12: correlation/PCA diagnostics + student-level regression dataset")
+    p_reg.add_argument("project", nargs="?", default=".", help="Project directory (default: current directory)")
+    p_reg.add_argument("--dry-run", action="store_true", help="Preview Stage 12 execution plan without executing")
 
     # survey status
-    p_st = sub.add_parser("status", help="查看当前项目 data/ 与 output/ 产出进度")
-    p_st.add_argument("project", nargs="?", default=".", help="项目目录（默认当前目录）")
+    p_st = sub.add_parser("status", help="Show data/ and output/ progress, last run audit, and *_prep.xlsx review checklist")
+    p_st.add_argument("project", nargs="?", default=".", help="Project directory (default: current directory)")
 
     # survey demo
-    p_demo = sub.add_parser("demo", help="10 秒一键体验：生成纯合成 60 人模拟问卷并跑通第 1–7 步 + 第 12 步")
-    p_demo.add_argument("--dest", default="./demo_survey_run", help="演示项目输出目录（默认 ./demo_survey_run）")
-    p_demo.add_argument("--n", type=int, default=60, help="合成学生人数（默认 60）")
-    p_demo.add_argument("--seed", type=int, default=2026, help="随机种子（默认 2026）")
-    p_demo.add_argument("--setup-only", action="store_true", help="仅生成合成数据与配置，不自动执行流水线")
+    p_demo = sub.add_parser("demo", help="10-second demo: generate a 60-student synthetic survey and run Stages 1-7 + Stage 12")
+    p_demo.add_argument("--dest", default="./demo_survey_run", help="Output directory for the demo project (default: ./demo_survey_run)")
+    p_demo.add_argument("--n", type=int, default=60, help="Number of synthetic students (default: 60)")
+    p_demo.add_argument("--seed", type=int, default=2026, help="Random seed (default: 2026)")
+    p_demo.add_argument("--setup-only", action="store_true", help="Generate synthetic data and configs only; skip running the pipeline")
 
     # survey list
-    sub.add_parser("list", help="列出全部流水线步骤编号")
+    sub.add_parser("list", help="List all numbered pipeline steps")
 
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """全局 `survey` 命令主入口（由 pyproject.toml [project.scripts] 注册）。"""
+    """Main entry point for the global `survey` CLI (registered in pyproject.toml [project.scripts])."""
     parser = _build_global_parser()
     ns = parser.parse_args(argv)
 
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_project_entry(project_dir: str | Path, argv: list[str] | None = None) -> int:
-    """兼容项目根目录 `python run.py --check / --inspect / --new / --through 7 / --only-reg-prep` 的统一调度函数。"""
+    """Unified dispatcher for project-level `python run.py --check / --inspect / --new / --through 7 / --only-reg-prep`."""
     proj = Path(project_dir).expanduser().resolve()
     args = list(sys.argv[1:] if argv is None else argv)
 

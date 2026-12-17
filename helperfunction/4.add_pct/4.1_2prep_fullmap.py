@@ -223,7 +223,7 @@ def _find_same_year_collisions(history: pd.DataFrame, mapped_keys: pd.DataFrame)
         if len(hqas) > 1:
             for h in hqas:
                 peers = [x for x in hqas if x != h]
-                collisions.setdefault(h, []).append(f"[{grp}] -> {cqa!r}（同组冲突项：{peers}）")
+                collisions.setdefault(h, []).append(f"[{grp}] -> {cqa!r} (colliding with: {peers})")
     return collisions
 
 
@@ -271,7 +271,7 @@ def prep_fullmap(current, history, mapping=None):
         if "history_qa" not in m.columns and "item" in m.columns:
             m = m.rename(columns={"item": "history_qa"})
         if "history_qa" not in m.columns or "current_qa" not in m.columns:
-            raise ValueError("QA_MAP_FILE 必须包含两列：history_qa 与 current_qa")
+            raise ValueError("QA_MAP_FILE must contain `history_qa` and `current_qa` columns.")
         m = m[["history_qa", "current_qa"]].dropna(subset=["history_qa"]).copy()
         m["history_qa"] = m["history_qa"].astype(str).str.strip()
         m = m.loc[m["history_qa"].ne("")].copy()
@@ -279,8 +279,8 @@ def prep_fullmap(current, history, mapping=None):
         dup_hqa = m.loc[m.duplicated("history_qa", keep=False), "history_qa"].drop_duplicates().tolist()
         if dup_hqa:
             raise ValueError(
-                f"QA_MAP_FILE 中存在 {len(dup_hqa)} 个重复的 history_qa 行（示例：{dup_hqa[:5]}）。"
-                "每个 history_qa 在映射表中只能出现一次，请删除重复行后重跑。"
+                f"QA_MAP_FILE contains {len(dup_hqa)} duplicate `history_qa` row(s) (samples: {dup_hqa[:5]}). "
+                "Each `history_qa` may appear only once; remove duplicates and re-run."
             )
 
         cleaned_targets = []
@@ -347,8 +347,7 @@ def prep_fullmap(current, history, mapping=None):
             if method == "manual_map":
                 flags.append("ERROR: INVALID_MAPPED_CURRENT_QA")
                 suggestions.append(
-                    f"QA_MAP_FILE 中填写的 {row['current_qa']!r} 不在本年 current_qa 清单中"
-                    + (f"（最相近：{top!r}）；请改为精确原文或留空排除" if top else "；请对照 data/4.0current.xlsx 修正或留空排除")
+                    f"Step 1 [OPEN]: data/4.0current.xlsx ({row['current_qa']!r} not found" + (f"; closest: {top!r}" if top else "") + "). Step 2 [EDIT]: Update qa_map.xlsx to exact verbatim current_qa (or leave blank to exclude). Step 3 [RERUN]: survey run --through 4."
                 )
             else:
                 rm = _detect_recode_mismatch_target(hqa, current_by_norm_q)
@@ -357,19 +356,19 @@ def prep_fullmap(current, history, mapping=None):
                     recode_mismatch_map[hqa] = rm
                     flags.append("ERROR: RECODE_MISMATCH_WITH_HISTORY")
                     suggestions.append(
-                        f"往年该题已重编码为 {hist_target!r}，但本年同题仍为未合并选项 {cur_ans}！"
-                        "请先补 Recode：将 data/4.1_2ai_recode_prompt.txt 传给 AI 生成 data/recode_patch.xlsx，"
-                        "在 0_1.3recode_options.py 设 RECODE_MAP_FILE = 'recode_patch.xlsx'（或放进 local_overrides/recode_map.xlsx 永久生效）后重跑 survey run --through 4。"
+                        f"Step 1 [OPEN]: data/4.1_2ai_recode_prompt.txt (prior year used binary {hist_target!r}, current year is uncollapsed {cur_ans}). "
+                        "Step 2 [EDIT]: Save data/recode_patch.xlsx and set RECODE_MAP_FILE = 'recode_patch.xlsx' in src/0.setup/0_1.3recode_options.py (or add to local_overrides/recode_map.xlsx). "
+                        "Step 3 [RERUN]: survey run --through 4."
                     )
                 else:
                     flags.append("ERROR: UNMATCHED_HISTORY_QA")
                     if near:
                         suggestions.append(
-                            f"打开 data/4.1_2qa_map_template.xlsx 将该行 current_qa 改为 {top!r}（其他相近：{near[1:]}；若今年已停用则留空），另存后在 0_4history.py 配置 QA_MAP_FILE"
+                            f"Step 1 [OPEN]: data/4.1_2qa_map_template.xlsx. Step 2 [EDIT]: Set current_qa to {top!r} (other close: {near[1:]}; leave blank if retired), save as data/qa_map.xlsx, and set QA_MAP_FILE in src/0.setup/0_4history.py. Step 3 [RERUN]: survey run --through 4."
                         )
                     else:
                         suggestions.append(
-                            "未找到高相似项；对照 data/4.0current.xlsx 或将 data/4.1_2ai_match_prompt.txt 传给 AI 直接生成可下载的 data/qa_map.xlsx（停用题留空表示排除）"
+                            "Step 1 [OPEN]: data/4.0current.xlsx or data/4.1_2ai_match_prompt.txt (no close auto-match). Step 2 [EDIT]: Save data/qa_map.xlsx (leave retired items blank) and set QA_MAP_FILE in src/0.setup/0_4history.py. Step 3 [RERUN]: survey run --through 4."
                         )
             sevs.append(0)
         elif hqa in collisions:
@@ -378,8 +377,8 @@ def prep_fullmap(current, history, mapping=None):
             flags.append("ERROR: DUPLICATE_TARGET_SAME_YEAR")
             detail = "; ".join(collisions[hqa])
             suggestions.append(
-                f"同年份多对一冲突：{detail}。解决方式：1) 若其中某条为停用/多余项，在 qa_map.xlsx 仅保留 1 条匹配、其余行 current_qa 留空（排除）；"
-                "2) 若往年将同一题拆为多级选项（如 Strongly Agree + Agree）而今年合并，须先在历史表中核对相同分母并合并后再运行。"
+                f"Step 1 [OPEN]: data/4.1_2map_fullqa.xlsx (same-year collision: {detail}). "
+                "Step 2 [EDIT]: Keep 1-to-1 match in qa_map.xlsx and leave extra/retired rows blank (or aggregate equal-denominator options in the source history file first). Step 3 [RERUN]: survey run --through 4."
             )
             sevs.append(0)
         elif st == "excluded":
@@ -497,12 +496,12 @@ def run_prep_fullmap(p):
 
         notices = []
         if n_recode_mis:
-            notices.append(f"{n_recode_mis} 条本年漏重编码 -> 已生成 data/4.1_2ai_recode_prompt.txt")
+            notices.append(f"{n_recode_mis} missed recode(s) -> data/4.1_2ai_recode_prompt.txt")
         if not non_recode_unmatched.empty:
             notices.append(
-                f"{len(non_recode_unmatched)} 条未匹配 -> 已生成 data/4.1_2qa_map_template.xlsx 与 data/4.1_2ai_match_prompt.txt"
+                f"{len(non_recode_unmatched)} unmatched -> data/4.1_2qa_map_template.xlsx & data/4.1_2ai_match_prompt.txt"
             )
         if n_collision:
-            notices.append(f"{n_collision} 条同年份多对一冲突 -> 详见 data/4.1_2map_fullqa.xlsx 置顶 ERROR")
+            notices.append(f"{n_collision} same-year collision(s) -> data/4.1_2map_fullqa.xlsx")
         if notices:
-            print(f" [发现 {'；'.join(notices)}]", end="", flush=True)
+            print(f" [Stage 4.1_2: {'; '.join(notices)}]", end="", flush=True)

@@ -11,14 +11,14 @@ def combine_columns(df, exclusive=None, sums=None):
     out = df.copy()
     for target, cols in (exclusive or {}).items():
         if target in out or not cols:
-            raise ValueError(f"空来源或目标列已存在：{target}")
+            raise ValueError(f"Empty source list or target column already exists: {target}")
         if out[cols].notna().sum(axis=1).gt(1).any():
-            raise ValueError(f"{target} 包含同时勾选多项的答卷，请配置 MULTI")
+            raise ValueError(f"{target} has rows with multiple selections; configure it under MULTI instead.")
         out[target] = out[cols].bfill(axis=1).iloc[:, 0]
         out = out.drop(columns=cols)
     for target, cols in (sums or {}).items():
         if target in out or not cols:
-            raise ValueError(f"空来源或目标列已存在：{target}")
+            raise ValueError(f"Empty source list or target column already exists: {target}")
         out[target] = out[cols].apply(pd.to_numeric, errors="raise").sum(axis=1, min_count=1)
     return out
 

@@ -127,7 +127,7 @@ def explore_dimension_reduction(
             r_val = corr_df.iloc[i, j]
             if pd.notna(r_val) and abs(r_val) >= high_corr_threshold:
                 n_pairs = int(sub[[items[i], items[j]]].dropna().shape[0])
-                rec = "建议合并到同一维度，或只保留代表性更强的一题以防多重共线性" if abs(r_val) >= 0.80 else "高相关：适合合并为同一合成维度"
+                rec = "Combine into one composite dimension or retain only the more representative item to prevent multicollinearity" if abs(r_val) >= 0.80 else "High correlation: good candidate for a shared composite dimension"
                 pair_rows.append({
                     "item_1": items[i],
                     "item_2": items[j],
@@ -293,14 +293,14 @@ def run_reduce_explore(p):
 
     # 生成可直接复制到 step_options.py 的草稿说明
     lines = [
-        f"# 回归特征降维建议草稿（项目：{p.SURVEY_NAME}，样本量 n={len(encoded_df)}）",
-        f"# 数据来源：{meta.get('source_label', '')}",
-        f"# 抽样适当性 KMO = {res['kmo']:.3f}（>0.60 适合降维）" if pd.notna(res["kmo"]) else "# KMO = N/A（可用题项不足）",
-        f"# Bartlett 球形检验 p = {res['bartlett_p']:.4g}" if pd.notna(res["bartlett_p"]) else "# Bartlett p = N/A",
+        f"# Regression Dimension-Reduction Draft (Project: {p.SURVEY_NAME}, N={len(encoded_df)})",
+        f"# Source: {meta.get('source_label', '')}",
+        f"# Sampling adequacy KMO = {res['kmo']:.3f} (>= 0.60 recommended)" if pd.notna(res["kmo"]) else "# KMO = N/A (insufficient items)",
+        f"# Bartlett's test of sphericity p = {res['bartlett_p']:.4g}" if pd.notna(res["bartlett_p"]) else "# Bartlett p = N/A",
         "",
-        "# 建议做法：先查看 output/12_student_regression_ready.xlsx 的 PCA_Loadings 与 Correlation_Matrix，",
-        "# 给下面的维度起业务可读名称（如 dim_academic_support、dim_belonging），粘贴到 step_options.py 后重跑：",
-        "#   python run.py --only-reg-prep",
+        "# Next step: review PCA_Loadings and Correlation_Matrix in output/12_student_regression_ready.xlsx,",
+        "# assign meaningful names (e.g., dim_academic_support, dim_campus_belonging), paste into step_options.py, and re-run:",
+        "#   survey reg-prep",
         "",
         "REG_COMPOSITES = {",
     ]
@@ -309,11 +309,11 @@ def run_reduce_explore(p):
     lines.append("}")
     rev_all = sorted({c for cols in res.get("suggested_reverse", {}).values() for c in cols})
     if rev_all:
-        lines.append(f"# 下列题项在其主成分上呈负载荷，请确认语义方向后按需加入 REG_REVERSE_ITEMS：")
+        lines.append("# The items below loaded negatively on their primary component; confirm direction and add to REG_REVERSE_ITEMS if needed:")
         lines.append(f"REG_REVERSE_ITEMS = {rev_all!r}")
     standalone = res["pca_loadings"].loc[res["pca_loadings"]["suggested_role"].eq("standalone_candidate"), "item"].tolist()
     if standalone:
-        lines.append("# 下列题项未归入任一主成分，适合作为独立预测变量按需保留：")
+        lines.append("# Standalone candidates (did not load strongly on any composite):")
         lines.append(f"REG_KEEP_STANDALONE = {standalone!r}")
     lines.append("")
     p.output.mkdir(parents=True, exist_ok=True)

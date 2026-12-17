@@ -175,7 +175,7 @@ def _normalize_lookup_frame(df: pd.DataFrame, lookup_key: str) -> pd.DataFrame:
             school_col = m.columns[1]
         else:
             raise ValueError(
-                f"专业对照表需至少包含 {lookup_key!r} 与 'school' 两列（当前列：{list(m.columns)}）。"
+                f"Major lookup table must include {lookup_key!r} and 'school' columns (found: {list(m.columns)})."
             )
 
     out = m.loc[:, [key_col, school_col]].copy()
@@ -205,7 +205,7 @@ def load_merged_major_lookup(
             "location": str(project_lookup_label or "(DataFrame)"),
             "active": True,
             "mapping_count": len(norm_df),
-            "notes": "单项目显式配置的对照表",
+            "notes": "Explicit project-level lookup file",
         })
     else:
         source_rows.append({
@@ -214,7 +214,7 @@ def load_merged_major_lookup(
             "location": "(not set)",
             "active": False,
             "mapping_count": 0,
-            "notes": "可在 src/0.setup/0_2population.py 指定 LOOKUP_FILE",
+            "notes": "Set LOOKUP_FILE in src/0.setup/0_2population.py if needed",
         })
 
     if use_builtin:
@@ -228,7 +228,7 @@ def load_merged_major_lookup(
                 "location": str(local_path),
                 "active": True,
                 "mapping_count": len(norm_local),
-                "notes": "机构持久化专业→学院表（gitignored，本机所有项目自动加载）",
+                "notes": "Persistent institutional major-to-school map (gitignored; auto-loaded across all projects)",
             })
         else:
             source_rows.append({
@@ -237,7 +237,7 @@ def load_merged_major_lookup(
                 "location": "(not present — create local_overrides/major_to_school.xlsx to persist institutional majors)",
                 "active": False,
                 "mapping_count": 0,
-                "notes": "推荐将 Unmapped_Majors 的前两列复制粘贴至此文件持续完善",
+                "notes": "Copy-paste the first two columns of Unmapped_Majors here to grow institutional coverage",
             })
 
         builtin_df, builtin_path = load_builtin_major_to_school()
@@ -250,7 +250,7 @@ def load_merged_major_lookup(
                 "location": str(builtin_path),
                 "active": True,
                 "mapping_count": len(norm_bi),
-                "notes": "工具包内置通用高校专业基线库（可编辑安装下亦可直接扩充）",
+                "notes": "Built-in general higher-ed major-to-school baseline",
             })
 
     if not layers:
@@ -364,7 +364,7 @@ def auto_detect_population_schema(
                 if c_low == canonical.lower():
                     if canonical.lower() in claimed_canonicals:
                         semantic_skipped_reason[idx] = (
-                            f"标准名 {canonical!r} 已被列 {claimed_canonicals[canonical.lower()]!r} 占用，已保留原名避免重名冲突"
+                            f"Canonical name {canonical!r} already claimed by {claimed_canonicals[canonical.lower()]!r}; kept original header to avoid collision"
                         )
                     else:
                         if col != canonical:
@@ -385,7 +385,7 @@ def auto_detect_population_schema(
                     if canonical.lower() in occupied_final_names:
                         winner = claimed_canonicals.get(canonical.lower(), canonical)
                         semantic_skipped_reason[idx] = (
-                            f"同样匹配 {canonical!r}，但 {canonical!r} 已由 {winner!r} 占用，已跳过自动改名以防重名冲突"
+                            f"Also matches {canonical!r}, already claimed by {winner!r}; skipped auto-rename to avoid collision"
                         )
                     else:
                         if col != canonical:
@@ -442,8 +442,9 @@ def auto_detect_population_schema(
             included = final_name in effective_columns
             flag = f"ERROR: DUPLICATE_POP_COLUMN ({final_name})"
             suggestion = (
-                f"名册中有 {final_counts[final_name]} 列在改名后同为 {final_name!r}，会导致 pandas 报错（如 Grouper not 1-dimensional）。"
-                f"Step 1: 检查原始名册是否含重复表头；Step 2: 若是 POP_RENAME 冲突，在 src/0.setup/0_2population.py 仅保留 1 列映射到 {final_name!r}。"
+                f"Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx ({final_counts[final_name]} columns collide on {final_name!r}). "
+                f"Step 2 [EDIT]: Remove duplicate raw headers or map only one column to {final_name!r} in POP_RENAME (src/0.setup/0_2population.py). "
+                "Step 3 [RERUN]: survey run --through 2."
             )
             sev = 0
         elif idx == key_source_idx:
@@ -455,7 +456,7 @@ def auto_detect_population_schema(
             role = "skipped_pii"
             included = False
             flag = "OK (PII skipped)"
-            suggestion = "隐私列已自动忽略，不会并入分组分析。"
+            suggestion = "Direct PII column auto-skipped; excluded from demographic breakouts."
         elif final_name in effective_columns:
             role = "auto_demo" if (auto_cols_mode or idx in auto_renamed_indices) else "explicit_pop_col"
             included = True
@@ -465,26 +466,26 @@ def auto_detect_population_schema(
             role = "lookup_key_for_school"
             included = False
             flag = "OK (mapped to school)"
-            suggestion = "已自动用于 major_to_school 映射为 demo_school；若也想直接按专业分组，请显式加入 POP_COLUMNS。"
+            suggestion = "Used to map demo_school via major_to_school. To also group directly by major: Step 1 [EDIT]: src/0.setup/0_2population.py -> add to POP_COLUMNS."
         elif final_name in _AUXILIARY_CANONICAL_COLS:
             role = "auxiliary_for_derived"
             included = False
             flag = "OK (auxiliary)"
-            suggestion = "可用于 POP_DERIVED 构造派生分组。"
+            suggestion = "Available for custom derived groupings via POP_DERIVED."
         elif idx in semantic_skipped_reason:
             role = "skipped_semantic_duplicate"
             included = False
             flag = "INFO: DUPLICATE_SEMANTIC_SKIPPED"
             suggestion = (
-                f"{semantic_skipped_reason[idx]}。若你更希望使用 {col!r} 而不是已选列，"
-                f"请在 src/0.setup/0_2population.py 显式设置 POP_RENAME。"
+                f"{semantic_skipped_reason[idx]}. To prefer {col!r} instead: "
+                "Step 1 [EDIT]: src/0.setup/0_2population.py -> map explicitly in POP_RENAME. Step 2 [RERUN]: survey run --through 3."
             )
             sev = 1
         else:
             role = "ignored"
             included = False
             flag = "INFO: NOT_SELECTED"
-            suggestion = f"未自动纳入分组；如需按 {col!r} 对比，请将其加入 0_2population.py 的 POP_RENAME 与 POP_COLUMNS。"
+            suggestion = f"Not auto-selected. To group by {col!r}: Step 1 [EDIT]: src/0.setup/0_2population.py -> add to POP_RENAME and POP_COLUMNS. Step 2 [RERUN]: survey run --through 3."
             sev = 1
 
         audit_rows.append({
@@ -569,8 +570,8 @@ def prepare_population_with_audit(
             "metric_value": str(exc),
             "flag": "ERROR: INVALID_LOOKUP_FILE",
             "suggestion": (
-                f"Step 1: 打开对照表 {lookup_label or 'LOOKUP_FILE'} 确认包含 {lookup_key!r} 与 'school' 两列；"
-                "Step 2: 确认无多余空表头行后重跑 survey run --through 3。"
+                f"Step 1 [OPEN]: {lookup_label or 'LOOKUP_FILE'} (verify {lookup_key!r} and 'school' headers with no blank header rows). "
+                "Step 2 [EDIT]: Fix lookup table headers. Step 3 [RERUN]: survey run --through 3."
             ),
             "_sev": 0,
         })
@@ -600,8 +601,9 @@ def prepare_population_with_audit(
                 "metric_value": f"{col_counts[dc]} columns mapped to {dc!r} (from {sources})",
                 "flag": "ERROR: DUPLICATE_POP_COLUMN",
                 "suggestion": (
-                    f"Step 1: 查看本工作簿 [Column_Auto_Detect] 页签置顶行，确认哪几列同时变成了 {dc!r}；"
-                    f"Step 2: 若原始名册本身有重复表头请先删去或改名多余列；若是 POP_RENAME 冲突，打开 src/0.setup/0_2population.py 仅保留 1 列映射到 {dc!r} 后重跑。"
+                    f"Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Column_Auto_Detect) to inspect columns colliding on {dc!r}. "
+                    f"Step 2 [EDIT]: Deduplicate raw headers or keep only 1 column mapped to {dc!r} in POP_RENAME (src/0.setup/0_2population.py). "
+                    "Step 3 [RERUN]: survey run --through 2."
                 ),
                 "_sev": 0,
             })
@@ -624,8 +626,9 @@ def prepare_population_with_audit(
             "metric_value": f"missing (available: {list(out.columns)[:8]})",
             "flag": "ERROR: MISSING_POP_KEY",
             "suggestion": (
-                f"Step 1: 打开 [Column_Auto_Detect] 页签查看名册真实列名（相近列：{near or list(out.columns)[:4]}）；"
-                f"Step 2: 在 src/0.setup/0_2population.py 的 POP_RENAME 中把主键列映射为 {eff_key!r}（如 {{'Student ID': {eff_key!r}}}），或修改 POP_KEY 后重跑。"
+                f"Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Column_Auto_Detect; closest: {near or list(out.columns)[:4]}). "
+                f"Step 2 [EDIT]: src/0.setup/0_2population.py -> map the roster ID column to {eff_key!r} in POP_RENAME (or update POP_KEY). "
+                "Step 3 [RERUN]: survey run --through 2."
             ),
             "_sev": 0,
         })
@@ -647,8 +650,9 @@ def prepare_population_with_audit(
             "metric_value": f"POP_KEY {eff_key!r} found inside POP_COLUMNS",
             "flag": "ERROR: POP_KEY_IN_POP_COLUMNS",
             "suggestion": (
-                f"Step 1: 打开 src/0.setup/0_2population.py；"
-                f"Step 2: 从 POP_COLUMNS 中移除主键 {eff_key!r}（主键仅用于合并，不应生成 demo_{eff_key} 分组）后重跑。"
+                f"Step 1 [OPEN]: src/0.setup/0_2population.py. "
+                f"Step 2 [EDIT]: Remove primary key {eff_key!r} from POP_COLUMNS (keys are for joining, not demo_{eff_key} grouping). "
+                "Step 3 [RERUN]: survey run --through 2."
             ),
             "_sev": 0,
         })
@@ -704,7 +708,7 @@ def prepare_population_with_audit(
                     "confidence": conf,
                     "match_basis": basis,
                     "student_count": int(cnt),
-                    "action": "核对 guessed_school 后，直接复制前两列粘贴到 local_overrides/major_to_school.xlsx（或 helperfunction/0.setup/major_to_school.csv）并重跑。",
+                    "action": "Step 1 [OPEN]: Verify guessed_school. Step 2 [EDIT]: Copy first two columns into local_overrides/major_to_school.xlsx (or helperfunction/0.setup/major_to_school.csv). Step 3 [RERUN]: survey run --through 3.",
                 })
 
         cov_rate = (mapped_curr_rows / total_curr_rows) if total_curr_rows else 1.0
@@ -715,9 +719,9 @@ def prepare_population_with_audit(
                 "metric_value": f"{mapped_curr_rows}/{total_curr_rows} students ({cov_rate:.1%}), {len(unmapped_rows)} unmapped majors",
                 "flag": "WARN: UNMAPPED_MAJORS",
                 "suggestion": (
-                    "Step 1: 切到本工作簿 [Unmapped_Majors] 页签，核对 guessed_school 列；"
-                    "Step 2: 复制前两列（curriculum, guessed_school）粘贴到仓库 local_overrides/major_to_school.xlsx（或 helperfunction/0.setup/major_to_school.csv）保存；"
-                    "Step 3: 重跑 survey run --through 3 直至覆盖率 100%。"
+                    "Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Unmapped_Majors) and verify guessed_school. "
+                    "Step 2 [EDIT]: Copy the first two columns into local_overrides/major_to_school.xlsx (or helperfunction/0.setup/major_to_school.csv). "
+                    "Step 3 [RERUN]: survey run --through 3."
                 ),
                 "_sev": 1,
             })
@@ -741,7 +745,7 @@ def prepare_population_with_audit(
                         "location": f"{mapped_curr_rows}/{total_curr_rows} students ({cov_rate:.1%}), unmapped_unique_majors={len(unmapped_rows)}",
                         "active": True,
                         "mapping_count": len(known_map),
-                        "notes": "全部专业已覆盖" if not unmapped_rows else "请打开 Unmapped_Majors 页签复制前两列补入 major_to_school 文件",
+                        "notes": "100% major coverage" if not unmapped_rows else "Review Unmapped_Majors sheet and append rows to major_to_school",
                     }]),
                 ],
                 ignore_index=True,
@@ -755,8 +759,9 @@ def prepare_population_with_audit(
             "metric_value": f"missing LOOKUP_KEY {lookup_key!r} in roster",
             "flag": "ERROR: MISSING_LOOKUP_KEY",
             "suggestion": (
-                f"Step 1: 打开 [Column_Auto_Detect] 核对名册专业列（相近列：{near or list(out.columns)[:5]}）；"
-                f"Step 2: 在 src/0.setup/0_2population.py 的 POP_RENAME 中将其改名为 {lookup_key!r}，或修改 LOOKUP_KEY 后重跑。"
+                f"Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Column_Auto_Detect; closest: {near or list(out.columns)[:5]}). "
+                f"Step 2 [EDIT]: src/0.setup/0_2population.py -> rename major column to {lookup_key!r} in POP_RENAME (or update LOOKUP_KEY). "
+                "Step 3 [RERUN]: survey run --through 2."
             ),
             "_sev": 0,
         })
@@ -776,7 +781,7 @@ def prepare_population_with_audit(
                 "target": str(name),
                 "metric_value": str(exc),
                 "flag": "ERROR: POP_DERIVED_FAILED",
-                "suggestion": f"Step 1: 检查 src/0.setup/0_2population.py 中 POP_DERIVED[{name!r}] 引用的列名是否存在于 [Column_Auto_Detect] 的 renamed_to 列。",
+                "suggestion": f"Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Column_Auto_Detect -> renamed_to). Step 2 [EDIT]: src/0.setup/0_2population.py -> fix column names referenced in POP_DERIVED[{name!r}]. Step 3 [RERUN]: survey run --through 2.",
                 "_sev": 0,
             })
 
@@ -791,8 +796,9 @@ def prepare_population_with_audit(
                 "metric_value": f"missing column (closest: {near})",
                 "flag": "ERROR: MISSING_POP_COLUMN",
                 "suggestion": (
-                    f"Step 1: 查看 [Column_Auto_Detect] 的 renamed_to 列（相近列：{near or list(out.columns)[:6]}）；"
-                    f"Step 2: 打开 src/0.setup/0_2population.py，修正 POP_COLUMNS 中的 {mc!r} 或补齐 POP_RENAME / LOOKUP_FILE / POP_DERIVED 后重跑。"
+                    f"Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Column_Auto_Detect -> renamed_to; closest: {near or list(out.columns)[:6]}). "
+                    f"Step 2 [EDIT]: src/0.setup/0_2population.py -> fix {mc!r} in POP_COLUMNS or update POP_RENAME / LOOKUP_FILE / POP_DERIVED. "
+                    "Step 3 [RERUN]: survey run --through 2."
                 ),
                 "_sev": 0,
             })
@@ -802,7 +808,7 @@ def prepare_population_with_audit(
             "target": "(POP_COLUMNS)",
             "metric_value": "0 analysis columns selected",
             "flag": "WARN: EMPTY_POP_COLUMNS",
-            "suggestion": "Step 1: 查看 [Column_Auto_Detect] 页签选择要对比的人口列；Step 2: 填入 src/0.setup/0_2population.py 的 POP_RENAME 与 POP_COLUMNS。",
+            "suggestion": "Step 1 [OPEN]: data/2.1_1_0pop_prep.xlsx (sheet Column_Auto_Detect). Step 2 [EDIT]: src/0.setup/0_2population.py -> set POP_RENAME and POP_COLUMNS (or keep AUTO_DETECT_POP = True). Step 3 [RERUN]: survey run --through 3.",
             "_sev": 1,
         })
     else:
@@ -863,8 +869,8 @@ def prepare_population(
         errs = diag_df.loc[diag_df["flag"].str.startswith("ERROR:")]
         first = errs.iloc[0]
         raise ValueError(
-            f"名册准备存在 {len(errs)} 处错误（首个：[{first['flag']}] {first['target']} — {first['metric_value']}）；"
-            f"请打开 data/2.1_1_0pop_prep.xlsx 查看置顶 ERROR 行与修复步骤。建议：{first['suggestion']}"
+            f"Roster preparation found {len(errs)} error(s) (first: [{first['flag']}] {first['target']} — {first['metric_value']}). "
+            f"Open data/2.1_1_0pop_prep.xlsx to review top ERROR rows. Fix: {first['suggestion']}"
         )
     return pop_df
 
@@ -896,8 +902,8 @@ def discover_auto_pop_file(
         return candidates[0]
     if len(candidates) > 1:
         raise ValueError(
-            f"POP_FILE='auto' 在 data/ 下检测到多个疑似名册文件：{candidates}；"
-            "请打开 data/2.1_1_0pop_prep.xlsx 查看 suggestion，并在 src/0.setup/0_2population.py 明确填写 POP_FILE 文件名（或设 None 跳过）。"
+            f"POP_FILE='auto' found multiple candidate roster files in data/: {candidates}. "
+            "Open data/2.1_1_0pop_prep.xlsx and set an explicit POP_FILE filename (or None) in src/0.setup/0_2population.py."
         )
     return None
 
@@ -945,13 +951,14 @@ def run_prepare_population(p):
                 "metric_value": str(exc),
                 "flag": "ERROR: MULTIPLE_AUTO_POP_FILES",
                 "suggestion": (
-                    "Step 1: 检查项目 data/ 目录下有哪些名册文件；"
-                    "Step 2: 打开 src/0.setup/0_2population.py 将 POP_FILE 设为明确文件名（如 POP_FILE = 'population_2026.xlsx'）或移走多余旧文件后重跑。"
+                    "Step 1 [OPEN]: Project data/ folder to identify the active roster file. "
+                    "Step 2 [EDIT]: src/0.setup/0_2population.py -> set POP_FILE = 'population_2026.xlsx' (or remove duplicate files). "
+                    "Step 3 [RERUN]: survey run --through 2."
                 ),
                 "_sev": 0,
             }])
             _save_multi_sheet_excel(prep_path, {"Pop_Diagnostics": err_df})
-            print(" [名册自动发现冲突 -> 详见 data/2.1_1_0pop_prep.xlsx]", end="", flush=True)
+            print(" [Roster auto-discovery conflict -> data/2.1_1_0pop_prep.xlsx]", end="", flush=True)
             raise
         p.POP_FILE = pop_file
         auto_discovered_pop = bool(pop_file)
@@ -959,9 +966,9 @@ def run_prepare_population(p):
         if hasattr(p, "add_note") and isinstance(getattr(p, "POP_FILE", None), str) is False:
             p.add_note(
                 "2.1",
-                "人口名册自动发现",
-                "POP_FILE='auto' 在 data/ 下未发现 population*/roster* 文件，已自动跳过名册合并",
-                edit_where="如需分组对比，把名册命名为 population_*.xlsx 拖入 data/，或在 src/0.setup/0_2population.py 填写 POP_FILE",
+                "Roster Auto-Discovery",
+                "POP_FILE='auto' found no population*/roster* file in data/; skipped roster merge",
+                edit_where="Drop population_*.xlsx into data/ or set POP_FILE in src/0.setup/0_2population.py",
             )
         return
 
@@ -1004,10 +1011,10 @@ def run_prepare_population(p):
     errs = diag_df.loc[diag_df["flag"].str.startswith("ERROR:")]
     if pop_df is None or not errs.empty:
         first = errs.iloc[0]
-        print(f" [发现 {len(errs)} 处名册配置/重名错误 -> 详见 data/2.1_1_0pop_prep.xlsx]", end="", flush=True)
+        print(f" [Found {len(errs)} roster error(s) -> data/2.1_1_0pop_prep.xlsx]", end="", flush=True)
         raise ValueError(
-            f"名册准备发现 {len(errs)} 处错误（首个：[{first['flag']}] {first['target']} — {first['metric_value']}）；"
-            f"请打开 data/2.1_1_0pop_prep.xlsx 查看置顶 ERROR 行与 step-by-step suggestion。"
+            f"Roster preparation found {len(errs)} error(s) (first: [{first['flag']}] {first['target']} — {first['metric_value']}). "
+            "Open data/2.1_1_0pop_prep.xlsx to review top ERROR rows and step-by-step fixes."
         )
 
     p.POP_KEY = eff_key
@@ -1025,36 +1032,36 @@ def run_prepare_population(p):
 
     notes = []
     if auto_discovered_pop:
-        notes.append(f"自动发现名册: {pop_file}")
+        notes.append(f"Auto-detected roster: {pop_file}")
     if not getattr(p, "POP_COLUMNS", None) and demo_cols:
-        notes.append(f"主键 {key_raw}->{eff_key}；自动识别分组: {', '.join(demo_cols)}")
+        notes.append(f"Key {key_raw}->{eff_key}; auto-detected groups: {', '.join(demo_cols)}")
     if not unmapped_df.empty:
         notes.append(
-            f"发现 {len(unmapped_df)} 个未映射专业(含猜测学院) -> 详见 data/2.1_1_0pop_prep.xlsx [Unmapped_Majors]"
+            f"{len(unmapped_df)} unmapped major(s) (with guessed schools) -> data/2.1_1_0pop_prep.xlsx [Unmapped_Majors]"
         )
     if notes:
-        print(f" [{'；'.join(notes)}]", end="", flush=True)
+        print(f" [{'; '.join(notes)}]", end="", flush=True)
 
     if hasattr(p, "add_note"):
         detail_parts = [
-            f"名册={pop_file}" + (" (auto发现)" if auto_discovered_pop else ""),
-            f"主键={key_raw}->{eff_key}",
-            f"并入分组({len(demo_cols)})=[{', '.join(demo_cols)}]",
+            f"File={pop_file}" + (" (auto-detected)" if auto_discovered_pop else ""),
+            f"Key={key_raw}->{eff_key}",
+            f"Groups ({len(demo_cols)})=[{', '.join(demo_cols)}]",
         ]
         if auto_map_pairs:
-            detail_parts.append(f"列映射={', '.join(auto_map_pairs[:6])}" + ("..." if len(auto_map_pairs) > 6 else ""))
+            detail_parts.append(f"Mapped={', '.join(auto_map_pairs[:6])}" + ("..." if len(auto_map_pairs) > 6 else ""))
         if pii_skipped:
-            detail_parts.append(f"已自动跳过 PII {len(pii_skipped)} 列 ({', '.join(pii_skipped[:3])})")
+            detail_parts.append(f"Skipped {len(pii_skipped)} PII col(s) ({', '.join(pii_skipped[:3])})")
         if sem_skipped:
-            detail_parts.append(f"已跳过重名语义列 ({', '.join(sem_skipped[:3])})")
+            detail_parts.append(f"Skipped semantic dup(s) ({', '.join(sem_skipped[:3])})")
         if not unmapped_df.empty:
             um_preview = ", ".join(unmapped_df.iloc[:, 0].astype(str).head(3).tolist())
-            detail_parts.append(f"未映射专业 {len(unmapped_df)} 个（如 {um_preview}，已猜测学院见 [Unmapped_Majors]）")
+            detail_parts.append(f"{len(unmapped_df)} unmapped major(s) (e.g., {um_preview}; see [Unmapped_Majors])")
         p.add_note(
             "2.1",
-            "名册动态识别与专业映射",
-            "；".join(detail_parts),
+            "Roster Auto-Detection & Major Lookup",
+            "; ".join(detail_parts),
             review_file="data/2.1_1_0pop_prep.xlsx",
-            edit_where="src/0.setup/0_2population.py (POP_FILE / POP_KEY / POP_RENAME / POP_COLUMNS / POP_VALUES) 或 local_overrides/major_to_school.xlsx",
+            edit_where="src/0.setup/0_2population.py (POP_FILE / POP_KEY / POP_RENAME / POP_COLUMNS / POP_VALUES) or local_overrides/major_to_school.xlsx",
             severity="warn" if not unmapped_df.empty else "info",
         )

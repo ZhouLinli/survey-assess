@@ -72,7 +72,7 @@ def diagnose_rename_columns(df, rename=None, protected=()):
         if not new_name:
             flags.append("ERROR: EMPTY_NEW_NAME")
             suggestions.append(
-                f"在 src/0.setup/0_1.3recode_options.py 的 COLUMN_RENAME 中添加 {{{old_name!r}: '自定义清晰列名'}}"
+                f"Step 1 [OPEN]: data/1.4_0rename_col_prep.xlsx. Step 2 [EDIT]: src/0.setup/0_1.3recode_options.py -> add {{{old_name!r}: 'Clear_Question_Name'}} to COLUMN_RENAME. Step 3 [RERUN]: survey run --through 1."
             )
         elif counts[new_name] > 1:
             seen_dup_seq[new_name] += 1
@@ -82,17 +82,17 @@ def diagnose_rename_columns(df, rename=None, protected=()):
             looks_qual = bool(_QUAL_HINT_RE.search(old_name)) or (row["unique_n"] > 10 and row["non_null_n"] > 0 and row["unique_n"] / row["non_null_n"] > 0.4)
             if looks_qual:
                 suggestions.append(
-                    f"若为开放填空题：将 {old_name!r} 加入 src/0.setup/0_1.2name_qual.py 的 QUAL_COLUMNS；"
-                    f"若需保留定量题：在 0_1.3recode_options.py 的 COLUMN_RENAME 中添加 {{{old_name!r}: {cand!r}}}"
+                    f"Step 1 [OPEN]: data/1.4_0rename_col_prep.xlsx. Step 2 [EDIT]: If open-ended, add {old_name!r} to QUAL_COLUMNS in src/0.setup/0_1.2name_qual.py; "
+                    f"if quantitative, add {{{old_name!r}: {cand!r}}} to COLUMN_RENAME in src/0.setup/0_1.3recode_options.py. Step 3 [RERUN]: survey run --through 1."
                 )
             else:
                 suggestions.append(
-                    f"在 src/0.setup/0_1.3recode_options.py 的 COLUMN_RENAME 中添加 {{{old_name!r}: {cand!r}}}"
+                    f"Step 1 [OPEN]: data/1.4_0rename_col_prep.xlsx. Step 2 [EDIT]: src/0.setup/0_1.3recode_options.py -> add {{{old_name!r}: {cand!r}}} to COLUMN_RENAME. Step 3 [RERUN]: survey run --through 1."
                 )
         elif len(new_name) > 120:
             flags.append("WARN: LONG_NEW_NAME (>120 chars)")
             suggestions.append(
-                f"可选优化：题干较长，可在 0_1.3recode_options.py 的 COLUMN_RENAME 或 0_6.2renameRegp_Q.py 中适当缩短"
+                f"Optional: Step 1 [EDIT]: src/0.setup/0_1.3recode_options.py (COLUMN_RENAME) or 0_6.2renameRegp_Q.py (QUESTION_PATTERNS) -> shorten display stem."
             )
 
         flag_str = "; ".join(flags) if flags else "OK"
@@ -115,4 +115,4 @@ def run_rename_col_prep(p):
     p.record("1.4_0rename_col_prep.xlsx", diag)
     n_err = int(diag["flag"].str.startswith("ERROR:").sum())
     if n_err:
-        print(f" [发现 {n_err} 处列名冲突/异常 -> 详见 data/1.4_0rename_col_prep.xlsx]", end="", flush=True)
+        print(f" [Found {n_err} cleaned-header collision(s) -> data/1.4_0rename_col_prep.xlsx]", end="", flush=True)

@@ -522,9 +522,9 @@ def run_prep_report_draft(p):
         build_ai_ppt_prompt(table, chart_images, survey_name, year, mask_n), encoding="utf-8"
     )
 
-    extra = " + 已自动预填 src/9pdf/9.1_2dynamic.ipynb" if synced_src else "（保留已编辑的 src/9pdf/9.1_2dynamic.ipynb）"
+    extra = " + pre-populated src/9pdf/9.1_2dynamic.ipynb" if synced_src else " (kept user-edited src/9pdf/9.1_2dynamic.ipynb)"
     print(
-        f" [已生成 output/9.0_report_draft.ipynb、data/9.0_ai_report_prompt.txt、data/10.0_ai_ppt_prompt.txt{extra}]",
+        f" [Generated output/9.0_report_draft.ipynb, data/9.0_ai_report_prompt.txt, data/10.0_ai_ppt_prompt.txt{extra}]",
         end="",
         flush=True,
     )

@@ -50,8 +50,8 @@ def clean_colname_pattern(df, rename=None, protected=()):
     if not result.columns.is_unique:
         dups = result.columns[result.columns.duplicated()].tolist()
         raise ValueError(
-            f"1.4 重名题干：{dups}；请打开 data/1.4_0rename_col_prep.xlsx 筛选 flag 列查看冲突原列名与 suggestion，"
-            "并在 src/0.setup/0_1.3recode_options.py 配置 COLUMN_RENAME（或将开放题移入 0_1.2name_qual.py 的 QUAL_COLUMNS）。"
+            f"Step 1.4 duplicate question stems: {dups}. Open data/1.4_0rename_col_prep.xlsx to inspect colliding headers and `suggestion`, "
+            "then set COLUMN_RENAME in src/0.setup/0_1.3recode_options.py (or move open-ended columns to QUAL_COLUMNS in 0_1.2name_qual.py)."
         )
     return result
 

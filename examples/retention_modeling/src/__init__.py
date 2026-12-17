@@ -1,1 +1,1 @@
-"""留存预测与问卷横向合并建模模块。"""
+"""Downstream student retention modeling and survey-merge modules."""

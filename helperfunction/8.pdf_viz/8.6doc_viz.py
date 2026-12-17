@@ -23,7 +23,7 @@ def chart_book(images, output, title, page_break=False):
         from docx.shared import Inches
     except ImportError as exc:
         raise ImportError(
-            '生成 Word 图册 (.docx) 需要 python-docx，请先执行：pip install "survey-assess[viz]"'
+            'Exporting Word chartbooks (.docx) requires python-docx. Install via: pip install "survey-assess[viz]"'
         ) from exc
 
     ordered = sorted(valid_images, key=_natural_sort_key)
@@ -57,7 +57,7 @@ def siggroup_chart_book(grouped_images, output, title, intro_text=None, page_bre
         from docx.shared import Inches
     except ImportError as exc:
         raise ImportError(
-            '生成 Word 图册 (.docx) 需要 python-docx，请先执行：pip install "survey-assess[viz]"'
+            'Exporting Word chartbooks (.docx) requires python-docx. Install via: pip install "survey-assess[viz]"'
         ) from exc
 
     out_path = Path(output)
@@ -104,7 +104,7 @@ def run_chart_book(p):
             heading = f"Draft Survey Report: {p.SURVEY_NAME} — {sec_label} ({today})"
             saved = chart_book(images, target, heading, page_break=page_break)
             if saved is not None:
-                created.append(f"output/{folder}/{saved.name} ({len(images)} 张图)")
+                created.append(f"output/{folder}/{saved.name} ({len(images)} chart(s))")
 
         is_sig_sub = bool(siggroup_prefix and str(folder).startswith(f"{siggroup_prefix}/"))
         if is_sig_sub and images:
@@ -137,7 +137,7 @@ def run_chart_book(p):
         )
         if saved_master is not None:
             p.siggroup_doc = saved_master
-            created.insert(0, f"output/{siggroup_prefix}/{saved_master.name} (汇总 {len(siggroup_sections)} 组 / {total_sig} 张图)")
+            created.insert(0, f"output/{siggroup_prefix}/{saved_master.name} (consolidated {len(siggroup_sections)} group(s) / {total_sig} chart(s))")
 
     if created:
-        print(f" [已生成 Word 图册: {', '.join(created)}]", end="", flush=True)
+        print(f" [Word chartbooks: {', '.join(created)}]", end="", flush=True)

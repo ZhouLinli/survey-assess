@@ -60,8 +60,8 @@ def diagnose_select_columns(
             "final_column": id_col,
             "flag": "OK (auto-detected ppid)",
             "suggestion": (
-                f"已按默认正则 PPID_VALUE_PATTERN={ppid_pattern!r} 自动将该列识别并重命名为 {id_col!r}；"
-                "若贵校主键格式不同，可在 src/0.setup/0_1.1kept_col.py 覆盖 PPID_VALUE_PATTERN 或直接填写 RENAME。"
+                f"Auto-detected and renamed to {id_col!r} via PPID_VALUE_PATTERN={ppid_pattern!r}. "
+                "To override for a different ID format: Step 1 [EDIT]: src/0.setup/0_1.1kept_col.py -> update PPID_VALUE_PATTERN or RENAME."
             ),
             "_sev": 2,
         })
@@ -72,14 +72,14 @@ def diagnose_select_columns(
         matches = [c for c in raw_cols if c.startswith(first)]
         if len(matches) == 0:
             near = get_close_matches(first, raw_cols, n=2, cutoff=0.4)
-            hint = f"最接近的表头：{near}" if near else "请打开 output/0_raw_profile.csv 复制准确首题表头"
+            hint = f"closest header(s): {near}" if near else "check output/0_raw_profile.csv for exact raw headers"
             rows.append({
                 "check_scope": "config:FIRST_QUESTION",
                 "raw_column": first,
                 "action": "match_prefix",
                 "final_column": "",
                 "flag": "ERROR: FIRST_QUESTION_MATCHED_0",
-                "suggestion": f"在 src/0.setup/0_1.1kept_col.py 修改 FIRST_QUESTION（或设为 None 保留全部列）。{hint}",
+                "suggestion": f"Step 1 [OPEN]: output/0_raw_profile.csv ({hint}). Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py -> update FIRST_QUESTION (or set None to keep all columns). Step 3 [RERUN]: survey run --through 1.",
                 "_sev": 0,
             })
         elif len(matches) > 1:
@@ -89,7 +89,7 @@ def diagnose_select_columns(
                 "action": "match_prefix",
                 "final_column": "",
                 "flag": f"ERROR: FIRST_QUESTION_MATCHED_{len(matches)}",
-                "suggestion": f"前缀同时命中 {matches[:4]}；请在 0_1.1kept_col.py 填更长的唯一前缀。",
+                "suggestion": f"Step 1 [OPEN]: data/1.1_0select_col_prep.xlsx (matched multiple columns: {matches[:4]}). Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py -> set a longer unique FIRST_QUESTION prefix. Step 3 [RERUN]: survey run --through 1.",
                 "_sev": 0,
             })
 
@@ -103,7 +103,7 @@ def diagnose_select_columns(
                 "action": "keep",
                 "final_column": "",
                 "flag": "ERROR: MISSING_KEEP_COL",
-                "suggestion": f"原始表无此列；请核对 0_1.1kept_col.py 的 KEEP。相近列名：{near or '无'}",
+                "suggestion": f"Step 1 [OPEN]: output/0_raw_profile.csv (closest: {near or 'none'}). Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py -> fix or remove {k!r} in KEEP. Step 3 [RERUN]: survey run --through 1.",
                 "_sev": 0,
             })
     for ex in exclude_list:
@@ -115,7 +115,7 @@ def diagnose_select_columns(
                 "action": "exclude",
                 "final_column": "",
                 "flag": "ERROR: MISSING_EXCLUDE_COL",
-                "suggestion": f"原始表无此列（drop 会报错）；请从 0_1.1kept_col.py 的 EXCLUDE 移除或改名。相近列名：{near or '无'}",
+                "suggestion": f"Step 1 [OPEN]: output/0_raw_profile.csv (closest: {near or 'none'}). Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py -> fix or remove {ex!r} in EXCLUDE. Step 3 [RERUN]: survey run --through 1.",
                 "_sev": 0,
             })
 
@@ -158,8 +158,9 @@ def diagnose_select_columns(
             "final_column": "",
             "flag": "WARN: ID_NOT_PRESENT_AFTER_1.1",
             "suggestion": (
-                f"当前 0_0filepath.py 设置 ID={id_col!r}，但 1.1 后表中不含该列；"
-                f"请在 0_1.1kept_col.py 的 KEEP + RENAME 映射主键（疑似 ID 列：{id_like[:4]}），或调整 PPID_VALUE_PATTERN。"
+                f"Step 1 [OPEN]: output/0_raw_profile.csv (candidate ID columns: {id_like[:4]}). "
+                f"Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py -> map the primary ID to {id_col!r} in KEEP/RENAME (or update PPID_VALUE_PATTERN). "
+                "Step 3 [RERUN]: survey run --through 1."
             ),
             "_sev": 1,
         })
@@ -173,13 +174,13 @@ def diagnose_select_columns(
             action = "auto_dropped_metadata"
             final_col = ""
             flag = "OK (auto-dropped metadata)"
-            sugg = "已按 DEFAULT_DROP_COLS 自动剔除；如需保留请加入 0_1.1kept_col.py 的 KEEP（或设 AUTO_DROP_METADATA = False）。"
+            sugg = "Auto-dropped via DEFAULT_DROP_COLS. To retain: Step 1 [EDIT]: src/0.setup/0_1.1kept_col.py -> add column to KEEP (or set AUTO_DROP_METADATA = False). Step 2 [RERUN]: survey run --through 1."
             sev = 2
         elif col in red_id_set:
             action = "auto_dropped_redundant_id"
             final_col = ""
             flag = "OK (auto-dropped redundant ID)"
-            sugg = f"已存在主键 {id_col!r}，自动剔除多余的逐人唯一/姓名/邮箱/ID 列（如 First Name、Last Name、Email、Response ID）；如需保留请加入 0_1.1kept_col.py 的 KEEP。"
+            sugg = f"Auto-dropped redundant unique/PII/ID column because primary key {id_col!r} is present. To retain: Step 1 [EDIT]: src/0.setup/0_1.1kept_col.py -> add to KEEP."
             sev = 2
         elif col not in selected_set:
             action, final_col, flag, sugg, sev = "dropped_before_first_q", "", "OK", "", 2
@@ -188,11 +189,11 @@ def diagnose_select_columns(
             action = "auto_detected_ppid" if col == auto_ppid else ("renamed" if final_col != col else "kept")
             if final_counts[final_col] > 1:
                 flag = f"ERROR: DUPLICATE_AFTER_RENAME ({final_counts[final_col]} cols -> {final_col!r})"
-                sugg = f"在 src/0.setup/0_1.1kept_col.py 检查 RENAME，避免多列同时映射为 {final_col!r}。"
+                sugg = f"Step 1 [OPEN]: data/1.1_0select_col_prep.xlsx. Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py -> update RENAME so only one column maps to {final_col!r}. Step 3 [RERUN]: survey run --through 1."
                 sev = 0
             elif final_col != id_col and _SUSPICIOUS_META_RE.search(col):
                 flag = "WARN: CANDIDATE_DROP_META"
-                sugg = f"疑似平台元数据/辅助列；如确认无分析价值，请将 {col!r} 加入 src/0.setup/0_1.1kept_col.py 的 EXCLUDE = [...] 即可剔除。"
+                sugg = f"Step 1 [OPEN]: data/1.1_0select_col_prep.xlsx (verify metadata column). Step 2 [EDIT]: src/0.setup/0_1.1kept_col.py -> add {col!r} to EXCLUDE. Step 3 [RERUN]: survey run --through 1."
                 sev = 1
             else:
                 flag, sugg, sev = "OK", "", 2
@@ -242,7 +243,7 @@ def run_select_col_prep(p):
     p.record("1.1_0select_col_prep.xlsx", diag)
     n_err = int(diag["flag"].str.startswith("ERROR:").sum())
     if n_err:
-        print(f" [发现 {n_err} 处裁列配置错误 -> 详见 data/1.1_0select_col_prep.xlsx]", end="", flush=True)
+        print(f" [Found {n_err} column-selection error(s) -> data/1.1_0select_col_prep.xlsx]", end="", flush=True)
 
     if hasattr(p, "add_note"):
         auto_ppid_rows = diag.loc[diag["action"].eq("auto_detected_ppid"), "raw_column"].tolist()
@@ -250,18 +251,18 @@ def run_select_col_prep(p):
         id_drops = diag.loc[diag["action"].eq("auto_dropped_redundant_id"), "raw_column"].tolist()
         parts = []
         if auto_ppid_rows:
-            parts.append(f"自动识别主键 {auto_ppid_rows[0]!r} -> {p.ID!r}")
+            parts.append(f"Auto-detected key {auto_ppid_rows[0]!r} -> {p.ID!r}")
         if meta_drops:
-            preview = ", ".join(meta_drops[:4]) + (f" 等{len(meta_drops)}列" if len(meta_drops) > 4 else "")
-            parts.append(f"自动剔除平台元数据 {len(meta_drops)} 列 ({preview})")
+            preview = ", ".join(meta_drops[:4]) + (f" ({len(meta_drops)} total)" if len(meta_drops) > 4 else "")
+            parts.append(f"Auto-dropped {len(meta_drops)} metadata col(s) ({preview})")
         if id_drops:
-            preview = ", ".join(id_drops[:4]) + (f" 等{len(id_drops)}列" if len(id_drops) > 4 else "")
-            parts.append(f"自动剔除多余 ID/个资 {len(id_drops)} 列 ({preview})")
+            preview = ", ".join(id_drops[:4]) + (f" ({len(id_drops)} total)" if len(id_drops) > 4 else "")
+            parts.append(f"Auto-dropped {len(id_drops)} redundant ID/PII col(s) ({preview})")
         if parts:
             p.add_note(
                 "1.1",
-                "裁列与主键识别",
-                "；".join(parts),
+                "Column Trimming & Primary Key Detection",
+                "; ".join(parts),
                 review_file="data/1.1_0select_col_prep.xlsx",
                 edit_where="src/0.setup/0_1.1kept_col.py (RENAME / KEEP / EXCLUDE / PPID_VALUE_PATTERN)",
             )

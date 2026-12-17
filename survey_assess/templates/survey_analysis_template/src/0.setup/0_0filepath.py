@@ -1,18 +1,18 @@
 from datetime import date
 from pathlib import Path
 
-# 路径以复制后的项目为起点。相对路径默认位于 data/ 下，也可以填绝对路径。
+# Paths are relative to this project folder (input filenames resolve inside data/ unless absolute).
 PROJECT = Path(__file__).resolve().parents[2]
-RAW_FILE = "raw.xlsx"       # 支持 xlsx 和 csv，Excel 默认第一张工作表
+RAW_FILE = "raw.xlsx"       # Supports .xlsx and .csv (first sheet by default for Excel)
 SHEET = 0
 SURVEY_NAME = PROJECT.name
-# ⚠️ 建议新项目启动时改为固定年份整数（如 2026），避免跨年重跑时年份发生漂移
+# Pin YEAR to a fixed integer (e.g., 2026) for reproducible reruns across calendar years.
 YEAR = date.today().year
-ID = "ppid"                 # 清理后的唯一受访者编号，必须每行都有
+ID = "ppid"                 # Cleaned unique respondent key (must be non-null for every valid row)
 
-# 只运行所需的独立阶段；统计步骤 1–7 默认执行。
-# 其余步骤级选项（派生变量、正向合并、Tableau、出图阈值、第 12 步回归特征合成）已统一收敛至根目录 step_options.py。
+# Optional downstream stages; core tabulation stages 1-7 always run.
+# Advanced step options (derived scores, positive rollups, chart filters, Stage 12 composites) live in step_options.py.
 CHARTS = True
-REPORT_FORMATS = ()         # 如 ("docx", "pdf")，启用前先编辑 src/9pdf/9.1_2dynamic.ipynb
-SLIDES = False              # 启用前先编辑 src/10ppt/10.1dynamic.ipynb
-REG_PREP = False            # True 或运行 --through 12 / --only-reg-prep 时导出学生级回归宽表 output/12_student_regression_ready.xlsx
+REPORT_FORMATS = ()         # e.g., ("docx", "pdf"); edit src/9pdf/9.1_2dynamic.ipynb before enabling
+SLIDES = False              # Edit src/10ppt/10.1dynamic.ipynb before enabling
+REG_PREP = False            # True (or --through 12 / --only-reg-prep) exports output/12_student_regression_ready.xlsx

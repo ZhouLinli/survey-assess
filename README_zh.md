@@ -261,7 +261,7 @@ survey run --through 1    # Step 1：拆洗、分流、自动剥离 HTML & 非�
 survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全部百分比计算（不含历史数据）
 ```
 
-> **全流程透明可审阅（`output/execution_log.md`）**：每次执行 `survey run --through X` 结束（或报错中断）都会**自动覆盖生成一份分层折叠、高可读性的执行日志 `output/execution_log.md`**（VS Code 按 `Cmd+Shift+V` / `Ctrl+Shift+V` 预览，含折叠详情、影响对比与可复制代码；且每份 `data/*_prep.xlsx` 均附带 `impact_if_ignored` 与 `impact_if_fixed` 两列），完整写清本次所有动态/自动识别明细、每一项待审阅问题（如未映射专业 `UNMAPPED_MAJORS`、问卷分组候选等）的**当前处理方式 / 不处理后果 / 审阅位置 / 解决方案 / 解决后影响**；终端本身保持精简，只做高览总结、指出 Top 审阅项并引导打开 `output/execution_log.md`（`survey status` 同步指向该日志与待核查 `*_prep.xlsx`）。
+> **全英文核心输出与高可读排版（`output/execution_log.md`）**：每次执行 `survey run --through X` 结束（或报错中断）都会**自动覆盖生成全英文分层折叠执行日志 `output/execution_log.md`**（VS Code 按 `Cmd+Shift+V` / `Ctrl+Shift+V` 预览）。问题卡片采用统一的 `**Current handling:**` / `**Where to review:**` / `**Recommended fix:**` / `**If left as-is:**` / `**Impact if fixed:**` 粗体标签；每份 `data/*_prep.xlsx` 的 `suggestion` 列均采用 `Step 1 [OPEN]: ... Step 2 [EDIT]: ... Step 3 [RERUN]: ...` 统一动作前缀并附带 `impact_if_ignored` 与 `impact_if_fixed` 两列；终端与 `survey status` 保持精简对齐标签（`[DONE]` / `[LOG]` / `[REVIEW]` / `[NEXT]`）。
 >
 > **内置双保险**：① Step 1.3 自动剥离单元格 HTML 标签（如 `<strong>Not Applicable</strong>`）并自适应将 `Not Applicable` / `N/A` / `Not used`（及 `Did not use` / `Have not used`）/ `Does not apply` / `Prefer not to say` / `Don't know` / `Unsure` 以及含 `(Please specify)` 的占位选项转 `NA` 移出分母（同时保护 `"None"`、`"No"`、`"Never"`、`"0"` 与 5 点量表 `"Neutral"` 留在分母中，并自动保护 `How many...` 计数/数量分段题如 `None / 1 / 2 / 3 / 4 or more` 不被误折叠为二元且在 Step 5.3 自动按自然数值升序排布）；② 每个关键步骤前自动在 `data/` 写入 **`*_prep.xlsx` 诊断核查表**（`ERROR` 置顶 + 可复制修复建议）。
 

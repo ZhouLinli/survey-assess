@@ -29,7 +29,7 @@ def mask_small_groups(table, min_n=MASK_N, historical_years=(), unstable_pp=WILS
     调用位置：template_alchemer/src/7.tableau/7.0maskn.py。
     """
     if min_n < 1:
-        raise ValueError("MASK_N 必须为正整数")
+        raise ValueError("MASK_N must be a positive integer (>= 1).")
     out = table.copy()
     verified_history = out.group_sec.eq("Year") & out.group_detail.astype(str).isin(map(str, historical_years))
     small = (out.total_n.isna() & ~verified_history) | out.total_n.lt(min_n).fillna(False)

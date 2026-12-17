@@ -20,7 +20,7 @@ def render_report(notebook, output, title, formats, pdf_template=None, logo=None
     paths = []
     for fmt in formats:
         if fmt not in {"docx", "pdf"}:
-            raise ValueError(f"不支持的报告格式：{fmt}")
+            raise ValueError(f"Unsupported report format: {fmt!r} (expected 'docx' or 'pdf').")
         filename = re.sub(r"[^\w .-]+", "_", title).strip() + "." + fmt
         with tempfile.TemporaryDirectory(dir=notebook.parent) as tmp:
             dest = Path(tmp) / filename

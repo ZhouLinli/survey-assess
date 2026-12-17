@@ -1,10 +1,10 @@
-"""问卷分析统一调度引擎（由项目根目录 run.py 或 0.setup/-run_all_src.py 调用）。
+"""Unified survey pipeline orchestrator (invoked by project `run.py` or `survey run`).
 
-核心特性：
-1. 100% 兼容旧项目：若项目目录存在 src/<step>.py，优先执行项目本地脚本（支持单步覆盖）。
-2. 支持极简新项目：若项目目录不含某步骤的空壳脚本，自动直接调用 helperfunction 内置实现，
-   并自动读取项目根目录 step_options.py 中的步骤级参数。
-3. 修复 Excel preserve_answers 与 ~ 路径展开；提供 --dry-run 预览、逐步耗时与清晰报错定位。
+Key features:
+1. Backward compatible: if a project defines `src/<step>.py`, it runs locally as a `[local]` override.
+2. Thin-shell projects: steps without local wrappers run directly from built-in `helperfunction` modules
+   using settings from `src/0.setup/` and `step_options.py`.
+3. Preserves leading zeros and literal "None" answers; supports `--dry-run`, step timings, and error pointers.
 """
 import argparse
 import os
@@ -92,8 +92,8 @@ STEPS = [
     '12.reg_prep/12.3build_student_features.py',
 ]
 
-# 每一步对应的内置共享实现及（可选）从 step_options.py / p 读取的额外参数名与默认值。
-# 当项目目录中不存在 src/<relative> 时，pipeline 自动使用本映射执行，省去复制 65 个薄壳脚本。
+# Built-in runner mapping and optional step_options.py parameters.
+# Used automatically whenever a project does not provide a local src/<relative> override.
 BUILTIN_RUNNERS = {
     '1.contact_Collect/1.1cleanUG.py': ('run_select_cohort', ()),
     '1.contact_Collect/1.2responses.py': ('run_email_keys', ()),
@@ -175,21 +175,21 @@ BUILTIN_RUNNERS = {
 
 
 class Project(SimpleNamespace):
-    """单次执行的项目配置与中间表。各步骤均接收同一个 Project 实例。"""
+    """Runtime container holding project configs and intermediate tables passed across steps."""
 
     def add_note(self, stage, title, detail, review_file=None, edit_where=None, severity="info"):
-        """记录本步的动态/自动识别决策，供运行后审阅摘要与 survey status 透明展示。"""
+        """Record an auto-detection or review note for output/execution_log.md and `survey status`."""
         from .run_summary import add_run_note
         add_run_note(self, stage, title, detail, review_file=review_file, edit_where=edit_where, severity=severity)
 
     def read(self, filename, sheet=0, preserve_answers=False):
-        """步骤 1/2/4 的输入。相对文件名从本项目 data 查找，也支持绝对路径或 ~ 路径；保留前导零与有效答案 'None'。"""
+        """Read an input CSV/Excel file from project data/ (or absolute / ~ path), preserving leading zeros and literal 'None'."""
         if not filename:
-            raise ValueError("请先配置所需输入文件名")
+            raise ValueError("Required input filename is not configured in src/0.setup/.")
         raw_p = Path(filename).expanduser()
         path = raw_p if raw_p.is_absolute() else (self.PROJECT / "data" / raw_p)
         if not path.is_file():
-            raise FileNotFoundError(f"找不到 {path}，请检查 src/0.setup 中的项目文件名")
+            raise FileNotFoundError(f"Input file not found: {path}. Check filenames in src/0.setup/.")
         suffix = path.suffix.lower()
         if suffix == ".csv":
             # Alchemer can use "None" as a valid answer (e.g. no faculty contacts).
@@ -203,19 +203,19 @@ class Project(SimpleNamespace):
                 keep_default_na=not preserve_answers,
                 na_values=[""],
             )
-        raise ValueError(f"输入文件需为 CSV 或 Excel（.xlsx/.xls/.xlsm）：{path}")
+        raise ValueError(f"Input file must be CSV or Excel (.xlsx/.xls/.xlsm): {path}")
 
     def record(self, filename, frame):
-        """各步检查点：把表保存到本项目 data，返回同一张表供下一步使用。"""
+        """Save a checkpoint table under project data/ and return it for the next step."""
         self._save(self.PROJECT / "data" / filename, frame)
         return frame
 
     def export(self, filename, frame):
-        """第 7 步正式输出。写入项目 output，成功后才替换同名结果。"""
+        """Write a final deliverable table atomically under project output/."""
         self._save(self.output / filename, frame)
 
     def _save(self, path, frame):
-        """record/export 共用。先写同目录临时文件，单个检查点完整写好后替换。"""
+        """Atomic file writer shared by record() and export()."""
         path.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False) as f:
             temp = Path(f.name)
@@ -229,7 +229,7 @@ class Project(SimpleNamespace):
             temp.unlink(missing_ok=True)
 
     def draw(self, kind, build_chart):
-        """8.2–8.5 共用。按指定图形类别生成本次图片列表，供 8.6 的 Word 图册使用。"""
+        """Render Altair PNG charts for Steps 8.2-8.5 and register paths for Step 8.6 Word chartbooks."""
         for folder, jobs in self.chart_jobs.items():
             dest = self.output / folder
             dest.mkdir(parents=True, exist_ok=True)
@@ -254,20 +254,20 @@ class Project(SimpleNamespace):
                     except Exception as exc:
                         if "vl_convert" in str(exc).lower() or "vl-convert" in str(exc).lower():
                             raise ImportError(
-                                '导出 PNG 图表需要 vl-convert-python，请先执行：pip install "survey-assess[viz]"'
+                                'Exporting PNG charts requires vl-convert-python. Install via: pip install "survey-assess[viz]"'
                             ) from exc
                         raise
                     self.images[folder].append(target)
 
 
 def _execute_step(project, relative, p):
-    """优先运行项目本地 src/<relative>（兼容旧项目或单步覆写）；否则调用内置共享实现。"""
+    """Run local src/<relative> if present ([local] override); otherwise invoke the built-in helperfunction runner."""
     local_script = project / "src" / relative
     if local_script.is_file():
         runpy.run_path(str(local_script))["run"](p)
         return "local"
     if relative not in BUILTIN_RUNNERS:
-        raise FileNotFoundError(f"找不到步骤脚本且无内置映射：{local_script}")
+        raise FileNotFoundError(f"Step script not found and no built-in runner mapped: {local_script}")
     import helperfunction
     runner_name, option_specs = BUILTIN_RUNNERS[relative]
     runner = getattr(helperfunction, runner_name)
@@ -277,15 +277,15 @@ def _execute_step(project, relative, p):
 
 
 def main(project):
-    """由 run.py 调用。--list 查看清单，--dry-run 预览计划，--through N 从头跑到指定阶段；第 11 步是人工分析。"""
+    """CLI entrypoint for pipeline execution (--list, --dry-run, --through N, --only-reg-prep; Stage 11 is manual)."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--list", action="store_true", help="列出全部编号步骤")
-    parser.add_argument("--dry-run", action="store_true", help="仅预览本次将执行的步骤及来源（内置/本地覆写），不运行")
-    parser.add_argument("--only-reg-prep", action="store_true", help="跳过前 11 步，直接基于已生成的检查表运行第 12 步回归特征准备（便于快速微调维度）")
-    parser.add_argument("--through", type=int, choices=range(1, 13), default=11, help="运行到指定阶段（含；12=含学生级回归特征准备）")
+    parser.add_argument("--list", action="store_true", help="List all numbered pipeline steps")
+    parser.add_argument("--dry-run", action="store_true", help="Preview planned steps and script sources (builtin vs. local) without executing")
+    parser.add_argument("--only-reg-prep", action="store_true", help="Skip Stages 1-11 and run only Stage 12 regression feature prep from existing checkpoints")
+    parser.add_argument("--through", type=int, choices=range(1, 13), default=11, help="Run through the specified stage inclusive (1-12; 12 includes regression prep)")
     args = parser.parse_args()
     if args.list:
-        ordered = [s for s in STEPS if not s.startswith("12.")] + ["11qual/11.0note.txt（人工步骤）"] + [s for s in STEPS if s.startswith("12.")]
+        ordered = [s for s in STEPS if not s.startswith("12.")] + ["11qual/11.0note.txt (manual step)"] + [s for s in STEPS if s.startswith("12.")]
         print("\n".join(ordered))
         return
 
@@ -311,7 +311,7 @@ def main(project):
     if step_opts.is_file():
         vars(p).update({k: v for k, v in runpy.run_path(str(step_opts)).items() if k.isupper()})
 
-    # 筛选本次需要执行的步骤
+    # Filter steps scheduled for this run
     planned = []
     for relative in STEPS:
         stage = int(re.match(r"\d+", relative).group())
@@ -328,9 +328,9 @@ def main(project):
         planned.append(relative)
 
     if args.dry_run:
-        print(f"=== 执行计划预览：{project.name}（--through {args.through}，共 {len(planned)} 步）===")
+        print(f"=== Execution Plan Preview: {project.name} (--through {args.through}, {len(planned)} steps) ===")
         for idx, relative in enumerate(planned, 1):
-            source = "本地覆写" if (project / "src" / relative).is_file() else "内置共享"
+            source = "local" if (project / "src" / relative).is_file() else "builtin"
             print(f"  [{idx:02d}/{len(planned):02d}] {relative:<44} [{source}]")
         return
 
@@ -344,7 +344,7 @@ def main(project):
         try:
             mode = _execute_step(project, relative, p)
         except Exception as exc:
-            print(f"  ✗ 失败（{time.perf_counter() - t0:.2f}s）", flush=True)
+            print(f"  ✗ Failed ({time.perf_counter() - t0:.2f}s)", flush=True)
             print_failure_guidance(
                 project, p, relative, exc, args.through, args.only_reg_prep, idx - 1, time.perf_counter() - t_all
             )
@@ -353,5 +353,5 @@ def main(project):
         print(f"  ✓ ({time.perf_counter() - t0:.2f}s){tag}", flush=True)
 
     elapsed_all = time.perf_counter() - t_all
-    print(f"\n=== 流水线完成：共 {total} 步，总耗时 {elapsed_all:.2f}s ===", flush=True)
+    print(f"\n=== Pipeline Complete: {total} steps in {elapsed_all:.2f}s ===", flush=True)
     print_post_run_summary(project, p, args.through, args.only_reg_prep, total, elapsed_all)

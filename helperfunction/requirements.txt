@@ -1,12 +1,12 @@
 pandas>=2.0
 numpy
 openpyxl>=3.1
-# 第 7 步可选检验
+# Stage 7 optional statistical tests
 scipy
-# 第 8–10 步可选图表及渲染
+# Stages 8-10 optional charting and report rendering
 altair>=5
 vl-convert-python
 python-docx
 PyYAML
 jupyter
-# 第 9、10 步另需系统安装 Quarto；PDF 需 LaTeX。
+# Stages 9-10 also require Quarto on PATH (plus LaTeX/TinyTeX for PDF).

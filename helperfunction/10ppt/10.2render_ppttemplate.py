@@ -28,7 +28,7 @@ def render_slides(notebook, image_dir, output, reference=None):
                 if key in {"slides", "survey_title", "author", "author_email"}:
                     config[key] = ast.literal_eval(node.value)
     if not config.get("slides"):
-        raise ValueError("请先在 10.1dynamic.ipynb 填写 slides")
+        raise ValueError("No slides found. Populate `slides` in src/10ppt/10.1dynamic.ipynb first.")
     title = config["survey_title"]
     filename = re.sub(r"[^\w .-]+", "_", title).strip() + ".pptx"
     output.mkdir(parents=True, exist_ok=True)
@@ -50,8 +50,8 @@ def render_slides(notebook, image_dir, output, reference=None):
                 source = image_dir / slide["image"]
                 if not source.is_file():
                     raise FileNotFoundError(
-                        f"PPT 第 {index + 1} 页找不到图片：{source}。"
-                        "请核对 src/10ppt/10.1dynamic.ipynb 中的 image 路径（相对 output/，如 'year/regular_1_....png' 或 'siggroup/<group>/regular_1_....png'）。"
+                        f"Slide {index + 1} image not found: {source}. "
+                        "Check the `image` path in src/10ppt/10.1dynamic.ipynb (relative to output/, e.g., 'year/regular_1_....png' or 'siggroup/<group>/regular_1_....png')."
                     )
                 image_name = f"image_{index}{source.suffix}"
                 shutil.copy2(source, work / image_name)

@@ -164,13 +164,14 @@ def diagnose_qualquan(
         sev = 2
         if is_qual and not reason.startswith("forced:"):
             flag = "INFO: AUTO_QUAL"
-            suggestion = f"已自动归入 1.2qual.csv（依据：{reason}）；若实际为定量选择题，请将其加入 0_1.2name_qual.py 的 QUANT_COLUMNS。"
+            suggestion = f"Auto-routed to data/1.2qual.csv (reason: {reason}). If this is a closed-ended item: Step 1 [EDIT]: src/0.setup/0_1.2name_qual.py -> add {col!r} to QUANT_COLUMNS. Step 2 [RERUN]: survey run --through 1."
             sev = 1
         elif not is_qual and reason == "closed_option_quan" and stats["unique_n"] > max_fixed_options:
             flag = "WARN: HIGH_CARDINALITY_QUAN"
             suggestion = (
-                f"该列有 {stats['unique_n']} 个不同值但重复率较高（唯一率 {stats['unique_ratio']:.0%}），暂留定量表；"
-                "若实际为开放填空题，请加入 0_1.2name_qual.py 的 QUAL_COLUMNS。"
+                f"Step 1 [OPEN]: data/1.2_0qualquan_prep.xlsx ({stats['unique_n']} unique values, {stats['unique_ratio']:.0%} unique ratio; kept in quant). "
+                f"Step 2 [EDIT]: If free-text, open src/0.setup/0_1.2name_qual.py -> add {col!r} to QUAL_COLUMNS. "
+                "Step 3 [RERUN]: survey run --through 1."
             )
             sev = 0
         rows.append({
@@ -209,7 +210,7 @@ def split_qualquan(
     """
     missing = set(forced) - set(df)
     if missing or set(forced).intersection(protected):
-        raise ValueError(f"检查强制开放题与保护列配置：{missing or set(forced).intersection(protected)}")
+        raise ValueError(f"Check QUAL_COLUMNS vs. protected/QUANT_COLUMNS config (missing or overlapping): {missing or set(forced).intersection(protected)}")
     columns = []
     for col in df:
         is_qual, _, _ = classify_qual_column(
@@ -247,11 +248,11 @@ def run_split_qualquan(p):
     if hasattr(p, "add_note"):
         auto_qual = diag.loc[diag["flag"].eq("INFO: AUTO_QUAL"), "column"].tolist()
         if auto_qual:
-            preview = ", ".join(repr(c) for c in auto_qual[:4]) + (f" 等共 {len(auto_qual)} 列" if len(auto_qual) > 4 else "")
+            preview = ", ".join(repr(c) for c in auto_qual[:4]) + (f" ({len(auto_qual)} total)" if len(auto_qual) > 4 else "")
             p.add_note(
                 "1.2",
-                "开放题/Please specify 自动分流",
-                f"自动归入 1.2qual.csv 共 {len(auto_qual)} 列（{preview}），剩余定量表 {p.df.shape[1]} 列",
+                "Open-Ended / Please-Specify Auto-Routing",
+                f"Auto-routed {len(auto_qual)} column(s) to data/1.2qual.csv ({preview}); {p.df.shape[1]} quantitative columns remaining",
                 review_file="data/1.2_0qualquan_prep.xlsx",
-                edit_where="src/0.setup/0_1.2name_qual.py (误入 qual 加 QUANT_COLUMNS，漏判加 QUAL_COLUMNS)",
+                edit_where="src/0.setup/0_1.2name_qual.py (QUANT_COLUMNS / QUAL_COLUMNS)",
             )

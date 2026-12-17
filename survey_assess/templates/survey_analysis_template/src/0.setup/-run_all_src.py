@@ -1,4 +1,4 @@
-"""兼容原入口；从任何工作目录运行此文件，参数同项目根目录 run.py。"""
+"""Backward-compatible wrapper; accepts the same CLI flags as project-root run.py."""
 from pathlib import Path
 import runpy
 

@@ -1,4 +1,4 @@
-"""第 4 步：可解释逻辑回归（Odds Ratio + 95% CI + 平均边际效应 AME + VIF 诊断）。"""
+"""Step 4: Interpretable logistic regression (OR, 95% CI, AME pp, VIF)."""
 import warnings
 import numpy as np
 import pandas as pd
@@ -31,13 +31,13 @@ def fit_interpretable_logit(
     cat_cols: list[str],
     missing_ind_min_rate: float = 0.05,
 ) -> tuple[pd.DataFrame, dict, object | None, pd.DataFrame | None]:
-    """拟合可解释逻辑回归，返回结果表（含 OR、95% CI、AME 百分点、p 值、VIF）与模型诊断信息。"""
+    """Fit interpretable binomial GLM with OR, 95% CI, AME, and VIF."""
     sub = df.loc[df[target_col].notna()].copy()
     use_num = [c for c in num_cols if c in sub.columns and sub[c].nunique(dropna=True) > 1]
     use_cat = [c for c in cat_cols if c in sub.columns and sub[c].nunique(dropna=True) > 1]
 
     if not use_num and not use_cat:
-        return pd.DataFrame(), {"usable": False, "reason": "无有效预测特征"}, None, None
+        return pd.DataFrame(), {"usable": False, "reason": "No usable predictors"}, None, None
 
     X_parts = []
     for c in use_num:
@@ -53,7 +53,7 @@ def fit_interpretable_logit(
     for c in use_cat:
         s = sub[c].astype("string").str.strip()
         s = s.fillna("Missing") if s.isna().mean() >= missing_ind_min_rate else s
-        # 防完全分离：将人数过少（<10）或结局全为 0/全为 1 的稀有类别归并为 Other_Small
+        # Collapse rare levels
         y_tmp = sub[target_col]
         vc = s.value_counts(dropna=True)
         rare_levels = []
@@ -64,7 +64,7 @@ def fit_interpretable_logit(
         if rare_levels and len(vc) - len(rare_levels) >= 1:
             s = s.where(~s.isin(rare_levels), "Other_Small")
             folded_notes.append(f"{c}:{rare_levels}->Other_Small")
-            # 若归并后的 Other_Small 仍少于 10 人或结局单一，设为最常见参考类别避免分离
+            # Merge tiny Other_Small
             os_y = y_tmp.loc[s == "Other_Small"].dropna()
             if len(os_y) < 10 or os_y.nunique() < 2:
                 ref_lvl = vc.drop(labels=rare_levels, errors="ignore").index[0]
@@ -79,12 +79,12 @@ def fit_interpretable_logit(
     X = X.loc[valid_mask].copy()
     y = y.loc[valid_mask].copy()
 
-    # 去除常数列
+    # Drop constants
     X = X.loc[:, X.nunique() > 1]
     if len(y) < 20 or y.nunique() < 2 or X.empty:
-        return pd.DataFrame(), {"usable": False, "reason": "有效样本过少或结局无变异", "n_obs": len(y)}, None, None
+        return pd.DataFrame(), {"usable": False, "reason": "Insufficient sample size or single outcome value", "n_obs": len(y)}, None, None
 
-    # 去除线性冗余列确保满秩
+    # Ensure full rank
     kept_cols = []
     for col in X.columns:
         cand = X[kept_cols + [col]].to_numpy(dtype=float)
@@ -106,7 +106,7 @@ def fit_interpretable_logit(
     num_alert = bool(np.abs(fit.params).max() > 10 or fit.bse.max() > 10)
     usable = bool(fit.converged and finite and not sep_alert and not num_alert)
 
-    # 计算平均边际效应 AME（百分点）：对每个变量求 p*(1-p)*beta 的样本均值 * 100
+    # AME in percentage points
     pred_p = fit.predict(X_const).to_numpy()
     avg_slope_factor = float(np.mean(pred_p * (1.0 - pred_p)))
 
@@ -133,8 +133,8 @@ def fit_interpretable_logit(
             "sig": sig,
             "vif": np.nan if is_const else vifs.get(term, np.nan),
             "plain_interpretation": (
-                "截距项" if is_const else (
-                    f"控制其他变量后，每增加 1 单位平均对应留存概率 {ame_pp:+.1f} 个百分点（OR={np.exp(np.clip(beta,-20,20)):.2f}）"
+                "Intercept" if is_const else (
+                    f"Holding other predictors constant, +1 unit associates with {ame_pp:+.1f} pp in retention probability (OR={np.exp(np.clip(beta,-20,20)):.2f})"
                 )
             ),
         })
@@ -159,18 +159,18 @@ def fit_interpretable_logit(
 
 
 def run_interpretable_models(df: pd.DataFrame, survey_meta: dict, cv_res: dict, cfg) -> dict:
-    """分别拟合：1）全员逻辑回归（含作答指示项）；2）问卷作答者逻辑回归（LASSO 优选维度 + 核心基线）。"""
+    """Fit full-cohort and respondent-only interpretable logit models."""
     base_num = [c for c in getattr(cfg, "BASELINE_NUMERIC_COLS", []) if c in df.columns]
     base_cat = [c for c in getattr(cfg, "BASELINE_CAT_COLS", []) if c in df.columns]
     resp_flags = [c for c in survey_meta.get("response_flags", []) if c in df.columns]
     miss_min = float(getattr(cfg, "MISSING_INDICATOR_MIN_RATE", 0.05))
 
-    # 模型 A：全员模型（含“是否填写问卷”+ 基线特征）
+    # Model A: Full Cohort
     full_tbl, full_diag, full_fit, full_X = fit_interpretable_logit(
         df, cfg.TARGET_COL, num_cols=base_num + resp_flags, cat_cols=base_cat, missing_ind_min_rate=miss_min
     )
 
-    # 模型 B：问卷作答者模型（使用人工指定 MANUAL_FINAL_FEATURES，或 LASSO 优选 + 强制保留特征）
+    # Model B: Respondents
     resp_df = df.loc[df["any_survey_responded"] == 1].copy()
     manual = list(getattr(cfg, "MANUAL_FINAL_FEATURES", []))
     if manual:

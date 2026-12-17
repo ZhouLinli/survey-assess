@@ -14,9 +14,9 @@ def positive_pct(table, positive):
         if part.empty:
             continue
         if not part.question_type.eq("regular question").all() or part.duplicated(["group", "answer"]).any():
-            raise ValueError(f"{q} 需要互斥的单选答案")
+            raise ValueError(f"{q!r} requires mutually exclusive single-select answers for POSITIVE_ANSWERS.")
         if part.groupby("group").total_n.nunique().gt(1).any():
-            raise ValueError(f"{q} 分母不一致")
+            raise ValueError(f"Inconsistent respondent denominators (total_n) across answers for {q!r}.")
         pieces.append(part.groupby(["question", "group"], as_index=False).agg(
             positive_count=("count", "sum"), total_n=("total_n", "first")))
     if not pieces:

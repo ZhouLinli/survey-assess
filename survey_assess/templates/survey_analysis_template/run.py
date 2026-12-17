@@ -1,6 +1,7 @@
-"""项目快捷入口（已安装 survey-assess 软件包时，在电脑任意目录均直接可用）。
+"""Project entry point (works from any directory once `survey-assess` is installed).
 
-你也可以直接在终端使用全局命令：`survey inspect` / `survey check` / `survey run --through 7` / `survey reg-prep`。
+You can also invoke global CLI commands directly:
+  survey inspect | survey check | survey run --through 7 | survey reg-prep | survey status
 """
 import os
 from pathlib import Path
@@ -19,8 +20,8 @@ def _ensure_installed_or_sibling():
             sys.path.insert(0, str(shared))
             return
         raise SystemExit(
-            "未检测到 survey-assess 软件包。请先在软件包目录执行一次可编辑安装：\n"
-            "  python -m pip install -e /path/to/survey_assess_pkg"
+            "survey-assess package not found. Install it once in editable mode:\n"
+            "  python -m pip install -e /path/to/survey-assess"
         )
 
 

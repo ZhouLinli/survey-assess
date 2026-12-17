@@ -103,8 +103,8 @@ def suggest_crosstab_groups(
                 "recommended_for_auto": False,
                 "flag": "ERROR: MISSING_GROUP_COLUMN",
                 "suggestion": (
-                    f"Step 1: 打开 data/1.5clear_q.csv 核对清理后的准确列名（最相近列：{near or col_list[:5]}）；"
-                    f"Step 2: 打开 src/0.setup/0_2population.py 修改 GROUP_COLUMNS 中的 {cfg_s!r} 后重跑。"
+                    f"Step 1 [OPEN]: data/1.5clear_q.csv to verify exact cleaned column name (closest: {near or col_list[:5]}). "
+                    f"Step 2 [EDIT]: src/0.setup/0_2population.py -> update {cfg_s!r} in GROUP_COLUMNS. Step 3 [RERUN]: survey run --through 3."
                 ),
                 "_sev": -1,
             })
@@ -120,7 +120,7 @@ def suggest_crosstab_groups(
                 "recommended_for_auto": False,
                 "flag": "ERROR: DUPLICATE_DEMO_COLUMN",
                 "suggestion": (
-                    f"Step 1: 名册已存在 demo_{cfg_s}；Step 2: 打开 src/0.setup/0_2population.py 从 GROUP_COLUMNS 中移除 {cfg_s!r} 后重跑。"
+                    f"Step 1 [OPEN]: data/2.3_0crosstab_gp_prep.xlsx (roster already provides demo_{cfg_s}). Step 2 [EDIT]: src/0.setup/0_2population.py -> remove {cfg_s!r} from GROUP_COLUMNS. Step 3 [RERUN]: survey run --through 3."
                 ),
                 "_sev": -1,
             })
@@ -173,7 +173,7 @@ def suggest_crosstab_groups(
                 "covered_by_roster": existing_demo_map.get(hit_type, ""),
                 "recommended_for_auto": False,
                 "flag": "OK (configured in GROUP_COLUMNS)",
-                "suggestion": "已在 GROUP_COLUMNS 中启用；如只想作分组不想单独作为问卷题出图，将其同步加入 SKIP_QUESTIONS。",
+                "suggestion": "Active in GROUP_COLUMNS. To use ONLY as a group (not a standalone chart): Step 1 [EDIT]: src/0.setup/0_2population.py -> add to SKIP_QUESTIONS.",
                 "_sev": 3,
             })
             continue
@@ -190,7 +190,7 @@ def suggest_crosstab_groups(
                 "covered_by_roster": "",
                 "recommended_for_auto": False,
                 "flag": "INFO: CONSTANT_SKIP_CANDIDATE",
-                "suggestion": f"该列所有有效作答均为同一取值（{counts_preview}），无组间差异；如无需作为题目展示，可加入 src/0.setup/0_2population.py 的 SKIP_QUESTIONS。",
+                "suggestion": f"Constant single-value column ({counts_preview}). Optional: Step 1 [EDIT]: src/0.setup/0_2population.py -> add {col_s!r} to SKIP_QUESTIONS.",
                 "_sev": 2,
             })
             continue
@@ -212,7 +212,7 @@ def suggest_crosstab_groups(
                 "covered_by_roster": roster_demo,
                 "recommended_for_auto": False,
                 "flag": "INFO: COVERED_BY_ROSTER",
-                "suggestion": f"名册已并入 {roster_demo}，无需重复加入 GROUP_COLUMNS；若仅采用名册口径且不想重复出题，可将该列加入 src/0.setup/0_2population.py 的 SKIP_QUESTIONS。",
+                "suggestion": f"Already covered by roster column {roster_demo} (auto-skipped). Optional: Step 1 [EDIT]: src/0.setup/0_2population.py -> add {col_s!r} to SKIP_QUESTIONS.",
                 "_sev": 2,
             })
         elif valid_ge_min < 2:
@@ -226,7 +226,7 @@ def suggest_crosstab_groups(
                 "covered_by_roster": "",
                 "recommended_for_auto": False,
                 "flag": "INFO: TOO_SMALL_FOR_GROUP",
-                "suggestion": f"命中 {hit_type} 但达到 MASK_N={min_n} 的亚组不足 2 个（{counts_preview}），暂不建议作分组对比。",
+                "suggestion": f"Matched {hit_type}, but fewer than 2 subgroups meet MASK_N={min_n} ({counts_preview}); skipped for grouping.",
                 "_sev": 2,
             })
         elif hit_tier == "high":
@@ -241,8 +241,7 @@ def suggest_crosstab_groups(
                 "recommended_for_auto": True,
                 "flag": "SUGGEST: GROUP_COLUMN (high)",
                 "suggestion": (
-                    f"建议加入 src/0.setup/0_2population.py 的 GROUP_COLUMNS（如 GROUP_COLUMNS = [{col_s!r}]），"
-                    "或设 GROUP_COLUMNS = 'auto' 自动启用；如只想作分组不单独出题，同时加入 SKIP_QUESTIONS。"
+                    f"Step 1 [OPEN]: data/2.3_0crosstab_gp_prep.xlsx. Step 2 [EDIT]: src/0.setup/0_2population.py -> set GROUP_COLUMNS = [{col_s!r}] (or 'auto'); add to SKIP_QUESTIONS if group-only. Step 3 [RERUN]: survey run --through 3."
                 ),
                 "_sev": 0,
             })
@@ -258,7 +257,7 @@ def suggest_crosstab_groups(
                 "recommended_for_auto": False,
                 "flag": "SUGGEST: GROUP_COLUMN (medium)",
                 "suggestion": (
-                    f"常见场景切面候选（{hit_type}）；如需按此列做分组对比，加入 src/0.setup/0_2population.py 的 GROUP_COLUMNS。"
+                    f"Contextual grouping candidate ({hit_type}). Optional: Step 1 [EDIT]: src/0.setup/0_2population.py -> add {col_s!r} to GROUP_COLUMNS. Step 2 [RERUN]: survey run --through 3."
                 ),
                 "_sev": 1,
             })
@@ -297,14 +296,13 @@ def crosstab_gp(df, columns):
     for column in columns or ():
         if column not in out.columns:
             near = get_close_matches(str(column), list(out.columns), n=3, cutoff=0.45)
-            hint = f"最相近列名：{near}" if near else "请核对 data/1.5clear_q.csv 表头"
+            hint = f"Closest header(s): {near}" if near else "Check headers in data/1.5clear_q.csv"
             raise ValueError(
-                f"GROUP_COLUMNS 中的列 {column!r} 不存在；请打开 data/2.3_0crosstab_gp_prep.xlsx 查看置顶 ERROR 与 suggestion，"
-                f"并在 src/0.setup/0_2population.py 更正 GROUP_COLUMNS（需填 Step 1.5 清理后的列名）。{hint}"
+                f"Column {column!r} in GROUP_COLUMNS not found. Open data/2.3_0crosstab_gp_prep.xlsx and update GROUP_COLUMNS in src/0.setup/0_2population.py (use cleaned Step 1.5 names). {hint}"
             )
         target = "demo_" + column
         if target in out:
-            raise ValueError(f"已有分组列 {target}")
+            raise ValueError(f"Grouping column already exists: {target}")
         out[target] = out[column]
     return out.drop_duplicates()
 
@@ -340,7 +338,7 @@ def run_crosstab_gp(p):
         )
         p.active_group_columns = active_cols
         if active_cols:
-            print(f" [GROUP_COLUMNS='auto' 已自动启用: {', '.join(active_cols)}]", end="", flush=True)
+            print(f" [GROUP_COLUMNS='auto' enabled: {', '.join(active_cols)}]", end="", flush=True)
     else:
         active_cols = explicit_cols
         p.active_group_columns = active_cols
@@ -354,13 +352,13 @@ def run_crosstab_gp(p):
         if not suggested.empty:
             merged_suggestion = list(dict.fromkeys([*explicit_cols, *suggested["column"].tolist()]))
             cov_note = (
-                f"；已跳过名册重复: {', '.join(covered['covered_by_roster'].tolist())}"
+                f"; skipped roster dup(s): {', '.join(covered['covered_by_roster'].tolist())}"
                 if not covered.empty
                 else ""
             )
             print(
-                f" [发现 {len(suggested)} 个问卷内候选分组 -> data/2.3_0crosstab_gp_prep.xlsx；"
-                f"可复制到 src/0.setup/0_2population.py: GROUP_COLUMNS = {merged_suggestion!r}{cov_note}]",
+                f" [Found {len(suggested)} in-survey group candidate(s) -> data/2.3_0crosstab_gp_prep.xlsx; "
+                f"copy to src/0.setup/0_2population.py: GROUP_COLUMNS = {merged_suggestion!r}{cov_note}]",
                 end="",
                 flush=True,
             )
@@ -369,13 +367,13 @@ def run_crosstab_gp(p):
         sugg_cols = prep_df.loc[prep_df["flag"].str.startswith("SUGGEST:"), "column"].tolist() if not prep_df.empty else []
         cov_cols = prep_df.loc[prep_df["flag"].eq("INFO: COVERED_BY_ROSTER"), "column"].tolist() if not prep_df.empty else []
         if is_auto_mode:
-            detail = f"GROUP_COLUMNS='auto' 已自动启用 {active_cols}" if active_cols else "GROUP_COLUMNS='auto' 未发现需新增的高置信问卷人口列"
+            detail = f"GROUP_COLUMNS='auto' auto-enabled {active_cols}" if active_cols else "GROUP_COLUMNS='auto' found no additional high-confidence in-survey demographic columns"
             sev = "info"
         elif sugg_cols:
-            detail = f"发现 {len(sugg_cols)} 个问卷内候选分组列 {sugg_cols}（未启用，已跳过名册重复列 {cov_cols}）"
+            detail = f"Suggested {len(sugg_cols)} in-survey grouping column(s): {sugg_cols} (not yet enabled; skipped roster-covered {cov_cols})"
             sev = "suggest"
         elif active_cols:
-            detail = f"已按配置启用问卷内分组列 {active_cols}"
+            detail = f"Enabled configured in-survey grouping column(s): {active_cols}"
             sev = "info"
         else:
             detail = ""
@@ -383,7 +381,7 @@ def run_crosstab_gp(p):
         if detail:
             p.add_note(
                 "2.3",
-                "问卷内分组列（GROUP_COLUMNS）",
+                "In-Survey Grouping Columns (GROUP_COLUMNS)",
                 detail,
                 review_file="data/2.3_0crosstab_gp_prep.xlsx",
                 edit_where="src/0.setup/0_2population.py (GROUP_COLUMNS / SKIP_QUESTIONS)",

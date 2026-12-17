@@ -96,11 +96,11 @@ def run_rank_answers(p):
     ranked = rank_answers(p.table, p.ANSWER_ORDER)
     nat_qs = ranked.attrs.get("natural_sorted_questions", [])
     if hasattr(p, "add_note") and nat_qs:
-        preview = "；".join(f"{q[:35]} ({' → '.join(vals[:5])})" for q, vals in nat_qs[:3])
+        preview = "; ".join(f"{q[:35]} ({' -> '.join(vals[:5])})" for q, vals in nat_qs[:3])
         p.add_note(
             "5.3",
-            "计数/区间题自动自然排序",
-            f"共 {len(nat_qs)} 题按自然数值升序排布：{preview}",
-            edit_where="如需自定义顺序，编辑 src/0.setup/0_5.1nameOrder_sec.py (ANSWER_ORDER)",
+            "Auto Natural Sort for Count/Range Items",
+            f"Sorted {len(nat_qs)} item(s) in ascending numeric order: {preview}",
+            edit_where="src/0.setup/0_5.1nameOrder_sec.py (ANSWER_ORDER)",
         )
     p.table = p.record("5.3ans_num.xlsx", ranked)

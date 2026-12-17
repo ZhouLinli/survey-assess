@@ -46,7 +46,7 @@ def filter_history_years(history, current_year=None, recent_years=None, exclude_
     if recent_years is not None:
         k = int(recent_years)
         if k < 1:
-            raise ValueError("HISTORY_RECENT_YEARS 必须为正整数或 None")
+            raise ValueError("HISTORY_RECENT_YEARS must be a positive integer or None.")
         yr_num = pd.to_numeric(yr_str, errors="coerce")
         anchor = int(current_year) if current_year is not None else (int(yr_num.max()) if yr_num.notna().any() else None)
         if anchor is not None:
@@ -91,8 +91,7 @@ def diagnose_history_prep(
             "metric_value": f"duplicate columns: {dups}",
             "flag": "ERROR: DUPLICATE_HISTORY_COLUMNS",
             "suggestion": (
-                f"Step 1: 打开历史表 {source_name or 'HISTORY_FILE'}；"
-                f"Step 2: 清理重复表头 {dups} 后重跑 survey run --through 4。"
+                f"Step 1 [OPEN]: {source_name or 'HISTORY_FILE'}. Step 2 [EDIT]: Remove or rename duplicate headers {dups}. Step 3 [RERUN]: survey run --through 4."
             ),
             "_sev": 0,
         })
@@ -106,10 +105,8 @@ def diagnose_history_prep(
             "metric_value": f"layout={layout!r}, cols={list(out.columns)[:10]}",
             "flag": "ERROR: INVALID_HISTORY_LAYOUT",
             "suggestion": (
-                "Step 1: 确认 HISTORY_FILE 符合三种支持格式之一："
-                "long（含 question, answer, group, percent，如去年 data/4.3merged.csv）、"
-                "item（含 item/col, year, prt）或 wide（含 item/col + 多个四位年份列如 2024, 2025）；"
-                "Step 2: 检查是否存在多余空表头行，或在 src/0.setup/0_4history.py 指定正确的 HISTORY_FILE / HISTORY_LAYOUT。"
+                "Step 1 [OPEN]: Verify HISTORY_FILE matches `long` (question, answer, group, percent), `item` (item/col, year, prt), or `wide` (item/col + 4-digit year columns). "
+                "Step 2 [EDIT]: Remove extra blank header rows or update HISTORY_FILE / HISTORY_LAYOUT in src/0.setup/0_4history.py. Step 3 [RERUN]: survey run --through 4."
             ),
             "_sev": 0,
         })
@@ -134,8 +131,8 @@ def diagnose_history_prep(
             "metric_value": f"layout={eff_layout!r}, missing={missing_req}",
             "flag": "ERROR: MISSING_HISTORY_COLUMNS",
             "suggestion": (
-                f"Step 1: 打开历史表 {source_name or 'HISTORY_FILE'} 核对缺少的列 {missing_req}；"
-                "Step 2: 若使用去年 survey-assess 产出，请直接复制去年的 data/4.3merged.csv（改名为 history_2025.csv）放入 data/。"
+                f"Step 1 [OPEN]: {source_name or 'HISTORY_FILE'} (missing required columns: {missing_req}). "
+                "Step 2 [EDIT]: Add missing columns or copy prior data/4.3merged.csv as data/history_2025.csv. Step 3 [RERUN]: survey run --through 4."
             ),
             "_sev": 0,
         })
@@ -185,8 +182,8 @@ def diagnose_history_prep(
             "metric_value": f"{int(pct_num.isna().sum())} non-numeric percent rows (e.g. {samples})",
             "flag": "ERROR: NON_NUMERIC_HISTORY_PERCENT",
             "suggestion": (
-                "Step 1: 打开历史表清理非数字比例单元格（如 'N/A' / 'masked' / '-' 改为留空）；"
-                "Step 2: 确认数值列为 0–1 小数（如 0.56）或带百分号字符串（如 '56%'）后重跑。"
+                "Step 1 [OPEN]: Source history file (clear non-numeric markers like 'N/A', 'masked', '-' to blank). "
+                "Step 2 [EDIT]: Format percentages as 0-1 decimals (0.56) or '56%' strings. Step 3 [RERUN]: survey run --through 4."
             ),
             "_sev": 0,
         })
@@ -210,8 +207,8 @@ def diagnose_history_prep(
                 "metric_value": f"{int(out_of_range.sum())} rows outside [0,1] (e.g. {samples})",
                 "flag": "WARN: PERCENT_OUTSIDE_0_1",
                 "suggestion": (
-                    "Step 1: 检查上述行是数值题（平均数/中位数）还是被写成裸数字 56 的百分比；"
-                    "Step 2: 若是百分比请除以 100 转为 0.56 或加 '%' 后重跑（否则 Step 4.2 将拦截报错）。"
+                    "Step 1 [OPEN]: Source history file to check whether values outside [0,1] are numeric means or bare percentages (e.g., 56). "
+                    "Step 2 [EDIT]: If percentages, divide by 100 (0.56) or append '%'. Step 3 [RERUN]: survey run --through 4."
                 ),
                 "_sev": 1,
             })
@@ -240,9 +237,8 @@ def diagnose_history_prep(
             "metric_value": f"{n_pairs} duplicate (year, history_qa) pairs (e.g. {dups})",
             "flag": "ERROR: DUPLICATE_HISTORY_SOURCE_ROWS",
             "suggestion": (
-                "Step 1: 确认 HISTORY_FILE 使用的是仅含年度总体的汇总表（如去年 data/4.3merged.csv），"
-                "切勿传入含人口分组的 4.4full_pct.xlsx 或 7.1tableau.xlsx；"
-                "Step 2: 清理历史源表重复行后重跑 survey run --through 4。"
+                "Step 1 [OPEN]: Source history file (must be an overall-by-year table such as prior data/4.3merged.csv, NOT demographic-expanded 4.4full_pct.xlsx / 7.1tableau.xlsx). "
+                "Step 2 [EDIT]: Deduplicate or replace with overall summary file. Step 3 [RERUN]: survey run --through 4."
             ),
             "_sev": 0,
         })
@@ -269,7 +265,7 @@ def diagnose_history_prep(
             "check_item": "history_year_filter",
             "metric_value": str(exc),
             "flag": "ERROR: INVALID_YEAR_FILTER",
-            "suggestion": "Step 1: 打开 src/0.setup/0_4history.py；Step 2: 将 HISTORY_RECENT_YEARS 设为正整数（如 3）或 None。",
+            "suggestion": "Step 1 [OPEN]: src/0.setup/0_4history.py. Step 2 [EDIT]: Set HISTORY_RECENT_YEARS to a positive integer (e.g., 5) or None. Step 3 [RERUN]: survey run --through 4.",
             "_sev": 0,
         })
         return _build_history_diag_df(rows)
@@ -284,8 +280,8 @@ def diagnose_history_prep(
             "metric_value": f"current YEAR={cur_yr_str} also present in history years={years_after}",
             "flag": "WARN: CURRENT_YEAR_IN_HISTORY",
             "suggestion": (
-                f"Step 1: 核对 src/0.setup/0_0filepath.py 的 YEAR 是否已更新为今年；"
-                f"Step 2: 若历史表确实混入了 {cur_yr_str} 年行，可在 src/0.setup/0_4history.py 加 HISTORY_EXCLUDE_YEARS = [{cur_yr_str}] 或从历史源表删去该年行（否则 Step 4.3 将报错）。"
+                f"Step 1 [OPEN]: src/0.setup/0_0filepath.py (confirm YEAR is updated to current year). "
+                f"Step 2 [EDIT]: Add HISTORY_EXCLUDE_YEARS = [{cur_yr_str}] in src/0.setup/0_4history.py or remove {cur_yr_str} rows from history file. Step 3 [RERUN]: survey run --through 4."
             ),
             "_sev": 1,
         })
@@ -294,7 +290,7 @@ def diagnose_history_prep(
             "check_item": "history_year_filter",
             "metric_value": f"0 rows kept (source years={years_before}, recent={recent_years}, exclude={list(exclude_years or ())})",
             "flag": "WARN: EMPTY_AFTER_YEAR_FILTER",
-            "suggestion": "Step 1: 打开 src/0.setup/0_4history.py 放宽 HISTORY_RECENT_YEARS 或调整 HISTORY_EXCLUDE_YEARS。",
+            "suggestion": "Step 1 [OPEN]: src/0.setup/0_4history.py. Step 2 [EDIT]: Increase HISTORY_RECENT_YEARS (or set None) / adjust HISTORY_EXCLUDE_YEARS. Step 3 [RERUN]: survey run --through 4.",
             "_sev": 1,
         })
     else:
@@ -323,7 +319,7 @@ def prep_history(history, layout="long", current_year=None, recent_years=None, e
     if layout == "wide":
         years = [c for c in out if re.fullmatch(r"[0-9]{4}", str(c))]
         if not years:
-            raise ValueError("wide 历史表没有四位年份列；请打开 data/4.1_1_0history_prep.xlsx 查看 flag 与 suggestion。")
+            raise ValueError("Wide history file has no 4-digit year columns. Open data/4.1_1_0history_prep.xlsx to review `flag` and `suggestion`.")
         out = out.melt(id_vars="item", value_vars=years, var_name="year", value_name="prt")
         layout = "item"
     if layout == "item":
@@ -332,7 +328,7 @@ def prep_history(history, layout="long", current_year=None, recent_years=None, e
         out["history_qa"] = out.question.astype("string").str.strip() + " " + out.answer.astype("string").str.strip()
     else:
         raise ValueError(
-            f"未知历史格式：{layout}（支持 'long' / 'item' / 'wide' / 'auto'）；请打开 data/4.1_1_0history_prep.xlsx 查看 suggestion。"
+            f"Unknown HISTORY_LAYOUT={layout!r} (expected 'long', 'item', 'wide', or 'auto'). Open data/4.1_1_0history_prep.xlsx."
         )
 
     out["history_qa"] = out["history_qa"].astype("string").str.strip()
@@ -362,9 +358,8 @@ def prep_history(history, layout="long", current_year=None, recent_years=None, e
         )
         n_pairs = int(out.loc[dup_mask, ["group", "history_qa"]].drop_duplicates().shape[0])
         raise ValueError(
-            f"历史源文件自身存在 {n_pairs} 组重复的 (年份, history_qa) 行（示例：{dups}）。"
-            "请打开 data/4.1_1_0history_prep.xlsx 查看 suggestion，确认 HISTORY_FILE 使用的是仅含年度总体的汇总表（如去年 data/4.3merged.csv），"
-            "而非混入人口分组的 4.4full_pct.xlsx / 7.1tableau.xlsx，并清理重复行后重跑。"
+            f"Found {n_pairs} duplicate (year, history_qa) pair(s) — duplicate rows in the source history file (samples: {dups}). "
+            "Open data/4.1_1_0history_prep.xlsx and confirm HISTORY_FILE is an overall-by-year summary (e.g., prior data/4.3merged.csv), not demographic-expanded 4.4/7.1 files."
         )
 
     out = out[["history_qa", "group", "percent", "total_n", "count"]]
@@ -404,8 +399,8 @@ def discover_auto_history_file(
         return candidates[0]
     if len(candidates) > 1:
         raise ValueError(
-            f"HISTORY_FILE='auto' 在 data/ 下检测到多个疑似历史文件：{candidates}；"
-            "请打开 data/4.1_1_0history_prep.xlsx 查看 suggestion，并在 src/0.setup/0_4history.py 明确填写 HISTORY_FILE 文件名（或设 None 跳过）。"
+            f"HISTORY_FILE='auto' found multiple candidate history files in data/: {candidates}. "
+            "Open data/4.1_1_0history_prep.xlsx and set an explicit HISTORY_FILE filename (or None) in src/0.setup/0_4history.py."
         )
     return None
 
@@ -433,24 +428,24 @@ def run_prep_history(p):
                 "metric_value": str(exc),
                 "flag": "ERROR: MULTIPLE_AUTO_HISTORY_FILES",
                 "suggestion": (
-                    "Step 1: 检查项目 data/ 目录下有哪些历史文件；"
-                    "Step 2: 打开 src/0.setup/0_4history.py 将 HISTORY_FILE 设为明确文件名（如 HISTORY_FILE = 'history_2025.csv'）或设 None 跳过后重跑。"
+                    "Step 1 [OPEN]: Project data/ folder to identify the active history file. "
+                    "Step 2 [EDIT]: src/0.setup/0_4history.py -> set HISTORY_FILE = 'history_2025.csv' (or None). Step 3 [RERUN]: survey run --through 4."
                 ),
                 "_sev": 0,
             }])
             p.record("4.1_1_0history_prep.xlsx", err_df)
-            print(" [历史表自动发现冲突 -> 详见 data/4.1_1_0history_prep.xlsx]", end="", flush=True)
+            print(" [History auto-discovery conflict -> data/4.1_1_0history_prep.xlsx]", end="", flush=True)
             raise
         p.HISTORY_FILE = hist_file
         if hist_file:
-            print(f" [自动发现历史表: {hist_file}]", end="", flush=True)
+            print(f" [Auto-detected history: {hist_file}]", end="", flush=True)
     if not p.HISTORY_FILE:
         if hasattr(p, "add_note") and hist_file is None:
             p.add_note(
                 "4.1",
-                "往年历史表自动发现",
-                "HISTORY_FILE='auto' 在 data/ 下未发现 history*/prior*/prev* 文件，已自动跳过历史对比",
-                edit_where="如需历史趋势，把去年 data/4.3merged.csv 改名 history_2025.csv 拖入 data/，或在 src/0.setup/0_4history.py 设置 HISTORY_FILE",
+                "Prior-Year History Auto-Discovery",
+                "HISTORY_FILE='auto' found no history*/prior*/prev* file in data/; skipped historical merge",
+                edit_where="Drop history_2025.csv into data/ or set HISTORY_FILE in src/0.setup/0_4history.py",
             )
     if p.HISTORY_FILE:
         raw_hist = p.read(p.HISTORY_FILE)
@@ -465,7 +460,7 @@ def run_prep_history(p):
         p.history_prep = p.record("4.1_1_0history_prep.xlsx", diag)
         n_err = int(diag["flag"].str.startswith("ERROR:").sum())
         if n_err:
-            print(f" [发现 {n_err} 处历史源表错误 -> 详见 data/4.1_1_0history_prep.xlsx]", end="", flush=True)
+            print(f" [Found {n_err} history source error(s) -> data/4.1_1_0history_prep.xlsx]", end="", flush=True)
 
         p.history = p.record(
             "4.0history.csv",
@@ -484,8 +479,8 @@ def run_prep_history(p):
             lay_txt = lay_row[0] if lay_row else str(p.HISTORY_LAYOUT)
             p.add_note(
                 "4.1",
-                "历史数据加载与年份筛选",
-                f"文件={p.HISTORY_FILE}；{lay_txt}；保留年份={yrs}",
+                "Historical Data Load & Year Filter",
+                f"File={p.HISTORY_FILE}; {lay_txt}; kept years={yrs}",
                 review_file="data/4.1_1_0history_prep.xlsx",
                 edit_where="src/0.setup/0_4history.py (HISTORY_FILE / HISTORY_LAYOUT / HISTORY_RECENT_YEARS / HISTORY_EXCLUDE_YEARS)",
                 severity="warn" if diag["flag"].str.startswith(("ERROR:", "WARN:")).any() else "info",

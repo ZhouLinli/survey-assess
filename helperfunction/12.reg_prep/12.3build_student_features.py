@@ -54,7 +54,7 @@ def _score_composite(df, items, method="auto", min_items_ratio=0.50, reverse_ite
     """按严格缺失门槛计算单个可解释维度的学生级得分。"""
     present = [c for c in items if c in df.columns]
     if not present:
-        raise ValueError(f"合成维度中的题项均未在编码表中找到：{items}")
+        raise ValueError(f"None of the items in composite were found in the encoded table: {items}")
     sub = df[present].astype(float).copy()
     for rcol in reverse_items:
         if rcol in sub.columns and sub[rcol].notna().any():
@@ -68,11 +68,11 @@ def _score_composite(df, items, method="auto", min_items_ratio=0.50, reverse_ite
 
     if chosen == "z_mean":
         scored_items = (sub - sub.mean(axis=0)) / sub.std(axis=0, ddof=1).replace(0, np.nan)
-        unit_desc = "标准化均分（z-score，均值≈0、SD≈1；正向越高）"
+        unit_desc = "Standardized mean (z-score, mean~0, SD~1; higher = more positive)"
     else:
         scored_items = sub
         lo_s, hi_s = ranges[0] if ranges else (np.nan, np.nan)
-        unit_desc = f"原始量表均分（范围 {lo_s:g}–{hi_s:g}；正向越高）"
+        unit_desc = f"Raw scale mean (range {lo_s:g}-{hi_s:g}; higher = more positive)"
 
     k = len(present)
     min_required = max(2 if k >= 3 else 1, int(math.ceil(k * min_items_ratio)))
@@ -105,12 +105,12 @@ def build_student_feature_table(
             "feature_name": col,
             "category": "merge_key",
             "source_items": col,
-            "scoring_rule": "唯一学生合并键（文本格式保留前导零）",
+            "scoring_rule": "Unique student merge key (stored as text to preserve leading zeros)",
             "valid_n": int(features[col].notna().sum()),
             "missing_pct": round(float(features[col].isna().mean()) * 100, 1),
             "mean": np.nan, "sd": np.nan, "min": np.nan, "max": np.nan,
             "vif": np.nan, "collinearity_flag": "",
-            "regression_note": "用于与 Enrollment / GPA / Retention 表横向 left join",
+            "regression_note": "Primary key for 1-to-1 left join onto Enrollment/GPA/Retention tables",
         })
 
     for col in meta["engagement_cols"]:
@@ -121,7 +121,7 @@ def build_student_feature_table(
                 "feature_name": col,
                 "category": "engagement",
                 "source_items": "all survey items" if col != "survey_year" else "YEAR",
-                "scoring_rule": "调查年份" if col == "survey_year" else "学生级问卷作答行为指标",
+                "scoring_rule": "Survey year" if col == "survey_year" else "Student-level survey engagement metric",
                 "valid_n": int(features[col].notna().sum()),
                 "missing_pct": round(float(features[col].isna().mean()) * 100, 1),
                 "mean": round(float(features[col].mean()), 3) if is_num and features[col].notna().any() else np.nan,
@@ -129,7 +129,7 @@ def build_student_feature_table(
                 "min": round(float(features[col].min()), 3) if is_num and features[col].notna().any() else np.nan,
                 "max": round(float(features[col].max()), 3) if is_num and features[col].notna().any() else np.nan,
                 "vif": np.nan, "collinearity_flag": "",
-                "regression_note": "问卷完成率常作为学生投入度/留存预测的强控制变量" if col == "survey_completion_rate" else "用于跨学年纵向合并",
+                "regression_note": "Survey completion rate often acts as a strong engagement control in retention models" if col == "survey_completion_rate" else "Key for longitudinal multi-cohort stacking",
             })
 
     # 2) 可解释合成维度（优先使用用户显式指定的 REG_COMPOSITES；否则使用 12.2 自动推荐的聚类）
@@ -160,7 +160,7 @@ def build_student_feature_table(
 
         rel_rows.append({
             "dimension": col_out,
-            "source_mode": "confirmed (REG_COMPOSITES)" if user_confirmed else "auto_suggested (请人工复核命名)",
+            "source_mode": "confirmed (REG_COMPOSITES)" if user_confirmed else "auto_suggested (review and rename)",
             "n_items": len(present),
             "min_items_required": min_req,
             "valid_students_n": int(score.notna().sum()),
@@ -175,7 +175,7 @@ def build_student_feature_table(
             "feature_name": col_out,
             "category": "composite_confirmed" if user_confirmed else "composite_auto",
             "source_items": " | ".join(present),
-            "scoring_rule": f"{unit_desc}（至少作答 {min_req}/{len(present)} 题）",
+            "scoring_rule": f"{unit_desc} (requires >= {min_req}/{len(present)} items answered)",
             "valid_n": int(score.notna().sum()),
             "missing_pct": round(float(score.isna().mean()) * 100, 1),
             "mean": round(float(score.mean()), 3) if score.notna().any() else np.nan,
@@ -184,8 +184,8 @@ def build_student_feature_table(
             "max": round(float(score.max()), 3) if score.notna().any() else np.nan,
             "vif": np.nan, "collinearity_flag": "",
             "regression_note": (
-                f"每增加 1 单位（{chosen}）对应的留存/结局 log-odds 变化；Cronbach α={alpha:.2f}"
-                if pd.notna(alpha) else f"合成维度（{chosen}）"
+                f"Log-odds shift per +1 unit ({chosen}); Cronbach alpha={alpha:.2f}"
+                if pd.notna(alpha) else f"Composite dimension ({chosen})"
             ),
         })
 
@@ -199,7 +199,7 @@ def build_student_feature_table(
                 "feature_name": col,
                 "category": "multi_count",
                 "source_items": col,
-                "scoring_rule": "多选题勾选总数（整数计数）",
+                "scoring_rule": "Count of selected multi-select options (integer)",
                 "valid_n": int(s.notna().sum()),
                 "missing_pct": round(float(s.isna().mean()) * 100, 1),
                 "mean": round(float(s.mean()), 3) if s.notna().any() else np.nan,
@@ -207,7 +207,7 @@ def build_student_feature_table(
                 "min": round(float(s.min()), 3) if s.notna().any() else np.nan,
                 "max": round(float(s.max()), 3) if s.notna().any() else np.nan,
                 "vif": np.nan, "collinearity_flag": "",
-                "regression_note": "每多选择 1 个选项对应的效应（例如参与校园活动广度）",
+                "regression_note": "Effect per additional selected option (e.g., breadth of campus engagement)",
             })
 
     # 4) 独立保留的关键单题（用户显式指定 + 连续数值题 + 自动模式下的未归组单题）
@@ -238,7 +238,7 @@ def build_student_feature_table(
             "feature_name": out_name,
             "category": "standalone_item",
             "source_items": orig_col,
-            "scoring_rule": "单题原始数值/有序编码（保留原单位）",
+            "scoring_rule": "Standalone item numeric/ordinal score (original units)",
             "valid_n": int(s.notna().sum()),
             "missing_pct": round(float(s.isna().mean()) * 100, 1),
             "mean": round(float(s.mean()), 3) if s.notna().any() else np.nan,
@@ -246,7 +246,7 @@ def build_student_feature_table(
             "min": round(float(s.min()), 3) if s.notna().any() else np.nan,
             "max": round(float(s.max()), 3) if s.notna().any() else np.nan,
             "vif": np.nan, "collinearity_flag": "",
-            "regression_note": f"独立预测变量（原题：{orig_col}）",
+            "regression_note": f"Standalone predictor (item: {orig_col})",
         })
 
     # 5) 可选：附带正交旋转 PCA 主成分得分（默认在尚未手动配置 REG_COMPOSITES 时输出，方便对照）
@@ -259,8 +259,8 @@ def build_student_feature_table(
             dict_rows.append({
                 "feature_name": pc_col,
                 "category": "pca_rotated_score",
-                "source_items": f"Varimax rotated {pc_col} (详见 PCA_Loadings 页签)",
-                "scoring_rule": "正交旋转主成分得分（近似零相关、均值≈0、SD≈1）",
+                "source_items": f"Varimax-rotated {pc_col} (see PCA_Loadings sheet)",
+                "scoring_rule": "Orthogonally rotated component score (uncorrelated, mean~0, SD~1)",
                 "valid_n": int(s.notna().sum()),
                 "missing_pct": round(float(s.isna().mean()) * 100, 1),
                 "mean": round(float(s.mean()), 3),
@@ -268,7 +268,7 @@ def build_student_feature_table(
                 "min": round(float(s.min()), 3),
                 "max": round(float(s.max()), 3),
                 "vif": np.nan, "collinearity_flag": "",
-                "regression_note": "仅供探索或高共线性备选；正式汇报优先使用上方 composite 维度",
+                "regression_note": "Exploratory / multicollinearity fallback; prefer named composites above for reporting",
             })
 
     # 6) 若用户选择携带问卷侧 demo_* 变量
@@ -279,12 +279,12 @@ def build_student_feature_table(
                 "feature_name": dc,
                 "category": "demo_from_survey",
                 "source_items": dc,
-                "scoring_rule": "问卷侧人口/名册分组",
+                "scoring_rule": "Survey-side demographic/roster grouping variable",
                 "valid_n": int(features[dc].notna().sum()),
                 "missing_pct": round(float(features[dc].isna().mean()) * 100, 1),
                 "mean": np.nan, "sd": np.nan, "min": np.nan, "max": np.nan,
                 "vif": np.nan, "collinearity_flag": "",
-                "regression_note": "若外部 Enrollment 表已有该字段，合并时注意去重",
+                "regression_note": "Avoid duplicating if already present in official Enrollment table",
             })
 
     # 7) 计算核心回归自变量的 VIF 共线性诊断（不含正交 PCA 得分，避免人为把 dim 与 pc 放一起制造共线性）
@@ -359,7 +359,7 @@ def run_build_student_features(p):
 
     # 严格保证每位学生仅占一行，防止横向 merge 时行倍增
     if not features[p.ID].is_unique:
-        raise ValueError(f"12.3 检测到重复学生主键 {p.ID}，已中止导出，避免下游 merge 行倍增。")
+        raise ValueError(f"Step 12.3 detected duplicate student IDs in {p.ID!r}; aborted to prevent row multiplication during merge.")
 
     sheets = {
         "Student_Features": features,

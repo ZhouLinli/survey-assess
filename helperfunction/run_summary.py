@@ -1,15 +1,16 @@
-"""执行日志（output/execution_log.md）、前置诊断影响标注与终端极简摘要引擎。
+"""Execution log (`output/execution_log.md`), diagnostic impact annotations, and concise terminal summary engine.
 
-核心设计：
-1. **所有 `data/*_prep.xlsx` 统一追加 `impact_if_ignored`（不处理的后果）与 `impact_if_fixed`（处理后的效果）两列**，
-   打开任意 Excel 诊断表都能直接评估是否需要处理。
-2. **每次 `survey run` 覆盖生成分层折叠的 `output/execution_log.md`**：
-   - 最顶端标注 Markdown 预览指引（VS Code `Cmd+Shift+V` / `Ctrl+Shift+V`）；
-   - 主视图只保留极简要点框架，详细“当前处理 / 解决步骤”与“不处理 vs. 处理后影响对比”逐层收纳在 `<details>` 折叠块内，零大段文字墙。
-3. **Bash 终端只打印 6–9 行极简高览**：总结做了什么、提示如何预览 `output/execution_log.md`、列出 Top 审阅项与建议下一步。
+Core design:
+1. All `data/*_prep.xlsx` diagnostic workbooks automatically append `impact_if_ignored` and `impact_if_fixed`
+   columns so analysts can triage issues directly inside Excel.
+2. Every `survey run` overwrites a layered, collapsible Markdown report at `output/execution_log.md`:
+   - Opens with a Markdown Preview tip (VS Code `Cmd + Shift + V` / `Ctrl + Shift + V`);
+   - Keeps the main view scannable while folding handling steps, fixes, and impact comparisons into `<details>` blocks.
+3. Terminal output stays concise (6-10 lines) with aligned `[DONE]` / `[LOG]` / `[REVIEW]` / `[NEXT]` tags.
 """
 from datetime import datetime
 import json
+import re
 from pathlib import Path
 import pandas as pd
 
@@ -19,80 +20,80 @@ PREP_REGISTRY = (
     {
         "filename": "1.1_0select_col_prep.xlsx",
         "stage": 1,
-        "label": "1.1 裁列、自动识别 ppid 与平台元数据剔除",
+        "label": "1.1 Column trimming, ppid auto-detection & metadata drops",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_1.1kept_col.py（RENAME / KEEP / EXCLUDE / PPID_VALUE_PATTERN）",
+        "edit_where": "src/0.setup/0_1.1kept_col.py (RENAME / KEEP / EXCLUDE / PPID_VALUE_PATTERN)",
     },
     {
         "filename": "1.2_0qualquan_prep.xlsx",
         "stage": 1,
-        "label": "1.2 定性（开放题/please specify）与定量分流",
+        "label": "1.2 Open-ended (qual / please specify) vs. quantitative split",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_1.2name_qual.py（QUAL_COLUMNS / QUANT_COLUMNS / QUAL_PATTERNS）",
+        "edit_where": "src/0.setup/0_1.2name_qual.py (QUAL_COLUMNS / QUANT_COLUMNS / QUAL_PATTERNS)",
     },
     {
         "filename": "1.3_0recode_prep.xlsx",
         "stage": 1,
-        "label": "1.3 重编码、自动去 NA 与计数题保护审计",
+        "label": "1.3 Recode rules, Auto-NA denominator audit & count-item guard",
         "sheet": "Column_Recode_Audit",
-        "edit_where": "src/0.setup/0_1.3recode_options.py（RECODE_MAP_FILE / RECODE_BY_QUESTION / RECODE_EXCLUDE / NA_KEEP_VALUES）或 local_overrides/recode_map.xlsx",
+        "edit_where": "src/0.setup/0_1.3recode_options.py (RECODE_MAP_FILE / RECODE_BY_QUESTION / RECODE_EXCLUDE / NA_KEEP_VALUES) or local_overrides/recode_map.xlsx",
     },
     {
         "filename": "1.4_0rename_col_prep.xlsx",
         "stage": 1,
-        "label": "1.4 清理后列名与重名题干冲突检查",
+        "label": "1.4 Cleaned question stems & duplicate stem collision check",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_1.3recode_options.py（COLUMN_RENAME）或 0_1.2name_qual.py（QUAL_COLUMNS）",
+        "edit_where": "src/0.setup/0_1.3recode_options.py (COLUMN_RENAME) or 0_1.2name_qual.py (QUAL_COLUMNS)",
     },
     {
         "filename": "2.1_1_0pop_prep.xlsx",
         "stage": 2,
-        "label": "2.1 名册动态列识别、PII 跳过与专业→学院覆盖",
+        "label": "2.1 Roster auto-detection, PII skip & major-to-school coverage",
         "sheet": "Pop_Diagnostics",
         "extra_sheets": ("Column_Auto_Detect", "Unmapped_Majors"),
-        "edit_where": "src/0.setup/0_2population.py（POP_FILE / POP_KEY / POP_RENAME / POP_COLUMNS / POP_VALUES）或 local_overrides/major_to_school.xlsx",
+        "edit_where": "src/0.setup/0_2population.py (POP_FILE / POP_KEY / POP_RENAME / POP_COLUMNS / POP_VALUES) or local_overrides/major_to_school.xlsx",
     },
     {
         "filename": "2.1_2_0merge_gp_prep.xlsx",
         "stage": 2,
-        "label": "2.1 名册主键合并率、浮点/前导零与冲突检查",
+        "label": "2.1 Roster join rate, float/leading-zero normalization & key conflicts",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_2population.py（POP_KEY / SURVEY_KEY / EMAIL_KEY / POP_RENAME）",
+        "edit_where": "src/0.setup/0_2population.py (POP_KEY / SURVEY_KEY / EMAIL_KEY / POP_RENAME)",
     },
     {
         "filename": "2.3_0crosstab_gp_prep.xlsx",
         "stage": 2,
-        "label": "2.3 问卷内分组候选推荐与 GROUP_COLUMNS 核查",
+        "label": "2.3 In-survey grouping candidates & GROUP_COLUMNS validation",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_2population.py（GROUP_COLUMNS / SKIP_QUESTIONS）",
+        "edit_where": "src/0.setup/0_2population.py (GROUP_COLUMNS / SKIP_QUESTIONS)",
     },
     {
         "filename": "3.0_0setup_prep.xlsx",
         "stage": 3,
-        "label": "3.0 MULTI / NUMERIC / ID 配置完整性检查",
+        "label": "3.0 MULTI / NUMERIC / ID integrity & deduplication audit",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_3.0setup_questions.py（MULTI / NUMERIC / DEDUP_KEEP）或 0_0filepath.py（ID）",
+        "edit_where": "src/0.setup/0_3.0setup_questions.py (MULTI / NUMERIC / DEDUP_KEEP) or 0_0filepath.py (ID)",
     },
     {
         "filename": "4.1_1_0history_prep.xlsx",
         "stage": 4,
-        "label": "4.1 历史源表格式、重复行与年份重叠检查",
+        "label": "4.1 Prior-year history layout, duplicate rows & year overlap check",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_4history.py（HISTORY_FILE / HISTORY_LAYOUT / HISTORY_RECENT_YEARS / HISTORY_EXCLUDE_YEARS）",
+        "edit_where": "src/0.setup/0_4history.py (HISTORY_FILE / HISTORY_LAYOUT / HISTORY_RECENT_YEARS / HISTORY_EXCLUDE_YEARS)",
     },
     {
         "filename": "4.1_2map_fullqa.xlsx",
         "stage": 4,
-        "label": "4.1 历史题干对齐、漏 Recode 与同年冲突审计",
+        "label": "4.1 Historical QA alignment, missed recodes & same-year collisions",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_4history.py（QA_MAP_FILE）或 0_1.3recode_options.py（RECODE_MAP_FILE）",
+        "edit_where": "src/0.setup/0_4history.py (QA_MAP_FILE) or 0_1.3recode_options.py (RECODE_MAP_FILE)",
     },
     {
         "filename": "7.1_0group_compare_prep.xlsx",
         "stage": 7,
-        "label": "7.1 分组显著性/实际差异配置命中与亚组有效人数",
+        "label": "7.1 Subgroup significance/practical config matches & unmasked N",
         "sheet": 0,
-        "edit_where": "src/0.setup/0_7tableau.py（TEST_GROUPS / PRACTICAL_GROUPS / GROUP_LABELS / INCLUDE_GROUPS / MASK_N）",
+        "edit_where": "src/0.setup/0_7tableau.py (TEST_GROUPS / PRACTICAL_GROUPS / GROUP_LABELS / INCLUDE_GROUPS / MASK_N)",
     },
 )
 
@@ -112,550 +113,668 @@ STEP_TO_PREP_FILES = {
     "7.tableau/7.1_1sigtest.py": ("7.1_0group_compare_prep.xlsx",),
 }
 
-# 全链路 11 份前置诊断表完整影响知识库（供 Excel impact_if_ignored / impact_if_fixed 与 execution_log.md 共用）
 ISSUE_PLAYBOOK = {
-    # --- Step 1.1 ---
     "ERROR: FIRST_QUESTION_MATCHED_": {
-        "title": "FIRST_QUESTION 未精确命中唯一原始列",
-        "current_handling": "Step 1.1 安全中止，尚未执行裁列。",
-        "if_ignored": "流水线在 Step 1.1 中断，无法继续后续所有步骤。",
-        "where_to_review": "`data/1.1_0select_col_prep.xlsx` 置顶 `ERROR` 行与 `output/0_raw_profile.csv`。",
-        "solution": ["打开 `src/0.setup/0_1.1kept_col.py`", "修正 `FIRST_QUESTION` 为精确唯一前缀（或设为 `None` 保留全列）", "重跑 `survey run --through 1`"],
-        "if_solved": "Step 1.1 精确裁出目标问卷题并继续后续清洗。",
+        "title": "FIRST_QUESTION did not match a single unique column",
+        "current_handling": "Step 1.1 halted safely before trimming any columns.",
+        "if_ignored": "Pipeline stops at Step 1.1 and cannot execute downstream stages.",
+        "where_to_review": "Top `ERROR` rows in `data/1.1_0select_col_prep.xlsx` and `output/0_raw_profile.csv`.",
+        "solution": [
+            "Open `src/0.setup/0_1.1kept_col.py`.",
+            "Set `FIRST_QUESTION` to a unique header prefix (or `None` to keep all columns).",
+            "Re-run `survey run --through 1`.",
+        ],
+        "if_solved": "Step 1.1 cleanly slices survey items and proceeds to quant/qual routing.",
     },
     "ERROR: DUPLICATE_AFTER_RENAME": {
-        "title": "Step 1.1 重命名后产生重复列名",
-        "current_handling": "Step 1.1 安全中止，避免后续列定位冲突。",
-        "if_ignored": "流水线在 Step 1.1 中断，无法继续。",
-        "where_to_review": "`data/1.1_0select_col_prep.xlsx` 置顶 `ERROR: DUPLICATE_AFTER_RENAME` 行。",
-        "solution": ["打开 `src/0.setup/0_1.1kept_col.py`", "检查 `RENAME`，确保没有两列同时映射到相同名称", "重跑 `survey run --through 1`"],
-        "if_solved": "所有输出列名唯一，顺利进入 Step 1.2 分流。",
+        "title": "Duplicate column names produced after Step 1.1 RENAME",
+        "current_handling": "Step 1.1 halted safely to prevent ambiguous column references.",
+        "if_ignored": "Pipeline stops at Step 1.1 and cannot continue.",
+        "where_to_review": "Top `ERROR: DUPLICATE_AFTER_RENAME` rows in `data/1.1_0select_col_prep.xlsx`.",
+        "solution": [
+            "Open `src/0.setup/0_1.1kept_col.py`.",
+            "Edit `RENAME` so no two raw columns map to the same output name.",
+            "Re-run `survey run --through 1`.",
+        ],
+        "if_solved": "All output columns are unique and proceed cleanly to Step 1.2.",
     },
     "ERROR: MISSING_KEEP_COL": {
-        "title": "KEEP 中配置的列名在原始表中不存在",
-        "current_handling": "Step 1.1 标红告警，该列不会被保留。",
-        "if_ignored": "你可能丢失本打算保留的 ID 或元数据列（若为主键会导致 Step 3 报错）。",
-        "where_to_review": "`data/1.1_0select_col_prep.xlsx` 置顶 `ERROR: MISSING_KEEP_COL` 行。",
-        "solution": ["对照 `output/0_raw_profile.csv` 核对原始表头", "修正 `src/0.setup/0_1.1kept_col.py` 的 `KEEP`"],
-        "if_solved": "所需 ID/元数据列准确保留进入后续步骤。",
+        "title": "Column listed in KEEP not found in raw export",
+        "current_handling": "Flagged as an error in `1.1_0select_col_prep.xlsx`; the missing column will not be retained.",
+        "if_ignored": "Intended ID or metadata columns may be dropped (blocking Stage 3 if it is the respondent key).",
+        "where_to_review": "Top `ERROR: MISSING_KEEP_COL` rows in `data/1.1_0select_col_prep.xlsx`.",
+        "solution": [
+            "Check exact raw headers in `output/0_raw_profile.csv`.",
+            "Fix or remove the unmatched column name in `KEEP` (`src/0.setup/0_1.1kept_col.py`).",
+        ],
+        "if_solved": "Required ID and metadata columns are preserved accurately.",
     },
     "ERROR: MISSING_EXCLUDE_COL": {
-        "title": "EXCLUDE 中配置的列名在原始表中不存在",
-        "current_handling": "该配置项未命中任何列，实际未起剔除作用。",
-        "if_ignored": "原本想剔除的列（因拼写偏差）可能仍残留在定量表并被当成问卷题出图。",
-        "where_to_review": "`data/1.1_0select_col_prep.xlsx` 的 `ERROR: MISSING_EXCLUDE_COL` 行。",
-        "solution": ["打开 `src/0.setup/0_1.1kept_col.py`", "按 `suggestion` 修正或删去无效的 `EXCLUDE` 列名"],
-        "if_solved": "无效列准确剔除，问卷题表干净无杂项。",
+        "title": "Column listed in EXCLUDE not found in raw export",
+        "current_handling": "The typo matched nothing, so the intended column was not excluded.",
+        "if_ignored": "An unintended metadata column may remain in the quantitative dataset and appear in charts.",
+        "where_to_review": "`ERROR: MISSING_EXCLUDE_COL` rows in `data/1.1_0select_col_prep.xlsx`.",
+        "solution": [
+            "Open `src/0.setup/0_1.1kept_col.py`.",
+            "Update or remove the unmatched entry in `EXCLUDE` following the `suggestion` column.",
+        ],
+        "if_solved": "Non-survey columns are cleanly excluded from downstream reporting.",
     },
     "WARN: ID_NOT_PRESENT_AFTER_1.1": {
-        "title": "Step 1.1 结束后缺少主键 ID 列",
-        "current_handling": "Step 1.1 虽继续执行，但输出表中缺少 `0_0filepath.py` 指定的 `ID` 列。",
-        "if_ignored": "运行到 Step 3.0_3 去重时必然报错中断，且无法按 `ppid` 合并名册。",
-        "where_to_review": "`data/1.1_0select_col_prep.xlsx` 的 `WARN: ID_NOT_PRESENT_AFTER_1.1` 行。",
-        "solution": ["打开 `src/0.setup/0_1.1kept_col.py`", "在 `RENAME` 将实际主键列映射为 `'ppid'`（或调整 `PPID_VALUE_PATTERN`）"],
-        "if_solved": "主键贯通全流程，支持名册合并、去重与 Step 12 回归。",
+        "title": "Primary respondent ID column missing after Step 1.1",
+        "current_handling": "Step 1.1 finished, but the `ID` configured in `0_0filepath.py` is absent from the output.",
+        "if_ignored": "Step 3.0_3 deduplication will fail and roster merging on `ppid` will not work.",
+        "where_to_review": "`WARN: ID_NOT_PRESENT_AFTER_1.1` row in `data/1.1_0select_col_prep.xlsx`.",
+        "solution": [
+            "Open `src/0.setup/0_1.1kept_col.py`.",
+            "Map the raw respondent ID header to `'ppid'` in `RENAME` (or customize `PPID_VALUE_PATTERN`).",
+        ],
+        "if_solved": "Primary key flows through roster merges, deduplication, and Stage 12 regression prep.",
     },
     "WARN: CANDIDATE_DROP_META": {
-        "title": "疑似平台元数据/辅助列尚未剔除",
-        "current_handling": "当前保留该列并流入后续定量分析，会被当作普通问卷题统计和出图。",
-        "if_ignored": "若属系统时间/链接/设备等无分析价值字段，报告和图册中会多出无意义图表。",
-        "where_to_review": "`data/1.1_0select_col_prep.xlsx` 的 `WARN: CANDIDATE_DROP_META` 行。",
-        "solution": ["确认无分析价值后，打开 `src/0.setup/0_1.1kept_col.py`", "将列名加入 `EXCLUDE = [...]` 并重跑"],
-        "if_solved": "产出表与图册只保留真正的调研问题。",
+        "title": "Potential platform metadata column retained",
+        "current_handling": "Column is currently kept and will be tabulated and charted like a survey question.",
+        "if_ignored": "System timestamps, URLs, or collector fields may clutter tables and chartbooks.",
+        "where_to_review": "`WARN: CANDIDATE_DROP_META` rows in `data/1.1_0select_col_prep.xlsx`.",
+        "solution": [
+            "Confirm the column has no analytical value, then open `src/0.setup/0_1.1kept_col.py`.",
+            "Add the column name to `EXCLUDE = [...]` and re-run.",
+        ],
+        "if_solved": "Outputs and chartbooks contain only substantive survey items.",
     },
-    # --- Step 1.2 ---
     "WARN: HIGH_CARDINALITY_QUAN": {
-        "title": "定量表中存在高基数文本列（疑似开放题）",
-        "current_handling": "暂留在定量表 `1.2quan.csv`，会被当作多分类单选题展开成数十条选项行。",
-        "if_ignored": "若实为开放填空题，图表会被零散长句撑爆；若实为固定下拉项（如专业列表）可忽略。",
-        "where_to_review": "`data/1.2_0qualquan_prep.xlsx` 查看 `sample_values` 与 `unique_n`。",
-        "solution": ["如确为开放题，打开 `src/0.setup/0_1.2name_qual.py`", "将其加入 `QUAL_COLUMNS = [...]` 后重跑"],
-        "if_solved": "自由文本安全归入 `data/1.2qual.csv`，定量图表保持简洁。",
+        "title": "High-cardinality text column kept in quantitative table",
+        "current_handling": "Column stays in `data/1.2quan.csv` and will be tabulated as a multi-category closed item.",
+        "if_ignored": "If it is actually free-text, charts will expand into dozens of sparse text bars; safe to ignore for fixed dropdowns (e.g., majors).",
+        "where_to_review": "`sample_values` and `unique_n` in `data/1.2_0qualquan_prep.xlsx`.",
+        "solution": [
+            "If open-ended, open `src/0.setup/0_1.2name_qual.py`.",
+            "Add the column name to `QUAL_COLUMNS = [...]` and re-run.",
+        ],
+        "if_solved": "Free-text responses route cleanly to `data/1.2qual.csv` while keeping quantitative charts clean.",
     },
     "INFO: AUTO_QUAL": {
-        "title": "已自动分流至开放题表（1.2qual.csv）",
-        "current_handling": "该列已移出定量统计表，仅保存在 `data/1.2qual.csv` 供质性阅读。",
-        "if_ignored": "对真正开放题或 `Please specify` 填写项完全正确，无需处理；仅当误判定量选择题时才需干预。",
-        "where_to_review": "`data/1.2_0qualquan_prep.xlsx` 的 `INFO: AUTO_QUAL` 行。",
-        "solution": ["如误将某定量选择题归入开放题，将其加入 `src/0.setup/0_1.2name_qual.py` 的 `QUANT_COLUMNS`"],
-        "if_solved": "该列将恢复参与定量百分比计算与出图。",
-    },
-    # --- Step 1.3 ---
-    "ERROR: PARTIAL_BINARY_RECODE": {
-        "title": "半残二元重编码（同题混杂二元标签与漏网原始选项）",
-        "current_handling": "流水线继续运行，但同题混杂已折叠标签（如 `Yes`/`No`）与未折叠原文，Step 3.5 只过滤 `No` 会导致比例口径错乱。",
-        "if_ignored": "该题图表与 Tableau 百分比口径不一致，极易导致汇报解读错误。",
-        "where_to_review": "`data/1.3_0recode_prep.xlsx` → `[Column_Recode_Audit]`（并已生成 `data/1.3_0ai_recode_prompt.txt`）。",
+        "title": "Column auto-routed to open-ended comments (`1.2qual.csv`)",
+        "current_handling": "Excluded from quantitative percentages and saved only in `data/1.2qual.csv`.",
+        "if_ignored": "Expected behavior for open-ended and `Please specify` columns; intervene only if a closed item was misrouted.",
+        "where_to_review": "`INFO: AUTO_QUAL` rows in `data/1.2_0qualquan_prep.xlsx`.",
         "solution": [
-            "将 `data/1.3_0ai_recode_prompt.txt` 传给 AI 下载 `recode_patch.xlsx`",
-            "放入 `data/` 并设 `RECODE_MAP_FILE = 'recode_patch.xlsx'`（或把通用规则写入 `local_overrides/recode_map.xlsx` 永久生效）",
-            "若刻意保留原多级分布，将该列加入 `0_1.3recode_options.py` 的 `RECODE_EXCLUDE`",
+            "If a quantitative item was misclassified, add it to `QUANT_COLUMNS` in `src/0.setup/0_1.2name_qual.py`.",
         ],
-        "if_solved": "该题选项口径完全统一，正向占比或完整多级分布准确无歧义。",
+        "if_solved": "Item returns to quantitative tabulation and charting.",
+    },
+    "ERROR: PARTIAL_BINARY_RECODE": {
+        "title": "Incomplete binary recode (mixed collapsed labels and raw options)",
+        "current_handling": "Pipeline continues, but the column mixes collapsed labels (e.g., `Yes`/`No`) with unrecoded text; Step 3.5 filtering only `No` will distort rates.",
+        "if_ignored": "Charts and Tableau percentages for this item will have inconsistent denominators and misleading labels.",
+        "where_to_review": "`data/1.3_0recode_prep.xlsx` (`Column_Recode_Audit` sheet) and `data/1.3_0ai_recode_prompt.txt`.",
+        "solution": [
+            "Upload `data/1.3_0ai_recode_prompt.txt` to an AI assistant to generate `recode_patch.xlsx`.",
+            "Place it in `data/` and set `RECODE_MAP_FILE = 'recode_patch.xlsx'` (or add reusable rules to `local_overrides/recode_map.xlsx`).",
+            "Or, to preserve the full uncollapsed scale, add the column to `RECODE_EXCLUDE` in `src/0.setup/0_1.3recode_options.py`.",
+        ],
+        "if_solved": "All response options align cleanly for accurate top-box or full-scale reporting.",
     },
     "WARN: UNCOLLAPSED_SCALE": {
-        "title": "检测到尚未折叠的序数/态度量表",
-        "current_handling": "当前保留该题完整多级选项，Step 3–8 按多级堆叠/并列图展示。",
-        "if_ignored": "若希望展示多级量表则没问题；若往年按二元口径发布，则与历史趋势口径不对齐。",
-        "where_to_review": "`data/1.3_0recode_prep.xlsx` → `[Column_Recode_Audit]`。",
+        "title": "Uncollapsed ordinal / attitude scale detected",
+        "current_handling": "Full multi-level options are retained and plotted as stacked or multi-bar charts.",
+        "if_ignored": "Fine if you want the full multi-level distribution; will misalign with prior years if historical data used binary top-box labels.",
+        "where_to_review": "`data/1.3_0recode_prep.xlsx` (`Column_Recode_Audit` sheet).",
         "solution": [
-            "需折叠为二元：用 `data/1.3_0ai_recode_prompt.txt` 生成 `recode_patch.xlsx` 或更新 `local_overrides/recode_map.xlsx`",
-            "刻意保留多级：加入 `src/0.setup/0_1.3recode_options.py` 的 `RECODE_EXCLUDE`",
+            "To collapse to binary: use `data/1.3_0ai_recode_prompt.txt` to build `recode_patch.xlsx` or update `local_overrides/recode_map.xlsx`.",
+            "To intentionally keep multi-level options: add the column to `RECODE_EXCLUDE` in `src/0.setup/0_1.3recode_options.py`.",
         ],
-        "if_solved": "明确锁定该题统计口径，并消除历史趋势口径冲突。",
+        "if_solved": "Locks in the intended reporting scale and prevents Stage 4 historical mismatches.",
     },
-    # --- Step 1.4 ---
     "ERROR: DUPLICATE_NEW_NAME": {
-        "title": "Step 1.4 清理列名后产生重名题干",
-        "current_handling": "Step 1.4 安全中止，防止重名题干互相覆盖。",
-        "if_ignored": "流水线在 Step 1.4 中断，无法进入 Step 2–8。",
-        "where_to_review": "`data/1.4_0rename_col_prep.xlsx` 置顶 `ERROR: DUPLICATE_NEW_NAME` 行。",
-        "solution": ["打开 `src/0.setup/0_1.3recode_options.py` 配置 `COLUMN_RENAME` 区分重名列（或将开放题移入 `0_1.2name_qual.py` 的 `QUAL_COLUMNS`）"],
-        "if_solved": "每道定量题具备唯一清晰题干，顺利进入后续步骤。",
+        "title": "Duplicate cleaned question stems in Step 1.4",
+        "current_handling": "Step 1.4 halted safely to prevent duplicate question stems from overwriting each other.",
+        "if_ignored": "Pipeline stops at Step 1.4 and cannot proceed to Stages 2-8.",
+        "where_to_review": "Top `ERROR: DUPLICATE_NEW_NAME` rows in `data/1.4_0rename_col_prep.xlsx`.",
+        "solution": [
+            "Add distinct names in `COLUMN_RENAME` (`src/0.setup/0_1.3recode_options.py`), or route write-in columns to `QUAL_COLUMNS` (`src/0.setup/0_1.2name_qual.py`).",
+        ],
+        "if_solved": "Every quantitative item has a unique, clean stem for downstream reporting.",
     },
     "ERROR: EMPTY_NEW_NAME": {
-        "title": "Step 1.4 清理后产生空列名",
-        "current_handling": "Step 1.4 安全中止，防止空表头流入分析。",
-        "if_ignored": "流水线在 Step 1.4 中断。",
-        "where_to_review": "`data/1.4_0rename_col_prep.xlsx` 的 `ERROR: EMPTY_NEW_NAME` 行。",
-        "solution": ["在 `src/0.setup/0_1.3recode_options.py` 的 `COLUMN_RENAME` 给该列起明确短名，或在 `0_1.1kept_col.py` 排除"],
-        "if_solved": "列名为可读短题干，不再触发空列名异常。",
+        "title": "Empty column name after Step 1.4 cleanup",
+        "current_handling": "Step 1.4 halted safely to prevent blank headers.",
+        "if_ignored": "Pipeline stops at Step 1.4.",
+        "where_to_review": "`ERROR: EMPTY_NEW_NAME` rows in `data/1.4_0rename_col_prep.xlsx`.",
+        "solution": [
+            "Assign a clear name in `COLUMN_RENAME` (`src/0.setup/0_1.3recode_options.py`), or exclude the column in `src/0.setup/0_1.1kept_col.py`.",
+        ],
+        "if_solved": "Column gets a readable header and passes Step 1.4 cleanly.",
     },
     "WARN: LONG_NEW_NAME": {
-        "title": "清理后题干超过 120 字符",
-        "current_handling": "保留完整长题干继续分析，出图时自动换行并按 75 字符截断文件名。",
-        "if_ignored": "功能完全不受影响，仅图表标题可能较长、略占版面。",
-        "where_to_review": "`data/1.4_0rename_col_prep.xlsx` 的 `WARN: LONG_NEW_NAME` 行。",
-        "solution": ["可选：在 `0_1.3recode_options.py` 的 `COLUMN_RENAME` 或 `0_6.2renameRegp_Q.py` 的 `QUESTION_PATTERNS` 中精简题干"],
-        "if_solved": "图表与 Tableau 标题更简洁美观。",
-    },
-    # --- Step 2.1_1 ---
-    "WARN: UNMAPPED_MAJORS": {
-        "title": "名册存在未映射至学院（School）的专业",
-        "current_handling": "流水线已跑通；未映射学生在 `demo_school` 记为缺失（`NA`），仍完整计入 `Overall`/`Year` 及其他分组，但不计入 `School / College` 亚组分母与显著性检验。",
-        "if_ignored": "`School / College` 样本量偏小且偏向已覆盖学院；若某学院因漏映射跌破 `MASK_N`（5）会被隐私掩码隐藏。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Unmapped_Majors]`（按学生数降序，前两列为 `curriculum` 与猜测 `guessed_school`）。",
+        "title": "Cleaned question stem exceeds 120 characters",
+        "current_handling": "Full stem is preserved; charts auto-wrap titles and truncate filenames at 75 characters.",
+        "if_ignored": "No functional impact; chart titles may simply wrap onto multiple lines.",
+        "where_to_review": "`WARN: LONG_NEW_NAME` rows in `data/1.4_0rename_col_prep.xlsx`.",
         "solution": [
-            "打开 `[Unmapped_Majors]` 核对或修改 `guessed_school`",
-            "复制前两列粘贴到 `local_overrides/major_to_school.xlsx`（本机全项目永久复用）或 `helperfunction/0.setup/major_to_school.csv`",
-            "重跑 `survey run --through 3` 直至覆盖率 100%",
+            "Optional: shorten display stems via `COLUMN_RENAME` (`0_1.3recode_options.py`) or `QUESTION_PATTERNS` (`0_6.2renameRegp_Q.py`).",
         ],
-        "if_solved": "`School / College` 覆盖率达 100%、亚组检验更稳健，且后续所有项目自动复用。",
+        "if_solved": "Produces tighter, cleaner chart titles and Tableau labels.",
+    },
+    "WARN: UNMAPPED_MAJORS": {
+        "title": "Unmapped majors in school lookup",
+        "current_handling": "Students with unmapped majors are kept in `Overall`/`Year` and other groups, but coded `NA` under `demo_school` (excluded from `School / College` denominators and tests).",
+        "if_ignored": "`School / College` subgroup N is understated and biased toward mapped schools; smaller divisions may drop below `MASK_N` (5) and get masked.",
+        "where_to_review": "`Unmapped_Majors` sheet in `data/2.1_1_0pop_prep.xlsx` (sorted by student count, with `curriculum` and `guessed_school` as the first two columns).",
+        "solution": [
+            "Open `data/2.1_1_0pop_prep.xlsx` (`Unmapped_Majors` sheet) and verify `guessed_school`.",
+            "Copy the first two columns into `local_overrides/major_to_school.xlsx` (persistent across all local projects) or `helperfunction/0.setup/major_to_school.csv`.",
+            "Re-run `survey run --through 3` until coverage reaches 100%.",
+        ],
+        "if_solved": "Restores 100% `School / College` coverage, stabilizes subgroup tests, and auto-applies to future surveys.",
     },
     "ERROR: DUPLICATE_POP_COLUMN": {
-        "title": "名册存在重名列（导致分组/映射冲突）",
-        "current_handling": "Step 2.1 安全中止并已落盘诊断表，防止产生二维重名列报错。",
-        "if_ignored": "无法继续执行 Step 2 及后续步骤。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Pop_Diagnostics]` 与 `[Column_Auto_Detect]` 置顶 `ERROR` 行。",
-        "solution": ["确认哪几列改名后重名", "删改原始名册重复表头，或在 `src/0.setup/0_2population.py` 的 `POP_RENAME` 仅保留 1 列映射为该名后重跑"],
-        "if_solved": "名册列名唯一无冲突，自动完成专业映射与名册合并。",
+        "title": "Duplicate column names in roster",
+        "current_handling": "Step 2.1 halted safely after writing diagnostics to avoid 2D duplicate-column pandas errors.",
+        "if_ignored": "Pipeline stops at Step 2.1 and cannot merge roster demographics.",
+        "where_to_review": "Top `ERROR` rows in `data/2.1_1_0pop_prep.xlsx` (`Pop_Diagnostics` & `Column_Auto_Detect`).",
+        "solution": [
+            "Identify which columns collide under the same renamed header.",
+            "Deduplicate raw roster headers or map only one column to that name in `POP_RENAME` (`src/0.setup/0_2population.py`), then re-run.",
+        ],
+        "if_solved": "Eliminates column collisions so major lookup and roster merging proceed cleanly.",
     },
     "ERROR: MULTIPLE_AUTO_POP_FILES": {
-        "title": "data/ 下检测到多个疑似名册文件",
-        "current_handling": "Step 2.1 拒绝盲猜并安全中止。",
-        "if_ignored": "无法自动选择名册，流水线在 Step 2.1 中断。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Pop_Diagnostics]`。",
-        "solution": ["在 `src/0.setup/0_2population.py` 将 `POP_FILE` 设为明确文件名（或移走多余旧名册）后重跑"],
-        "if_solved": "锁定唯一准确名册文件，恢复自动识别合并。",
+        "title": "Multiple candidate roster files found in `data/`",
+        "current_handling": "Step 2.1 refused to guess and halted safely.",
+        "if_ignored": "Pipeline stops at Step 2.1.",
+        "where_to_review": "`Pop_Diagnostics` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Set `POP_FILE` to the exact filename in `src/0.setup/0_2population.py` (or remove old roster files from `data/`), then re-run.",
+        ],
+        "if_solved": "Locks onto the single intended roster file and resumes auto-detection.",
     },
     "ERROR: MISSING_POP_KEY": {
-        "title": "名册中找不到合并主键 POP_KEY",
-        "current_handling": "Step 2.1 安全中止，未能合并名册。",
-        "if_ignored": "无法关联学生背景信息，流水线在 Step 2.1 中断。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Column_Auto_Detect]` 查看名册真实表头。",
-        "solution": ["在 `src/0.setup/0_2population.py` 的 `POP_RENAME` 把主键列改名为 `'ppid'`（或修改 `POP_KEY`）后重跑"],
-        "if_solved": "主键对齐成功，顺利合并名册人口字段。",
+        "title": "Roster merge key `POP_KEY` not found",
+        "current_handling": "Step 2.1 halted safely before merging.",
+        "if_ignored": "Pipeline stops at Step 2.1 and cannot attach institutional demographics.",
+        "where_to_review": "`Column_Auto_Detect` sheet in `data/2.1_1_0pop_prep.xlsx` for exact roster headers.",
+        "solution": [
+            "Map the roster ID column to `'ppid'` in `POP_RENAME` (or update `POP_KEY`) in `src/0.setup/0_2population.py`, then re-run.",
+        ],
+        "if_solved": "Aligns roster primary key so student demographics merge cleanly.",
     },
     "ERROR: POP_KEY_IN_POP_COLUMNS": {
-        "title": "误将主键列写入 POP_COLUMNS",
-        "current_handling": "Step 2.1 安全中止，阻止把唯一学生编号拆成成百上千个人口分组。",
-        "if_ignored": "流水线在 Step 2.1 中断。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Pop_Diagnostics]`。",
-        "solution": ["打开 `src/0.setup/0_2population.py`，从 `POP_COLUMNS` 中移除主键列（如 `'ppid'`）"],
-        "if_solved": "仅按有意义的人口分类生成分组图册与检验。",
+        "title": "Primary key `POP_KEY` mistakenly included in `POP_COLUMNS`",
+        "current_handling": "Step 2.1 halted safely to prevent creating hundreds of single-student demographic groups.",
+        "if_ignored": "Pipeline stops at Step 2.1.",
+        "where_to_review": "`Pop_Diagnostics` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Open `src/0.setup/0_2population.py` and remove the ID key (e.g., `'ppid'`) from `POP_COLUMNS`.",
+        ],
+        "if_solved": "Generates subgroup breakouts only for meaningful demographic dimensions.",
     },
     "ERROR: MISSING_POP_COLUMN": {
-        "title": "POP_COLUMNS 中配置的列在名册中不存在",
-        "current_handling": "Step 2.1 安全中止并给出相近列提示。",
-        "if_ignored": "流水线在 Step 2.1 中断。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Pop_Diagnostics]` 与 `[Column_Auto_Detect]`。",
-        "solution": ["对照 `[Column_Auto_Detect]` 的 `renamed_to` 列，修正 `src/0.setup/0_2population.py` 的 `POP_COLUMNS` 或 `POP_RENAME`"],
-        "if_solved": "所有人口分组列准确并入问卷表。",
+        "title": "Column listed in `POP_COLUMNS` not found in roster",
+        "current_handling": "Step 2.1 halted safely with closest header suggestions.",
+        "if_ignored": "Pipeline stops at Step 2.1.",
+        "where_to_review": "`Pop_Diagnostics` and `Column_Auto_Detect` sheets in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Check `renamed_to` in `Column_Auto_Detect` and update `POP_COLUMNS` or `POP_RENAME` in `src/0.setup/0_2population.py`.",
+        ],
+        "if_solved": "All requested roster demographic columns merge cleanly.",
     },
     "ERROR: INVALID_LOOKUP_FILE": {
-        "title": "专业→学院对照表格式不合法",
-        "current_handling": "Step 2.1 安全中止。",
-        "if_ignored": "无法映射 `school`，流水线在 Step 2.1 中断。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Pop_Diagnostics]`。",
-        "solution": ["确认 `LOOKUP_FILE` 至少包含 `curriculum` 与 `school` 两列且无多余空表头行"],
-        "if_solved": "专业对照表正常加载，自动映射 `demo_school`。",
+        "title": "Invalid major-to-school lookup file format",
+        "current_handling": "Step 2.1 halted safely.",
+        "if_ignored": "Cannot map `demo_school`; pipeline stops at Step 2.1.",
+        "where_to_review": "`Pop_Diagnostics` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Verify `LOOKUP_FILE` has at least `curriculum` and `school` columns with no extra blank header rows.",
+        ],
+        "if_solved": "Lookup table loads cleanly and populates `demo_school`.",
     },
     "ERROR: MISSING_LOOKUP_KEY": {
-        "title": "名册中找不到专业对照键 LOOKUP_KEY",
-        "current_handling": "Step 2.1 安全中止。",
-        "if_ignored": "无法关联 `LOOKUP_FILE`，流水线在 Step 2.1 中断。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Column_Auto_Detect]`。",
-        "solution": ["在 `0_2population.py` 的 `POP_RENAME` 将专业列改名为 `curriculum`（或调整 `LOOKUP_KEY`）"],
-        "if_solved": "专业顺利映射至学院 `demo_school`。",
+        "title": "Major lookup key `LOOKUP_KEY` not found in roster",
+        "current_handling": "Step 2.1 halted safely.",
+        "if_ignored": "Cannot join `LOOKUP_FILE`; pipeline stops at Step 2.1.",
+        "where_to_review": "`Column_Auto_Detect` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Map the major column to `curriculum` in `POP_RENAME` (or update `LOOKUP_KEY`) in `src/0.setup/0_2population.py`.",
+        ],
+        "if_solved": "Maps student majors to `demo_school` cleanly.",
     },
     "ERROR: POP_DERIVED_FAILED": {
-        "title": "自定义派生函数 POP_DERIVED 执行失败",
-        "current_handling": "Step 2.1 捕获异常并安全中止。",
-        "if_ignored": "无法生成派生分组列，流水线中断。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Pop_Diagnostics]`。",
-        "solution": ["核对 `0_2population.py` 中 `POP_DERIVED` 引用的列名是否与 `[Column_Auto_Detect]` 一致"],
-        "if_solved": "自定义派生分组正常生成并进入对比分析。",
+        "title": "Custom `POP_DERIVED` transformation raised an error",
+        "current_handling": "Step 2.1 caught the exception and halted safely.",
+        "if_ignored": "Derived demographic groups cannot be built; pipeline stops.",
+        "where_to_review": "`Pop_Diagnostics` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Verify columns referenced in `POP_DERIVED` (`src/0.setup/0_2population.py`) match `renamed_to` in `Column_Auto_Detect`.",
+        ],
+        "if_solved": "Derived demographic groups compute cleanly and enter subgroup comparisons.",
     },
     "INFO: DUPLICATE_SEMANTIC_SKIPPED": {
-        "title": "已跳过同义重复名册列以防撞车",
-        "current_handling": "系统仅自动采用优先级更高的一列（如优先用 `Curriculum` 而保留 `Major` 原名），不纳入重复分组。",
-        "if_ignored": "默认保留的列通常就是最规范的字段，无需修改。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Column_Auto_Detect]`。",
-        "solution": ["若更想用被跳过的那一列，在 `0_2population.py` 显式配置 `POP_RENAME` 指定该列"],
-        "if_solved": "按你偏好的名册列口径生成人口分组。",
+        "title": "Redundant semantic roster column skipped to avoid collision",
+        "current_handling": "Kept the higher-priority column (e.g., `Curriculum` over `Major`) and left the duplicate unrenamed.",
+        "if_ignored": "Usually optimal; no action required unless you prefer the skipped column.",
+        "where_to_review": "`Column_Auto_Detect` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "To prefer the skipped column instead, map it explicitly in `POP_RENAME` (`src/0.setup/0_2population.py`).",
+        ],
+        "if_solved": "Uses your preferred roster source column for that demographic dimension.",
     },
     "INFO: NOT_SELECTED": {
-        "title": "名册中未自动纳入分组的其他列",
-        "current_handling": "系统未自动并入该列，保持分析维度精简可控。",
-        "if_ignored": "不影响任何现有分析；仅当需要按该列对比时才需手动加入。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Column_Auto_Detect]`。",
-        "solution": ["如需新增该分组，在 `0_2population.py` 的 `POP_RENAME` / `POP_COLUMNS` 显式加入"],
-        "if_solved": "自动为该新维度生成交叉占比、显著性检验与 `siggroup` 图。",
+        "title": "Additional roster columns not auto-selected as groups",
+        "current_handling": "Left out of `demo_*` breakouts to keep reporting dimensions focused.",
+        "if_ignored": "No impact on existing analyses; add manually only if you want breakouts by that field.",
+        "where_to_review": "`Column_Auto_Detect` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "To add a column as a grouping dimension, include it in `POP_RENAME` and `POP_COLUMNS` (`src/0.setup/0_2population.py`).",
+        ],
+        "if_solved": "Generates subgroup percentages, significance tests, and `siggroup` charts for the added field.",
     },
-    # --- Step 2.1_2 ---
     "ERROR: MISSING_SURVEY_KEY": {
-        "title": "问卷中找不到合并主键 SURVEY_KEY",
-        "current_handling": "Step 2.1_2 安全中止，未执行合并。",
-        "if_ignored": "无法关联名册，流水线在 Step 2.1_2 中断。",
-        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` 与 `data/1.5clear_q.csv` 表头。",
-        "solution": ["在 `src/0.setup/0_2population.py` 将 `SURVEY_KEY` 改为 `1.5clear_q.csv` 中的实际主键名（通常为 `'ppid'`）"],
-        "if_solved": "问卷与名册按主键顺利左连接。",
+        "title": "Survey join key `SURVEY_KEY` not found",
+        "current_handling": "Step 2.1_2 halted safely before merging.",
+        "if_ignored": "Cannot join roster; pipeline stops at Step 2.1_2.",
+        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` and headers of `data/1.5clear_q.csv`.",
+        "solution": [
+            "Set `SURVEY_KEY` in `src/0.setup/0_2population.py` to the exact cleaned ID column in `data/1.5clear_q.csv` (usually `'ppid'`).",
+        ],
+        "if_solved": "Survey responses left-join cleanly onto the institutional roster.",
     },
     "ERROR: COLUMN_OVERLAP": {
-        "title": "名册分析列与问卷列名重名",
-        "current_handling": "Step 2.1_2 安全中止，防止覆盖原问卷列。",
-        "if_ignored": "流水线在 Step 2.1_2 中断。",
-        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` 的 `ERROR: COLUMN_OVERLAP` 行。",
-        "solution": ["在 `0_2population.py` 的 `POP_RENAME` 给冲突名册列改名并同步更新 `POP_COLUMNS`"],
-        "if_solved": "消除列名冲突，安全并入 `demo_*` 字段。",
+        "title": "Roster column name collides with a survey column",
+        "current_handling": "Step 2.1_2 halted safely to prevent overwriting a survey question.",
+        "if_ignored": "Pipeline stops at Step 2.1_2.",
+        "where_to_review": "`ERROR: COLUMN_OVERLAP` row in `data/2.1_2_0merge_gp_prep.xlsx`.",
+        "solution": [
+            "Rename the colliding roster column in `POP_RENAME` and update `POP_COLUMNS` in `src/0.setup/0_2population.py`.",
+        ],
+        "if_solved": "Eliminates header conflict and merges `demo_*` columns cleanly.",
     },
     "ERROR: DUPLICATE_ROSTER_KEY": {
-        "title": "名册存在重复主键",
-        "current_handling": "Step 2.1_2 安全中止，阻止 `many_to_one` 合并导致答卷行数倍增。",
-        "if_ignored": "流水线在 Step 2.1_2 中断（若强行合并会严重扭曲样本量与百分比）。",
-        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` 的 `roster_key_uniqueness` 行（含重复键样例）。",
-        "solution": ["查清是一人多专业重复行还是同名冲突，对名册按主键去重后重跑（或关闭 `EMAIL_KEY`）"],
-        "if_solved": "严格满足 `many_to_one` 左连接，每名受访者仅保留 1 行。",
+        "title": "Duplicate primary keys found in roster",
+        "current_handling": "Step 2.1_2 halted safely to prevent a `many_to_one` merge from multiplying survey rows.",
+        "if_ignored": "Pipeline stops at Step 2.1_2 (forcing the join would inflate N and corrupt percentages).",
+        "where_to_review": "`roster_key_uniqueness` row in `data/2.1_2_0merge_gp_prep.xlsx` (includes sample duplicate keys).",
+        "solution": [
+            "Deduplicate the roster to one row per student key (or disable `EMAIL_KEY` if local-part prefixes collide), then re-run.",
+        ],
+        "if_solved": "Enforces a strict `many_to_one` left join with one row per respondent.",
     },
     "WARN: LEADING_ZERO_MISMATCH": {
-        "title": "问卷与名册纯数字 ppid 前导零位数不一致",
-        "current_handling": "左连接已保留全部答卷，但位数不一致的受访者未能匹配，其所有 `demo_*` 人口字段记为 `NA`。",
-        "if_ignored": "大量受访者在人口分组对比中被丢弃，导致分组有效 N 偏低与覆盖偏差。",
-        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` 的 `key_format_normalization` 行。",
-        "solution": ["将问卷与名册两侧纯数字 `ppid` 统一补齐相同位数（以文本格式导出），保存后重跑 `--through 3`"],
-        "if_solved": "名册匹配率跃升（通常接近 100%），各人口分组样本完整。",
+        "title": "Leading-zero length mismatch between survey and roster numeric IDs",
+        "current_handling": "Left join kept all respondents, but IDs with mismatched zero-padding failed to match and have `NA` for all `demo_*` fields.",
+        "if_ignored": "Many respondents are dropped from demographic comparisons, lowering subgroup N and introducing coverage bias.",
+        "where_to_review": "`key_format_normalization` row in `data/2.1_2_0merge_gp_prep.xlsx`.",
+        "solution": [
+            "Zero-pad numeric `ppid` values consistently as text in both survey and roster files, save, and re-run `survey run --through 3`.",
+        ],
+        "if_solved": "Restores near-100% roster match rates and complete demographic subgroup counts.",
     },
     "WARN: LOW_MATCH_RATE": {
-        "title": "问卷与名册匹配率低于 70%",
-        "current_handling": "左连接保留全部答卷，未匹配行的 `demo_*` 全部记为 `NA`，不计入人口分组分母。",
-        "if_ignored": "人口分组仅覆盖少数已匹配人群，结论代表性严重不足。",
-        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` 的 `survey_roster_match_rate` 行（含未匹配样例）。",
-        "solution": ["对照未匹配样例检查 `SURVEY_KEY` / `POP_KEY` / `EMAIL_KEY` 与名册人群范围，修正后重跑"],
-        "if_solved": "匹配率恢复至正常高水平，分组对比准确可靠。",
+        "title": "Survey-to-roster match rate below 70%",
+        "current_handling": "Left join retained all survey rows; unmatched rows have `NA` for `demo_*` and are excluded from demographic denominators.",
+        "if_ignored": "Demographic breakouts cover only a subset of respondents, weakening representativeness.",
+        "where_to_review": "`survey_roster_match_rate` row in `data/2.1_2_0merge_gp_prep.xlsx` (with unmatched samples).",
+        "solution": [
+            "Inspect unmatched samples and verify `SURVEY_KEY`, `POP_KEY`, `EMAIL_KEY`, and roster population scope, then re-run.",
+        ],
+        "if_solved": "Recovers high match rates for reliable subgroup comparisons.",
     },
     "WARN: PARTIAL_UNMATCHED": {
-        "title": "少量答卷未匹配到名册",
-        "current_handling": "左连接保留全部答卷；未匹配行正常计入 `Overall`/`Year`，但在名册分组记为缺失（不入该组分母）。",
-        "if_ignored": "若未匹配者为测试行或非注册学生，直接忽略即可；若属真实漏人则略微降低分组样本量。",
-        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` 的 `survey_roster_match_rate` 行。",
-        "solution": ["核对未匹配样例：合理记录可忽略；名册漏人则补全后重跑"],
-        "if_solved": "未匹配原因透明可解释，或补回遗漏学生的背景分组。",
+        "title": "Some respondents did not match the roster",
+        "current_handling": "Left join retained all responses in `Overall`/`Year`; unmatched rows are `NA` in roster breakouts.",
+        "if_ignored": "Safe to ignore for test/non-enrolled records; otherwise slightly reduces demographic subgroup N.",
+        "where_to_review": "`survey_roster_match_rate` row in `data/2.1_2_0merge_gp_prep.xlsx`.",
+        "solution": [
+            "Spot-check unmatched sample IDs; ignore expected non-enrolled cases or refresh the roster if students were omitted.",
+        ],
+        "if_solved": "Documents unmatched records cleanly or recovers missing student demographics.",
     },
     "WARN: EMAIL_KEY_ON_NON_EMAIL": {
-        "title": "按 ppid/ID 合并时误开了 EMAIL_KEY = True",
-        "current_handling": "合并仍可完成，但会额外检查 `@` 截断。",
-        "if_ignored": "对不含 `@` 的纯 ID 无实质影响，但配置语义不规范。",
-        "where_to_review": "`data/2.1_2_0merge_gp_prep.xlsx` 的 `email_key_sanity` 行。",
-        "solution": ["在 `src/0.setup/0_2population.py` 设置 `EMAIL_KEY = False`"],
-        "if_solved": "配置清晰准确，`survey check` 零提醒。",
+        "title": "`EMAIL_KEY = True` enabled on a non-email ID key",
+        "current_handling": "Merge proceeds, but needlessly checks for `@` email stripping.",
+        "if_ignored": "Minimal practical effect on plain IDs, though semantically misleading.",
+        "where_to_review": "`email_key_sanity` row in `data/2.1_2_0merge_gp_prep.xlsx`.",
+        "solution": [
+            "Set `EMAIL_KEY = False` in `src/0.setup/0_2population.py`.",
+        ],
+        "if_solved": "Keeps merge configuration clean with zero `survey check` warnings.",
     },
     "WARN: EMPTY_POP_COLUMNS": {
-        "title": "未选择任何名册分析列（POP_COLUMNS 为空）",
-        "current_handling": "名册仅含主键，合并后未新增任何 `demo_*` 分组列。",
-        "if_ignored": "本次分析不会产出任何基于名册的人口分组对比与 `siggroup` 图。",
-        "where_to_review": "`data/2.1_1_0pop_prep.xlsx` → `[Column_Auto_Detect]`。",
-        "solution": ["打开 `src/0.setup/0_2population.py`，保持 `AUTO_DETECT_POP = True` 或手动填写 `POP_RENAME` 与 `POP_COLUMNS`"],
-        "if_solved": "自动并入所选人口字段并生成分组对比与检验。",
+        "title": "No roster analysis columns selected (`POP_COLUMNS` is empty)",
+        "current_handling": "Roster contains only the join key, adding zero `demo_*` grouping columns.",
+        "if_ignored": "No roster-based demographic breakouts or `siggroup` charts will be generated.",
+        "where_to_review": "`Column_Auto_Detect` sheet in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Keep `AUTO_DETECT_POP = True` or populate `POP_RENAME` and `POP_COLUMNS` in `src/0.setup/0_2population.py`.",
+        ],
+        "if_solved": "Merges selected demographic dimensions for breakouts and significance testing.",
     },
-    # --- Step 2.3 ---
     "ERROR: MISSING_GROUP_COLUMN": {
-        "title": "GROUP_COLUMNS 中指定的问卷列不存在",
-        "current_handling": "Step 2.3 安全中止并已写入模糊相近列名。",
-        "if_ignored": "流水线在 Step 2.3 中断。",
-        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx` 置顶 `ERROR` 行与 `data/1.5clear_q.csv`。",
-        "solution": ["打开 `src/0.setup/0_2population.py`，按 `suggestion` 更正 `GROUP_COLUMNS` 中的清理后列名"],
-        "if_solved": "问卷内题目顺利复制为 `demo_*` 分组变量。",
+        "title": "Column in `GROUP_COLUMNS` not found in cleaned survey",
+        "current_handling": "Step 2.3 halted safely with closest column name suggestions.",
+        "if_ignored": "Pipeline stops at Step 2.3.",
+        "where_to_review": "Top `ERROR` rows in `data/2.3_0crosstab_gp_prep.xlsx` and `data/1.5clear_q.csv`.",
+        "solution": [
+            "Update `GROUP_COLUMNS` in `src/0.setup/0_2population.py` to match the cleaned Step 1.5 header shown in `suggestion`.",
+        ],
+        "if_solved": "Copies the survey item into a `demo_*` grouping dimension for cross-tabs.",
     },
     "ERROR: DUPLICATE_DEMO_COLUMN": {
-        "title": "GROUP_COLUMNS 与名册已有 demo_ 列重名",
-        "current_handling": "Step 2.3 安全中止，防止覆盖名册官方口径列。",
-        "if_ignored": "流水线在 Step 2.3 中断。",
-        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx` 置顶 `ERROR` 行。",
-        "solution": ["从 `0_2population.py` 的 `GROUP_COLUMNS` 中移除重复列（保留名册官方 `demo_*` 口径）"],
-        "if_solved": "避免重复分组，保持单一权威人口口径。",
+        "title": "`GROUP_COLUMNS` collides with an existing roster `demo_` column",
+        "current_handling": "Step 2.3 halted safely to avoid overwriting official institutional roster demographics.",
+        "if_ignored": "Pipeline stops at Step 2.3.",
+        "where_to_review": "Top `ERROR` row in `data/2.3_0crosstab_gp_prep.xlsx`.",
+        "solution": [
+            "Remove the duplicate column from `GROUP_COLUMNS` in `src/0.setup/0_2population.py` (keep the official roster `demo_*` column).",
+        ],
+        "if_solved": "Preserves a single authoritative demographic definition without duplicates.",
     },
     "SUGGEST: GROUP_COLUMN": {
-        "title": "问卷内发现可作交叉分组的背景/切面题",
-        "current_handling": "当前仅作为普通问卷题计算总体占比，尚未生成 `demo_*` 分组对比与 `siggroup` 图。",
-        "if_ignored": "完全不影响运行；只是报告中缺少按该维度（如 First-Gen、Course Modality）切分的群体对比。",
-        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx` 查看候选列与亚组样本量。",
+        "title": "In-survey demographic / contextual grouping candidate detected",
+        "current_handling": "Currently tabulated only as a standalone survey question; no `demo_*` breakouts or `siggroup` charts generated yet.",
+        "if_ignored": "Pipeline runs normally; you simply omit subgroup breakouts by this dimension (e.g., First-Gen, Course Modality).",
+        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx` (candidate columns and subgroup counts).",
         "solution": [
-            "打开 `src/0.setup/0_2population.py` 填入 `GROUP_COLUMNS = [...]`（或设 `GROUP_COLUMNS = \"auto\"`）",
-            "若只想作分组不想再单独出单题图，同步加入 `SKIP_QUESTIONS = [...]`",
+            "Add desired columns to `GROUP_COLUMNS = [...]` (or set `GROUP_COLUMNS = 'auto'`) in `src/0.setup/0_2population.py`.",
+            "If you want it ONLY as a grouping variable (not a standalone question chart), also add it to `SKIP_QUESTIONS = [...]`.",
         ],
-        "if_solved": "Step 3–8 自动产出该维度的交叉统计、显著性检验与 `output/siggroup/<group>/` 图表。",
+        "if_solved": "Steps 3-8 automatically generate subgroup percentages, significance tests, and `output/siggroup/<group>/` charts.",
     },
     "INFO: COVERED_BY_ROSTER": {
-        "title": "问卷自填人口题已由名册覆盖（自动跳过重复分组）",
-        "current_handling": "已自动跳过该列，避免与名册官方 `demo_*` 生成两套重复分组。",
-        "if_ignored": "使用名册官方口径更准确；仅当你不想把该自填题再单独出题时才需加 `SKIP_QUESTIONS`。",
-        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx` 的 `INFO: COVERED_BY_ROSTER` 行。",
-        "solution": ["可选：如不想在主体报告重复展示自填人口题，将其加入 `0_2population.py` 的 `SKIP_QUESTIONS`"],
-        "if_solved": "避免主体报告中重复展示与名册重合的人口题。",
+        "title": "Self-reported survey demographic already covered by roster (auto-skipped)",
+        "current_handling": "Skipped automatically to avoid creating a duplicate `demo_*` dimension alongside the official roster.",
+        "if_ignored": "Recommended default (official roster is authoritative); add to `SKIP_QUESTIONS` only if you want to hide the self-report item.",
+        "where_to_review": "`INFO: COVERED_BY_ROSTER` rows in `data/2.3_0crosstab_gp_prep.xlsx`.",
+        "solution": [
+            "Optional: add the column to `SKIP_QUESTIONS` in `src/0.setup/0_2population.py` to omit it from standalone question charts.",
+        ],
+        "if_solved": "Prevents redundant self-reported demographic charts in the main report.",
     },
     "INFO: CONSTANT_SKIP_CANDIDATE": {
-        "title": "检测到全表仅 1 个取值的常量列",
-        "current_handling": "当前作为普通单题保留（会画出一条 100% 的单柱图）。",
-        "if_ignored": "不报错，但图册里会多出一张没有信息量的 100% 常量图。",
-        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx` 的 `INFO: CONSTANT_SKIP_CANDIDATE` 行。",
-        "solution": ["如无展示必要，将其加入 `src/0.setup/0_2population.py` 的 `SKIP_QUESTIONS`"],
-        "if_solved": "图册与 Tableau 宽表更精炼，去除无信息量常量题。",
+        "title": "Constant single-value column detected",
+        "current_handling": "Retained as a regular question (will render a 100% single-bar chart).",
+        "if_ignored": "Harmless, but adds an uninformative 100% chart to your chartbook.",
+        "where_to_review": "`INFO: CONSTANT_SKIP_CANDIDATE` rows in `data/2.3_0crosstab_gp_prep.xlsx`.",
+        "solution": [
+            "Add the column to `SKIP_QUESTIONS` in `src/0.setup/0_2population.py` if it does not need reporting.",
+        ],
+        "if_solved": "Keeps Tableau tables and chartbooks concise without constant-value charts.",
     },
     "INFO: TOO_SMALL_FOR_GROUP": {
-        "title": "候选分组列有效亚组不足 2 个",
-        "current_handling": "已自动跳过，不推荐作为分组维度。",
-        "if_ignored": "完全合理，无需处理（强行分组也会因人数不足被 `MASK_N` 掩码）。",
-        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx`。",
-        "solution": ["无需操作；如确需合并小类后再对比，可在 `step_options.py` 配置 `MUTATE_GROUP_RULES`"],
-        "if_solved": "合并小类别后可形成 ≥2 个有效亚组进行统计对比。",
+        "title": "Candidate grouping column has fewer than 2 unmasked subgroups",
+        "current_handling": "Skipped automatically as a grouping recommendation.",
+        "if_ignored": "Expected safeguard; grouping would be suppressed by `MASK_N` anyway.",
+        "where_to_review": "`data/2.3_0crosstab_gp_prep.xlsx`.",
+        "solution": [
+            "No action needed; if collapsing small categories is desired, configure `MUTATE_GROUP_RULES` in `step_options.py`.",
+        ],
+        "if_solved": "Collapsing categories can yield >= 2 valid subgroups for comparison.",
     },
-    # --- Step 3.0 ---
     "ERROR: MISSING_ID_COL": {
-        "title": "Step 3 缺少唯一受访者主键 ID 列",
-        "current_handling": "Step 3.0_3 去重安全中止。",
-        "if_ignored": "无法按人去重和计算人数分母，流水线中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx` 置顶 `ERROR` 行。",
-        "solution": ["在 `0_1.1kept_col.py` 的 `RENAME` 映射 `'ppid'`，或在 `0_0filepath.py` 核对 `ID`"],
-        "if_solved": "准确识别每人唯一编号并完成 Step 3 全部统计。",
+        "title": "Unique respondent `ID` column missing in Stage 3",
+        "current_handling": "Step 3.0_3 deduplication halted safely.",
+        "if_ignored": "Cannot deduplicate respondents or compute item denominators; pipeline stops.",
+        "where_to_review": "Top `ERROR` row in `data/3.0_0setup_prep.xlsx`.",
+        "solution": [
+            "Map `'ppid'` in `RENAME` (`src/0.setup/0_1.1kept_col.py`) or verify `ID` in `src/0.setup/0_0filepath.py`.",
+        ],
+        "if_solved": "Restores respondent-level deduplication and accurate Stage 3 denominators.",
     },
     "ERROR: NULL_ID_ROWS": {
-        "title": "主键 ID 列存在空值行",
-        "current_handling": "Step 3.0_3 拒绝把空 ID 的多人错误合并成同一人并安全中止。",
-        "if_ignored": "流水线在 Step 3.0_3 中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx` 与 `data/1.1raw_selectcol.csv`。",
-        "solution": ["清理原始表中的空白测试行/多余表头行，或调高 `0_1.1kept_col.py` 的 `MIN_ROW_VALUES`"],
-        "if_solved": "每条有效答卷均有唯一非空主键，去重与分母计算精确。",
+        "title": "Blank/null values found in primary `ID` column",
+        "current_handling": "Step 3.0_3 halted safely rather than collapsing multiple blank-ID rows into one respondent.",
+        "if_ignored": "Pipeline stops at Step 3.0_3.",
+        "where_to_review": "`data/3.0_0setup_prep.xlsx` and `data/1.1raw_selectcol.csv`.",
+        "solution": [
+            "Remove blank test rows or extra header rows from the raw export, or increase `MIN_ROW_VALUES` in `src/0.setup/0_1.1kept_col.py`.",
+        ],
+        "if_solved": "Every valid response carries a non-null unique ID for accurate counts.",
     },
     "ERROR: MISSING_MULTI_COL": {
-        "title": "MULTI 中的选项列名与 1.5 清理后表头不一致",
-        "current_handling": "Step 3.0_1 安全中止并给出最接近的真实列名。",
-        "if_ignored": "流水线在 Step 3.0_1 中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx` 置顶 `ERROR: MISSING_MULTI_COL` 行。",
-        "solution": ["打开 `src/0.setup/0_3.0setup_questions.py`，按 `suggestion` 里的推荐列名更新 `MULTI`"],
-        "if_solved": "多选题组准确合并计算复选占比。",
+        "title": "Column in `MULTI` does not match cleaned Step 1.5 headers",
+        "current_handling": "Step 3.0_1 halted safely with closest header suggestions.",
+        "if_ignored": "Pipeline stops at Step 3.0_1.",
+        "where_to_review": "Top `ERROR: MISSING_MULTI_COL` rows in `data/3.0_0setup_prep.xlsx`.",
+        "solution": [
+            "Open `src/0.setup/0_3.0setup_questions.py` and update `MULTI` using the recommended column names in `suggestion`.",
+        ],
+        "if_solved": "Multi-select option columns group accurately with proper respondent denominators.",
     },
     "ERROR: EMPTY_MULTI_LIST": {
-        "title": "MULTI 某题选项列表为空",
-        "current_handling": "Step 3.0_1 安全中止。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx`。",
-        "solution": ["在 `src/0.setup/0_3.0setup_questions.py` 补全或移除空的 `MULTI` 键"],
-        "if_solved": "多选题配置合法并通过校验。",
+        "title": "Empty option list configured in `MULTI`",
+        "current_handling": "Step 3.0_1 halted safely.",
+        "if_ignored": "Pipeline stops at Step 3.0_1.",
+        "where_to_review": "`data/3.0_0setup_prep.xlsx`.",
+        "solution": [
+            "Populate or remove the empty key in `MULTI` (`src/0.setup/0_3.0setup_questions.py`).",
+        ],
+        "if_solved": "Passes Stage 3 multi-select validation.",
     },
     "ERROR: DUPLICATE_MULTI_OPTION": {
-        "title": "同一选项列在 MULTI 中重复配置",
-        "current_handling": "Step 3.0_1 安全中止。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx`。",
-        "solution": ["在 `0_3.0setup_questions.py` 的 `MULTI` 中确保每个选项列只归属 1 组"],
-        "if_solved": "避免同一选项被重复统计。",
+        "title": "Same option column listed more than once in `MULTI`",
+        "current_handling": "Step 3.0_1 halted safely.",
+        "if_ignored": "Pipeline stops at Step 3.0_1.",
+        "where_to_review": "`data/3.0_0setup_prep.xlsx`.",
+        "solution": [
+            "Ensure each option column appears in only one `MULTI` group in `src/0.setup/0_3.0setup_questions.py`.",
+        ],
+        "if_solved": "Prevents double-counting the same option across groups.",
     },
     "ERROR: OVERLAP_MULTI_NUMERIC": {
-        "title": "同一列同时出现在 MULTI 与 NUMERIC 中",
-        "current_handling": "Step 3.0_1 安全中止。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx`。",
-        "solution": ["在 `0_3.0setup_questions.py` 中将其仅保留在 `MULTI` 或 `NUMERIC` 之一"],
-        "if_solved": "题型分工明确，顺利计算比例或均值/中位数。",
+        "title": "Column appears in both `MULTI` and `NUMERIC`",
+        "current_handling": "Step 3.0_1 halted safely.",
+        "if_ignored": "Pipeline stops at Step 3.0_1.",
+        "where_to_review": "`data/3.0_0setup_prep.xlsx`.",
+        "solution": [
+            "Keep the column in either `MULTI` or `NUMERIC` (not both) in `src/0.setup/0_3.0setup_questions.py`.",
+        ],
+        "if_solved": "Routes the column unambiguously to multi-select percentages or numeric summaries.",
     },
     "ERROR: MISSING_NUMERIC_COL": {
-        "title": "NUMERIC 中配置的数值列不存在",
-        "current_handling": "Step 3.0_1 安全中止并给出最相近列名。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx`。",
-        "solution": ["按 `suggestion` 更新 `src/0.setup/0_3.0setup_questions.py` 的 `NUMERIC`"],
-        "if_solved": "连续数值题顺利产出均值与中位数统计。",
+        "title": "Column listed in `NUMERIC` not found after Step 1.5",
+        "current_handling": "Step 3.0_1 halted safely with closest header suggestions.",
+        "if_ignored": "Pipeline stops at Step 3.0_1.",
+        "where_to_review": "`data/3.0_0setup_prep.xlsx`.",
+        "solution": [
+            "Update `NUMERIC` in `src/0.setup/0_3.0setup_questions.py` following the `suggestion` column.",
+        ],
+        "if_solved": "Computes mean and median summaries for continuous numeric items.",
     },
     "ERROR: NON_NUMERIC_VALUES": {
-        "title": "NUMERIC 数值列混入非数字文本",
-        "current_handling": "Step 3.2_5 数值聚合将报错中断。",
-        "if_ignored": "流水线在 Step 3.2_5 中断。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx` 查看非法文本样例。",
-        "solution": ["在 `0_1.3recode_options.py` 的 `RECODE_BY_QUESTION` 清理该文本（或移出 `NUMERIC` 改作分类题）"],
-        "if_solved": "数值列纯数字无脏值，均值与中位数准确计算。",
+        "title": "Non-numeric text found in a `NUMERIC` column",
+        "current_handling": "Step 3.2_5 numeric aggregation will fail on non-numeric strings.",
+        "if_ignored": "Pipeline stops at Step 3.2_5.",
+        "where_to_review": "`data/3.0_0setup_prep.xlsx` (lists sample invalid text values).",
+        "solution": [
+            "Clean text tokens in `RECODE_BY_QUESTION` (`src/0.setup/0_1.3recode_options.py`), or remove the column from `NUMERIC` to treat it as categorical.",
+        ],
+        "if_solved": "Ensures clean numeric parsing for accurate means and medians.",
     },
     "WARN: DUPLICATE_ID_ROWS": {
-        "title": "问卷存在同一受访者重复提交",
-        "current_handling": "Step 3.0_3 已按 `DEDUP_KEEP`（默认 `'last'`，保留最后一次提交）自动去重。",
-        "if_ignored": "保留最新提交已是常规做法，无需干预。",
-        "where_to_review": "`data/3.0_0setup_prep.xlsx` 查看重复提交条数。",
-        "solution": ["如需保留首次提交而非最后一次，在 `src/0.setup/0_3.0setup_questions.py` 设 `DEDUP_KEEP = 'first'`"],
-        "if_solved": "去重规则与研究口径完全一致。",
+        "title": "Duplicate submissions detected for the same respondent ID",
+        "current_handling": "Step 3.0_3 automatically deduplicates using `DEDUP_KEEP` (default `'last'`).",
+        "if_ignored": "Keeping the latest submission is standard practice; no action required unless you prefer the first response.",
+        "where_to_review": "`data/3.0_0setup_prep.xlsx` (shows duplicate row count).",
+        "solution": [
+            "To keep the first submission instead, set `DEDUP_KEEP = 'first'` in `src/0.setup/0_3.0setup_questions.py`.",
+        ],
+        "if_solved": "Aligns deduplication policy with your survey protocol.",
     },
-    # --- Step 4.1_1 ---
     "ERROR: MULTIPLE_AUTO_HISTORY_FILES": {
-        "title": "data/ 下检测到多个疑似历史表文件",
-        "current_handling": "Step 4.1_1 拒绝盲猜并安全中止。",
-        "if_ignored": "流水线在 Step 4.1_1 中断。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx`。",
-        "solution": ["在 `src/0.setup/0_4history.py` 将 `HISTORY_FILE` 设为明确文件名（或设 `None` 跳过）"],
-        "if_solved": "锁定准确历史源表，顺利展开历年趋势。",
+        "title": "Multiple candidate history files found in `data/`",
+        "current_handling": "Step 4.1_1 refused to guess and halted safely.",
+        "if_ignored": "Pipeline stops at Step 4.1_1.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx`.",
+        "solution": [
+            "Set `HISTORY_FILE` to an explicit filename (or `None` to skip) in `src/0.setup/0_4history.py`.",
+        ],
+        "if_solved": "Locks onto the single intended prior-year summary file.",
     },
     "ERROR: DUPLICATE_HISTORY_COLUMNS": {
-        "title": "历史源表包含重复表头",
-        "current_handling": "Step 4.1_1 安全中止。",
-        "if_ignored": "无法解析历史数据，流水线中断。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx`。",
-        "solution": ["打开历史表清理重复列后重跑 `--through 4`"],
-        "if_solved": "历史源表结构规范并顺利加载。",
+        "title": "Duplicate column headers in history file",
+        "current_handling": "Step 4.1_1 halted safely.",
+        "if_ignored": "Cannot parse historical table; pipeline stops.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx`.",
+        "solution": [
+            "Remove or rename duplicate column headers in the source history file and re-run `survey run --through 4`.",
+        ],
+        "if_solved": "Loads historical summary cleanly into Stage 4 alignment.",
     },
     "ERROR: INVALID_HISTORY_LAYOUT": {
-        "title": "无法识别历史源表格式（long/item/wide）",
-        "current_handling": "Step 4.1_1 安全中止。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx`。",
-        "solution": ["核对历史表是否符合 `long`/`item`/`wide` 三种格式之一（推荐直接用去年 `data/4.3merged.csv` 改名）"],
-        "if_solved": "历史数据自动标准化为统一长表参与趋势对比。",
+        "title": "Unrecognized history table layout (`long` / `item` / `wide`)",
+        "current_handling": "Step 4.1_1 halted safely.",
+        "if_ignored": "Pipeline stops at Step 4.1_1.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx`.",
+        "solution": [
+            "Verify the history file matches `long`, `item`, or `wide` format (easiest: copy last year's `data/4.3merged.csv` as `data/history_2025.csv`).",
+        ],
+        "if_solved": "Standardizes prior-year data into long format for trend comparisons.",
     },
     "ERROR: MISSING_HISTORY_COLUMNS": {
-        "title": "历史源表缺少必需列",
-        "current_handling": "Step 4.1_1 安全中止。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx`。",
-        "solution": ["补齐缺失列或换用去年 `data/4.3merged.csv`"],
-        "if_solved": "历史表顺利加载进入题干对齐。",
+        "title": "Required columns missing from history file",
+        "current_handling": "Step 4.1_1 halted safely.",
+        "if_ignored": "Pipeline stops at Step 4.1_1.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx`.",
+        "solution": [
+            "Add the missing required columns or replace with last year's `data/4.3merged.csv`.",
+        ],
+        "if_solved": "History file loads cleanly into QA matching.",
     },
     "ERROR: NON_NUMERIC_HISTORY_PERCENT": {
-        "title": "历史源表比例列含非数字文本",
-        "current_handling": "Step 4.1_1 将因无法转数值而中止。",
-        "if_ignored": "流水线在 Step 4.1_1 中断。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx` 查看样例行。",
-        "solution": ["将历史表中的 `'N/A'` / `'masked'` / `'-'` 改为留空，确保比例为 `0–1` 小数或 `'56%'`"],
-        "if_solved": "历史百分比准确解析进入趋势图。",
+        "title": "Non-numeric values found in historical percent column",
+        "current_handling": "Step 4.1_1 will halt when parsing percentages.",
+        "if_ignored": "Pipeline stops at Step 4.1_1.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx` (lists sample offending rows).",
+        "solution": [
+            "Clear text markers (`'N/A'`, `'masked'`, `'-'`) to blank cells and store rates as `0-1` decimals or `'56%'` strings.",
+        ],
+        "if_solved": "Parses historical percentages cleanly for trend charts.",
     },
     "ERROR: DUPLICATE_HISTORY_SOURCE_ROWS": {
-        "title": "历史源表存在同年份重复题答行",
-        "current_handling": "Step 4.1_1 安全中止（常见原因：误传含人口分组的 `4.4` 或 `7.1tableau.xlsx`）。",
-        "if_ignored": "流水线在 Step 4.1_1 中断。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx` 查看重复样例。",
-        "solution": ["换用仅含年度总体的汇总表（如去年 `data/4.3merged.csv`）或先去重"],
-        "if_solved": "每年每题答唯一，历史趋势准确无重复点。",
+        "title": "Duplicate `(year, history_qa)` rows in source history file",
+        "current_handling": "Step 4.1_1 halted safely (common cause: passing demographic-expanded `4.4` or `7.1tableau.xlsx` instead of an overall summary).",
+        "if_ignored": "Pipeline stops at Step 4.1_1.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx` (shows duplicate samples).",
+        "solution": [
+            "Use an overall-by-year summary file (such as prior `data/4.3merged.csv`) or deduplicate the source file first.",
+        ],
+        "if_solved": "Guarantees one unique historical value per item-answer-year.",
     },
     "ERROR: INVALID_YEAR_FILTER": {
-        "title": "HISTORY_RECENT_YEARS 参数不合法",
-        "current_handling": "Step 4.1_1 安全中止。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx`。",
-        "solution": ["在 `src/0.setup/0_4history.py` 将 `HISTORY_RECENT_YEARS` 设为正整数（默认 `5`）或 `None`"],
-        "if_solved": "按预期年份窗口展示历史趋势。",
+        "title": "Invalid `HISTORY_RECENT_YEARS` setting",
+        "current_handling": "Step 4.1_1 halted safely.",
+        "if_ignored": "Pipeline stops at Step 4.1_1.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx`.",
+        "solution": [
+            "Set `HISTORY_RECENT_YEARS` in `src/0.setup/0_4history.py` to a positive integer (default `5`) or `None`.",
+        ],
+        "if_solved": "Applies the desired historical year window cleanly.",
     },
     "WARN: PERCENT_OUTSIDE_0_1": {
-        "title": "历史比例存在超出 [0, 1] 范围的值",
-        "current_handling": "Step 4.1_1 暂行预警；若是普通比例题（非数值题），Step 4.2 将拦截报错。",
-        "if_ignored": "若属裸数字 `56`（应为 `0.56` 或 `'56%'`），Step 4.2 会中止；若属数值题均值则正常放行。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx` 的 `WARN: PERCENT_OUTSIDE_0_1` 行。",
-        "solution": ["确认是否为百分比：若是，除以 100 改为 `0.56` 或加 `%` 后重跑"],
-        "if_solved": "避免尺度错乱（5600%）并顺利通过 Step 4.2 校验。",
+        "title": "Historical values outside `[0, 1]` range detected",
+        "current_handling": "Step 4.1_1 warns first; if the item is not numeric (`num_sum`), Step 4.2 will halt.",
+        "if_ignored": "Bare percentage numbers like `56` (instead of `0.56` or `'56%'`) will halt Step 4.2; numeric item means pass normally.",
+        "where_to_review": "`WARN: PERCENT_OUTSIDE_0_1` row in `data/4.1_1_0history_prep.xlsx`.",
+        "solution": [
+            "If values are percentages, divide by 100 (`0.56`) or append `%` (`'56%'`) and re-run.",
+        ],
+        "if_solved": "Prevents 100x scaling errors and passes Step 4.2 validation.",
     },
     "WARN: CURRENT_YEAR_IN_HISTORY": {
-        "title": "历史表混入了与本年 YEAR 相同的年份",
-        "current_handling": "Step 4.1 预警；到 Step 4.3 合并本年与往年时会因同年份重号报错中止。",
-        "if_ignored": "运行至 Step 4.3 将失败。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx` 的 `history_year_overlap` 行。",
-        "solution": ["核对 `0_0filepath.py` 的 `YEAR` 是否已更新为今年，或在 `0_4history.py` 把该年加入 `HISTORY_EXCLUDE_YEARS`"],
-        "if_solved": "历史与本年年份清晰不重号，顺利生成年度趋势。",
+        "title": "History file already contains current survey `YEAR`",
+        "current_handling": "Step 4.1 warns; Step 4.3 will halt with a duplicate-year collision when merging current and prior years.",
+        "if_ignored": "Step 4.3 will fail.",
+        "where_to_review": "`history_year_overlap` row in `data/4.1_1_0history_prep.xlsx`.",
+        "solution": [
+            "Verify `YEAR` in `src/0.setup/0_0filepath.py` is updated to the current year, or add the overlapping year to `HISTORY_EXCLUDE_YEARS` in `0_4history.py`.",
+        ],
+        "if_solved": "Eliminates year collisions so multi-year trend merges succeed.",
     },
     "WARN: EMPTY_AFTER_YEAR_FILTER": {
-        "title": "年份筛选后无剩余历史行",
-        "current_handling": "保留 0 行历史，本年趋势仅显示当年。",
-        "if_ignored": "不会报错，但 `output/year/` 趋势图将只有今年单年柱子。",
-        "where_to_review": "`data/4.1_1_0history_prep.xlsx` 查看源表年份清单。",
-        "solution": ["在 `src/0.setup/0_4history.py` 调大 `HISTORY_RECENT_YEARS`（或设为 `None` 显示全部年份）"],
-        "if_solved": "多年度历史趋势正常呈现在图表与 Tableau 中。",
+        "title": "No historical rows remain after year filtering",
+        "current_handling": "Keeps 0 historical rows; `output/year/` will contain only the current year.",
+        "if_ignored": "Pipeline finishes, but multi-year trend charts will show only a single bar for this year.",
+        "where_to_review": "`data/4.1_1_0history_prep.xlsx` (lists available source years).",
+        "solution": [
+            "Increase `HISTORY_RECENT_YEARS` (or set `None` to include all years) in `src/0.setup/0_4history.py`.",
+        ],
+        "if_solved": "Restores multi-year trend lines in charts and Tableau.",
     },
-    # --- Step 4.1_2 ---
     "ERROR: RECODE_MISMATCH_WITH_HISTORY": {
-        "title": "本年漏重编码导致与往年二元口径不一致",
-        "current_handling": "Step 4.2 安全暂停，并自动生成 `data/4.1_2ai_recode_prompt.txt`。",
-        "if_ignored": "无法完成 Step 4 历史合并。",
-        "where_to_review": "`data/4.1_2map_fullqa.xlsx` 置顶 `ERROR: RECODE_MISMATCH_WITH_HISTORY` 行。",
-        "solution": ["将 `data/4.1_2ai_recode_prompt.txt` 传给 AI 生成 `recode_patch.xlsx`，接入 Step 1.3 后重跑 `--through 4`"],
-        "if_solved": "本年与往年自动精确对齐，无需手工映射多行。",
+        "title": "Current-year missed recode conflicts with prior-year binary label",
+        "current_handling": "Step 4.2 paused safely and generated `data/4.1_2ai_recode_prompt.txt`.",
+        "if_ignored": "Cannot complete Stage 4 historical merge.",
+        "where_to_review": "Top `ERROR: RECODE_MISMATCH_WITH_HISTORY` rows in `data/4.1_2map_fullqa.xlsx`.",
+        "solution": [
+            "Upload `data/4.1_2ai_recode_prompt.txt` to an AI assistant to generate `recode_patch.xlsx`, wire it into Step 1.3 (`RECODE_MAP_FILE`), and re-run `survey run --through 4`.",
+        ],
+        "if_solved": "Aligns current and historical scales automatically without manual multi-row mapping.",
     },
     "ERROR: UNMATCHED_HISTORY_QA": {
-        "title": "存在未匹配的历史题答（题干改写或停用）",
-        "current_handling": "Step 4.2 安全暂停，已生成 `data/4.1_2qa_map_template.xlsx` 与 `data/4.1_2ai_match_prompt.txt`。",
-        "if_ignored": "流水线暂停在 Step 4.2，直到确认每条历史题的归属或排除。",
-        "where_to_review": "`data/4.1_2map_fullqa.xlsx` 与 `data/4.1_2qa_map_template.xlsx`。",
-        "solution": ["手工填写模板（停用题留空）或上传 `4.1_2ai_match_prompt.txt` 给 AI 生成 `data/qa_map.xlsx`，设 `QA_MAP_FILE = 'qa_map.xlsx'` 后重跑"],
-        "if_solved": "改写题干跨年贯通，停用题干净排除。",
+        "title": "Unmatched historical question-answer keys (reworded or retired)",
+        "current_handling": "Step 4.2 paused safely and generated `data/4.1_2qa_map_template.xlsx` and `data/4.1_2ai_match_prompt.txt`.",
+        "if_ignored": "Pipeline pauses at Step 4.2 until every unmatched historical item is mapped or explicitly excluded.",
+        "where_to_review": "`data/4.1_2map_fullqa.xlsx` and `data/4.1_2qa_map_template.xlsx`.",
+        "solution": [
+            "Edit `data/4.1_2qa_map_template.xlsx` (leave retired items blank) or upload `data/4.1_2ai_match_prompt.txt` to AI to generate `data/qa_map.xlsx`, set `QA_MAP_FILE = 'qa_map.xlsx'` in `0_4history.py`, and re-run.",
+        ],
+        "if_solved": "Links reworded items across years and cleanly excludes retired items.",
     },
     "ERROR: DUPLICATE_TARGET_SAME_YEAR": {
-        "title": "同一年份多条历史行映射到相同本年题答",
-        "current_handling": "Step 4.2 安全中止，防止同年份重复加总或覆盖。",
-        "if_ignored": "流水线在 Step 4.2 中断。",
-        "where_to_review": "`data/4.1_2map_fullqa.xlsx` 置顶 `ERROR: DUPLICATE_TARGET_SAME_YEAR` 行。",
-        "solution": ["在 `qa_map.xlsx` 仅保留 1 条 1 对 1 匹配、多余项留空排除（或先在历史源表合并同分母互斥项）"],
-        "if_solved": "每年每题答严格 1 对 1，趋势线真实无误。",
+        "title": "Same-year many-to-one historical mapping collision",
+        "current_handling": "Step 4.2 halted safely to prevent duplicate points or invalid aggregation within the same year.",
+        "if_ignored": "Pipeline stops at Step 4.2.",
+        "where_to_review": "Top `ERROR: DUPLICATE_TARGET_SAME_YEAR` rows in `data/4.1_2map_fullqa.xlsx`.",
+        "solution": [
+            "Keep only one 1-to-1 match in `qa_map.xlsx` and leave extra/retired rows blank (or aggregate mutually exclusive options with identical denominators in the source history file first).",
+        ],
+        "if_solved": "Maintains strict 1-to-1 annual trend alignment.",
     },
     "ERROR: INVALID_MAPPED_CURRENT_QA": {
-        "title": "QA_MAP_FILE 中填写了不存在的本年题答字符串",
-        "current_handling": "Step 4.2 安全中止。",
-        "if_ignored": "流水线中断。",
-        "where_to_review": "`data/4.1_2map_fullqa.xlsx` 与 `data/4.0current.xlsx`。",
-        "solution": ["按 `suggestion` 修正 `qa_map.xlsx` 中的拼写（需与 `4.0current.xlsx` 完全一致，或留空排除）"],
-        "if_solved": "映射表全部精确命中，顺利合并历年数据。",
+        "title": "`QA_MAP_FILE` points to a non-existent current-year QA string",
+        "current_handling": "Step 4.2 halted safely.",
+        "if_ignored": "Pipeline stops at Step 4.2.",
+        "where_to_review": "`data/4.1_2map_fullqa.xlsx` and `data/4.0current.xlsx`.",
+        "solution": [
+            "Fix the spelling in `qa_map.xlsx` to match `data/4.0current.xlsx` verbatim (or leave blank to exclude), following `suggestion`.",
+        ],
+        "if_solved": "All explicit mappings resolve cleanly for historical merging.",
     },
-    # --- Step 7.1 ---
     "WARN: UNMATCHED_": {
-        "title": "Step 7 分组检验配置存在未命中拼写",
-        "current_handling": "未命中的分组名被忽略，仅对已命中分组执行检验。",
-        "if_ignored": "目标分组在 `7.1tableau.xlsx` 显示 `Not tested`/`Not compared`，且不会进入 `output/siggroup/`。",
-        "where_to_review": "`data/7.1_0group_compare_prep.xlsx` 置顶 `WARN` 行与下方可用 `group_sec` 清单。",
-        "solution": ["打开 `src/0.setup/0_7tableau.py`，按推荐名修正或直接设为 `'auto'` 后重跑 `--through 7`"],
-        "if_solved": "所有目标分组均执行卡方/Fisher 检验并自动汇总进 `output/siggroup/report_for_siggroup.docx`。",
+        "title": "Unmatched group name in Stage 7 comparison config",
+        "current_handling": "Unmatched names are ignored; tests run only on matched groups.",
+        "if_ignored": "The intended group shows `Not tested` / `Not compared` in `7.1tableau.xlsx` and will not appear in `output/siggroup/`.",
+        "where_to_review": "Top `WARN` rows and available `group_sec` list in `data/7.1_0group_compare_prep.xlsx`.",
+        "solution": [
+            "Open `src/0.setup/0_7tableau.py`, fix the group spelling (or set `'auto'`), and re-run `survey run --through 7`.",
+        ],
+        "if_solved": "Runs chi-square/Fisher tests on all target groups and populates `output/siggroup/report_for_siggroup.docx`.",
     },
     "INFO: INSUFFICIENT_UNMASKED_SUBGROUPS": {
-        "title": "分组经 MASK_N 屏蔽后有效亚组不足 2 个",
-        "current_handling": "按统计与隐私规范跳过该组检验，标为 `Not tested` / `Not compared`。",
-        "if_ignored": "属于正常样本量保护，无需强行干预。",
-        "where_to_review": "`data/7.1_0group_compare_prep.xlsx` 查看屏蔽前后亚组数。",
-        "solution": ["通常无需修改；若需合并小亚组，可在 `0_2population.py` 的 `POP_VALUES` 归类后再跑"],
-        "if_solved": "归类后若达到 ≥2 个满足 `MASK_N` 的亚组，即可恢复组间比较。",
+        "title": "Fewer than 2 unmasked subgroups remain after `MASK_N`",
+        "current_handling": "Skipped significance testing per privacy/sample-size rules (`Not tested` / `Not compared`).",
+        "if_ignored": "Expected privacy protection; no intervention required.",
+        "where_to_review": "`data/7.1_0group_compare_prep.xlsx` (unmasked vs. masked subgroup counts).",
+        "solution": [
+            "No action needed; optionally collapse tiny subgroups via `POP_VALUES` in `src/0.setup/0_2population.py`.",
+        ],
+        "if_solved": "Enables group testing if collapsed categories yield >= 2 subgroups meeting `MASK_N`.",
     },
     "INFO: NOT_IN_TEST_OR_PRACTICAL": {
-        "title": "该分组当前未开启统计或实际差异检验",
-        "current_handling": "保留该分组百分比展示，但不计算 p 值与百分点差，亦不会入选 `output/siggroup/`。",
-        "if_ignored": "若本就不需检验（如非互斥分组）则正确；若漏配则会缺少显著性标注。",
-        "where_to_review": "`data/7.1_0group_compare_prep.xlsx`。",
-        "solution": ["如需检验，在 `src/0.setup/0_7tableau.py` 加入 `TEST_GROUPS` / `PRACTICAL_GROUPS`（或设 `'auto'`）"],
-        "if_solved": "该分组纳入显著性检验与 `output/siggroup/` 显著筛选。",
+        "title": "Group excluded from statistical and practical testing",
+        "current_handling": "Percentages are still exported, but p-values, pp gaps, and `siggroup` selection are skipped.",
+        "if_ignored": "Expected for non-mutually-exclusive groups; if omitted by mistake, significance flags will be missing.",
+        "where_to_review": "`data/7.1_0group_compare_prep.xlsx`.",
+        "solution": [
+            "Add the group to `TEST_GROUPS` / `PRACTICAL_GROUPS` (or set `'auto'`) in `src/0.setup/0_7tableau.py`.",
+        ],
+        "if_solved": "Includes the group in significance testing and `output/siggroup/` screening.",
     },
 }
 
 
 def _match_playbook(flag: str, filename: str = "") -> dict:
-    """按 flag 精确或前缀匹配决策知识库。"""
+    """Match a diagnostic flag against `ISSUE_PLAYBOOK` by exact key or prefix."""
     f = str(flag or "").strip()
     if f in ISSUE_PLAYBOOK:
         return ISSUE_PLAYBOOK[f]
@@ -664,19 +783,17 @@ def _match_playbook(flag: str, filename: str = "") -> dict:
             return entry
     is_err = f.startswith("ERROR:")
     return {
-        "title": f or f"{filename} 需核查项",
-        "current_handling": "流水线已安全中止并写入诊断表。" if is_err else "流水线已按安全默认值继续执行。",
-        "if_ignored": "不修复该 ERROR 将无法继续后续阶段。" if is_err else "流程可跑通，但相关题目/分组口径可能与预期存在偏差。",
-        "where_to_review": f"`data/{filename}` 置顶 `{f}` 行。",
-        "solution": ["打开对应诊断表，按 `suggestion` 列逐步修改配置并重跑"],
-        "if_solved": "消除该告警，确保统计分母、分组口径与图表输出准确。",
+        "title": f or f"Review item in {filename}",
+        "current_handling": "Pipeline halted safely after writing diagnostics." if is_err else "Pipeline continued using safe default behavior.",
+        "if_ignored": "Must be resolved before downstream stages can run." if is_err else "Pipeline finishes, but affected items or groups may deviate from your intended definition.",
+        "where_to_review": f"Top `{f}` rows in `data/{filename}`.",
+        "solution": ["Open the diagnostic workbook and follow the `suggestion` column step by step, then re-run."],
+        "if_solved": "Resolves the flag and ensures accurate denominators, groupings, and charts.",
     }
 
 
 def annotate_prep_impacts(df: pd.DataFrame, filename: str = "") -> pd.DataFrame:
-    """为任意前置诊断表自动追加 `impact_if_ignored`（不处理的后果）与 `impact_if_fixed`（处理后的效果）两列。
-    OK 行保持空白以维持 Excel 简洁可读；完整保留 DataFrame.attrs。
-    """
+    """Append `impact_if_ignored` and `impact_if_fixed` columns to any diagnostic prep DataFrame."""
     if df is None or "flag" not in df.columns:
         return df
     out = df.copy()
@@ -695,7 +812,6 @@ def annotate_prep_impacts(df: pd.DataFrame, filename: str = "") -> pd.DataFrame:
             ignored_list.append("")
             fixed_list.append("")
             continue
-        # 若单格以 '; ' 拼了多个 flag，取最严重（第一个）匹配
         first_flag = f.split(";", 1)[0].strip()
         pb = _match_playbook(first_flag, filename)
         ignored_list.append(pb["if_ignored"])
@@ -708,7 +824,7 @@ def annotate_prep_impacts(df: pd.DataFrame, filename: str = "") -> pd.DataFrame:
 
 
 def add_run_note(p, stage: str, title: str, detail: str, review_file: str | None = None, edit_where: str | None = None, severity: str = "info") -> None:
-    """向 Project 实例追加一条结构化动态识别/审阅记录。"""
+    """Append a structured auto-detection or review note to the Project instance."""
     notes = getattr(p, "run_notes", None)
     if not isinstance(notes, list):
         return
@@ -733,7 +849,7 @@ def _safe_read_prep_sheet(path: Path, sheet):
 
 
 def scan_prep_diagnostics(project_dir: Path, max_stage: int | None = None) -> list[dict]:
-    """扫描项目 data/ 目录下全部已生成的 *_prep.xlsx 诊断表。"""
+    """Scan all generated `data/*_prep.xlsx` diagnostic workbooks for a project."""
     data_dir = Path(project_dir) / "data"
     if not data_dir.is_dir():
         return []
@@ -833,30 +949,30 @@ def _recommend_next_step(through: int, only_reg_prep: bool, prep_items: list[dic
     if has_err:
         err_files = ", ".join(item["rel_path"] for item in prep_items if item["n_err"] > 0)
         return [
-            f"在 VS Code 预览 `{EXECUTION_LOG_REL}`（`Cmd+Shift+V`）并打开 `{err_files}` 修复置顶 `ERROR`。",
-            f"修复后重跑：`survey run --through {through}`",
+            f"Preview `{EXECUTION_LOG_REL}` (`Cmd+Shift+V`) and resolve top `ERROR` rows in `{err_files}`.",
+            f"Re-run: `survey run --through {through}`",
         ]
 
-    tips = [f"用 Markdown 预览打开 `{EXECUTION_LOG_REL}`（VS Code 按 `Cmd+Shift+V` / `Ctrl+Shift+V`）按需展开审阅要点。"]
+    tips = [f"Open `{EXECUTION_LOG_REL}` in Markdown Preview (VS Code: `Cmd+Shift+V` / `Ctrl+Shift+V`) to review flagged items."]
     if only_reg_prep or through >= 12:
-        tips.append("核对 `output/12_student_regression_ready.xlsx` 与 `output/12_reg_prep_guide.txt` 后进入建模。")
+        tips.append("Review `output/12_student_regression_ready.xlsx` and `output/12_reg_prep_guide.txt` before modeling.")
     elif through == 1:
-        tips.append("运行：`survey run --through 3`（名册合并 + 专业映射 + 本年统计）")
+        tips.append("Run `survey run --through 3` (roster merge, major lookup & current-year stats)")
     elif through in (2, 3):
-        tips.append("有历史数据运行 `survey run --through 4`；无历史数据直接运行 `survey run --through 7`（或 `--through 8` 一步出图）")
+        tips.append("Run `survey run --through 4` (with history) or `survey run --through 7` (without history)")
     elif through == 4:
-        tips.append("运行 `survey run --through 7`（Tableau 宽表）或 `survey run --through 8`（含 `output/siggroup/report_for_siggroup.docx`）")
+        tips.append("Run `survey run --through 7` (Tableau export) or `survey run --through 8` (charts & `report_for_siggroup.docx`)")
     elif through in (5, 6, 7):
-        tips.append("运行：`survey run --through 8`（生成 `output/siggroup/report_for_siggroup.docx` 与报告初稿）或 `survey reg-prep`")
+        tips.append("Run `survey run --through 8` (charts, `report_for_siggroup.docx` & draft report) or `survey reg-prep`")
     elif through == 8:
-        tips.append("打开 `output/siggroup/report_for_siggroup.docx` 与 `output/9.0_report_draft.ipynb`；正式渲染进入 Step 9–10，或跑 `survey reg-prep`")
+        tips.append("Review `output/siggroup/report_for_siggroup.docx` & `output/9.0_report_draft.ipynb`, then proceed to Stage 9-10 or `survey reg-prep`")
     else:
-        tips.append("运行 `survey status` 查看全项目最新进度。")
+        tips.append("Run `survey status` to inspect overall project progress.")
     return tips
 
 
 def _md_escape(text: str) -> str:
-    return str(text or "").replace("|", "\\|").replace("\n", " ")
+    return str(text or "").replace("|", "\|").replace("\n", " ")
 
 
 def write_execution_log(
@@ -870,13 +986,13 @@ def write_execution_log(
     failed_step: str | None = None,
     error_msg: str | None = None,
 ) -> Path:
-    """生成分层折叠、高可读性的 Markdown 执行日志 `output/execution_log.md`（每次运行自动覆盖）。"""
+    """Generate a layered, collapsible English Markdown log at `output/execution_log.md` (overwritten each run)."""
     log_path = Path(project_dir) / EXECUTION_LOG_REL
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     scope_label = "Step 12 (`--only-reg-prep`)" if only_reg_prep else f"Step 1–{through}"
-    status_badge = f"❌ 中断于 `{failed_step}`" if failed_step else "✅ 执行完成"
+    status_badge = f"❌ Halted at `{failed_step}`" if failed_step else "✅ Completed"
 
     total_err = sum(x["n_err"] for x in prep_items)
     total_warn = sum(x["n_warn"] for x in prep_items)
@@ -888,49 +1004,46 @@ def write_execution_log(
     if total_warn:
         health_parts.append(f"⚠️ **{total_warn} WARN**")
     if total_unmapped:
-        health_parts.append(f"⚠️ **{total_unmapped} 未映射专业**")
+        health_parts.append(f"⚠️ **{total_unmapped} Unmapped Majors**")
     if total_sugg:
         health_parts.append(f"💡 **{total_sugg} SUGGEST**")
     health_str = " · ".join(health_parts) if health_parts else "✅ **0 ERROR / 0 WARN / 0 SUGGEST**"
 
     outputs = _collect_key_outputs(project_dir)
-    out_str = " · ".join(f"`{o}`" for o in outputs) if outputs else "仅生成 `data/` 中间表与诊断表"
+    out_str = " · ".join(f"`{o}`" for o in outputs) if outputs else "Intermediate & diagnostic tables under `data/` only"
 
     lines: list[str] = [
         f"# Execution Log — `{Path(project_dir).name}`",
         "",
-        "> **📖 最佳阅读方式（请用 Markdown 预览，勿直接看 raw 源码）**",
-        "> - **VS Code / Cursor**：打开本文件后按 **`Cmd + Shift + V`**（Windows/Linux：**`Ctrl + Shift + V`**）或点右上角预览图标，可交互展开/折叠所有明细。",
-        "> - **GitHub / Typora / Obsidian**：直接打开即自动渲染折叠块。",
-        "> - *本文件在每次 `survey run` 后自动覆盖更新；点击下方 `▶` 按需展开细节。*",
+        "> **How to read this log (use Markdown Preview, not raw text):**",
+        "> - **VS Code / Cursor:** Press **`Cmd + Shift + V`** (Windows/Linux: **`Ctrl + Shift + V`**) or click the preview icon to expand/collapse cards interactively.",
+        "> - **GitHub / Typora / Obsidian:** Renders collapsible blocks automatically.",
+        "> - *Automatically overwritten on every `survey run`; click `▶` below to inspect details on demand.*",
         "",
-        "### 一览（At a Glance）",
+        "### At a Glance",
         "",
-        f"- **状态**：{status_badge}（{scope_label} · `{total_steps}` 步 · `{elapsed_s:.2f}s` · `{ts}`）",
-        f"- **健康度**：{health_str}",
-        f"- **核心产出**：{out_str}",
+        f"- **Status:** {status_badge} ({scope_label} · `{total_steps}` steps · `{elapsed_s:.2f}s` · `{ts}`)",
+        f"- **Health:** {health_str}",
+        f"- **Key Outputs:** {out_str}",
         "",
     ]
 
     if failed_step:
         lines.extend([
-            f"> **❌ 运行中断于 `{failed_step}`**：`{error_msg or 'see terminal traceback'}`",
+            f"> **❌ Pipeline halted at `{failed_step}`:** `{error_msg or 'see terminal traceback'}`",
             "",
         ])
 
-    # ------------------------------------------------------------------
-    # Section 1: Priority Review (clean bullet framework + layered <details>)
-    # ------------------------------------------------------------------
     attn_items = [x for x in prep_items if x["needs_attention"]]
     lines.extend([
         "---",
         "",
-        "## 1. 重点审阅（仅列需关注项，点击展开方案与影响）",
+        "## 1. Priority Review (Actionable Items Only)",
         "",
     ])
 
     if not attn_items:
-        lines.append("- ✅ 全部诊断表均为 **0 ERROR / 0 WARN / 0 SUGGEST**，当前无需额外处理。")
+        lines.extend(["- ✅ All diagnostic workbooks passed (**0 ERROR / 0 WARN / 0 SUGGEST**). No action required.", ""])
     else:
         card_idx = 0
         for item in attn_items:
@@ -948,13 +1061,12 @@ def write_execution_log(
                 card_idx += 1
                 pb = _match_playbook(flag_key, item["filename"])
                 icon = "❌" if flag_key.startswith("ERROR:") else ("⚠️" if flag_key.startswith("WARN:") else "💡")
-                cnt_tag = f"（{len(entries)} 项）" if len(entries) > 1 else ""
+                cnt_tag = f" ({len(entries)} items)" if len(entries) > 1 else ""
                 if flag_key == "WARN: UNMAPPED_MAJORS" and item["unmapped_majors_n"]:
-                    cnt_tag = f"（{item['unmapped_majors_n']} 个）"
+                    cnt_tag = f" ({item['unmapped_majors_n']} majors)"
 
-                # 1-line scannable framework bullet
                 lines.append(
-                    f"- {icon} **1.{card_idx} {pb['title']}{cnt_tag}** — 核查 `{item['rel_path']}` · 修改 `{item['edit_where']}`"
+                    f"- {icon} **1.{card_idx} {pb['title']}{cnt_tag}** — Review `{item['rel_path']}` · Edit `{item['edit_where']}`"
                 )
                 lines.append("")
 
@@ -965,42 +1077,40 @@ def write_execution_log(
 
                 sol_steps = pb["solution"] if isinstance(pb["solution"], (list, tuple)) else [str(pb["solution"])]
 
-                # Layer 1 collapse: Current Handling + Review + Solution (0-indent for 100% VS Code / GitHub Markdown compatibility)
                 lines.extend([
                     "<details>",
-                    f"<summary>展开详情：当前如何处理 &amp; 怎么解决（<code>{flag_key}</code>）</summary>",
+                    f"<summary>Expand details: handling, review location &amp; recommended fix (<code>{flag_key}</code>)</summary>",
                     "",
-                    f"- **检出项**：{detail_str}",
-                    f"- **目前系统如何处理**：{pb['current_handling']}",
-                    f"- **在哪里审阅**：{pb['where_to_review']}",
-                    "- **推荐解决步骤**：",
+                    f"- **Detected items:** {detail_str}",
+                    f"- **Current handling:** {pb['current_handling']}",
+                    f"- **Where to review:** {pb['where_to_review']}",
+                    "- **Recommended fix:**",
                 ])
                 for step_txt in sol_steps:
                     lines.append(f"  - {step_txt}")
                 raw_sugg = entries[0].get("suggestion", "")
                 if raw_sugg:
-                    lines.append(f"- **精准定位提示**：{raw_sugg}")
+                    lines.append(f"- **Exact row hint:** `{raw_sugg}`")
 
                 if item["filename"] == "2.3_0crosstab_gp_prep.xlsx" and item.get("suggested_group_cols"):
                     s_cols = item["suggested_group_cols"]
                     lines.extend([
                         "",
                         "```python",
-                        "# 复制到 src/0.setup/0_2population.py：",
+                        "# Copy into src/0.setup/0_2population.py:",
                         f"GROUP_COLUMNS = {s_cols!r}",
-                        f"# 若只想作分组不想单独出单题图，同步加入：SKIP_QUESTIONS = {s_cols!r}",
-                        '# 或设 GROUP_COLUMNS = "auto" 自动启用高置信问卷人口题',
+                        f"# To use ONLY as a grouping variable (not a standalone question), also add: SKIP_QUESTIONS = {s_cols!r}",
+                        '# Or set GROUP_COLUMNS = "auto" to auto-enable high-confidence in-survey demographic items',
                         "```",
                     ])
 
-                # Layer 2 nested collapse: Impact if ignored vs. if solved (on demand!)
                 lines.extend([
                     "",
                     "<details>",
-                    "<summary>影响对比：不处理会怎样 vs. 解决后会怎样</summary>",
+                    "<summary>Impact comparison: if left as-is vs. if fixed</summary>",
                     "",
-                    f"- **如果不处理**：{pb['if_ignored']}",
-                    f"- **解决后的影响**：{pb['if_solved']}",
+                    f"- **If left as-is:** {pb['if_ignored']}",
+                    f"- **Impact if fixed:** {pb['if_solved']}",
                     "",
                     "</details>",
                     "",
@@ -1008,25 +1118,22 @@ def write_execution_log(
                     "",
                 ])
 
-    # ------------------------------------------------------------------
-    # Section 2: High-level What Was Done + collapsed Dynamic Audit Table
-    # ------------------------------------------------------------------
     lines.extend([
         "---",
         "",
-        "## 2. 本次做了什么 &amp; 动态自动识别",
+        "## 2. What Ran &amp; Auto-Detection Audit",
         "",
     ])
     if notes:
         for n in notes:
             icon = "⚠️" if n.get("severity") == "warn" else ("💡" if n.get("severity") == "suggest" else "✅")
-            lines.append(f"- {icon} **Step {n.get('stage', '')} · {n.get('title', '')}**：{n.get('detail', '')}")
+            lines.append(f"- {icon} **Step {n.get('stage', '')} · {n.get('title', '')}:** {n.get('detail', '')}")
         lines.extend([
             "",
             "<details>",
-            f"<summary>展开全部动态识别明细表（共 {len(notes)} 项 — 含核查文件与覆写位置）</summary>",
+            f"<summary>Expand full auto-detection audit table ({len(notes)} items — with review &amp; override paths)</summary>",
             "",
-            "| 阶段 | 自动识别项 | 识别结果 | 核查文件 | 如需修改（文件与变量） |",
+            "| Stage | Auto-Detected Item | Result | Review File | Override Location |",
             "|---|---|---|---|---|",
         ])
         for n in notes:
@@ -1037,24 +1144,21 @@ def write_execution_log(
             )
         lines.extend(["", "</details>"])
     else:
-        lines.append(f"- 已完成 {scope_label} 全部预定步骤。")
+        lines.append(f"- Completed all scheduled steps in {scope_label}.")
 
-    # ------------------------------------------------------------------
-    # Section 3: Diagnostic Workbooks Index (OK files collapsed!)
-    # ------------------------------------------------------------------
     lines.extend([
         "",
         "---",
         "",
-        "## 3. 前置诊断表索引（`data/*_prep.xlsx`）",
+        "## 3. Diagnostic Workbooks Index (`data/*_prep.xlsx`)",
         "",
-        "> 每份 Excel 诊断表均自带 `flag`、`suggestion`、`impact_if_ignored`（不处理后果）与 `impact_if_fixed`（处理后效果）四列。",
+        "> Every diagnostic workbook includes `flag`, `suggestion`, `impact_if_ignored`, and `impact_if_fixed` columns.",
         "",
     ])
     ok_items = [x for x in prep_items if not x["needs_attention"]]
     if attn_items:
         lines.extend([
-            "| 需关注诊断表 | 状态 | 修改位置 |",
+            "| Diagnostic Workbook | Status | Edit Location |",
             "|---|---|---|",
         ])
         for item in attn_items:
@@ -1064,7 +1168,7 @@ def write_execution_log(
             if item["n_warn"]:
                 parts.append(f"⚠️ {item['n_warn']} WARN")
             if item["unmapped_majors_n"]:
-                parts.append(f"⚠️ {item['unmapped_majors_n']} 未映射专业")
+                parts.append(f"⚠️ {item['unmapped_majors_n']} Unmapped Majors")
             if item["n_suggest"]:
                 parts.append(f"💡 {item['n_suggest']} SUGGEST")
             lines.append(f"| `{item['rel_path']}` | {' / '.join(parts)} | `{_md_escape(item['edit_where'])}` |")
@@ -1073,23 +1177,20 @@ def write_execution_log(
     if ok_items:
         lines.extend([
             "<details>",
-            f"<summary>展开查看已全部通过的 {len(ok_items)} 份诊断表（0 ERROR / 0 WARN）</summary>",
+            f"<summary>Show {len(ok_items)} passed diagnostic workbook(s) (0 ERROR / 0 WARN)</summary>",
             "",
         ])
         for item in ok_items:
             lines.append(f"- ✅ `{item['rel_path']}` — {item['label']}")
         lines.extend(["", "</details>"])
     elif not attn_items:
-        lines.append("- （尚未生成前置诊断表）")
+        lines.append("- (No diagnostic workbooks generated yet)")
 
-    # ------------------------------------------------------------------
-    # Section 4: Next Steps
-    # ------------------------------------------------------------------
     lines.extend([
         "",
         "---",
         "",
-        "## 4. 下一步建议",
+        "## 4. Next Steps",
         "",
     ])
     for idx, tip in enumerate(_recommend_next_step(through, only_reg_prep, prep_items, project_dir), 1):
@@ -1140,21 +1241,21 @@ def load_last_run_audit(project_dir: Path) -> dict | None:
 
 def _build_high_level_done_line(through: int, only_reg_prep: bool, project_dir: Path) -> str:
     if only_reg_prep:
-        return "Step 12 学生级回归特征编码、降维诊断与宽表导出"
+        return "Step 12 Student Regression Encoding, PCA/Reliability & Feature Export"
     parts = []
     if through >= 1:
-        parts.append("Step 1 拆洗/Recode")
+        parts.append("Step 1 Clean/Recode")
     if through >= 2:
-        parts.append("Step 2 名册识别合并")
+        parts.append("Step 2 Roster Match")
     if through >= 3:
-        parts.append("Step 3 本年统计")
+        parts.append("Step 3 Current Stats")
     if through >= 4:
-        parts.append("Step 4 历史对比")
+        parts.append("Step 4 History Align")
     if through >= 7:
-        parts.append("Step 5–7 排序/检验/Tableau")
+        parts.append("Step 5-7 Order/Tests/Tableau")
     if through >= 8 and (Path(project_dir) / "output" / "9.0_report_draft.ipynb").is_file():
-        parts.append("Step 8 图册/siggroup/报告初稿")
-    return " → ".join(parts)
+        parts.append("Step 8 Charts/Siggroup/Draft Report")
+    return " -> ".join(parts)
 
 
 def print_post_run_summary(
@@ -1165,7 +1266,7 @@ def print_post_run_summary(
     total_steps: int,
     elapsed_s: float,
 ) -> None:
-    """覆盖生成 `output/execution_log.md`，终端仅打印 6–9 行极简高览 + VS Code 预览提示。"""
+    """Overwrite `output/execution_log.md` and print a concise 6-10 line terminal summary."""
     notes = list(getattr(p, "run_notes", []) or [])
     max_stage = 12 if only_reg_prep else through
     prep_items = scan_prep_diagnostics(project_dir, max_stage=max_stage)
@@ -1177,30 +1278,30 @@ def print_post_run_summary(
     done_line = _build_high_level_done_line(through, only_reg_prep, project_dir)
 
     print(f"\n{'-' * 64}", flush=True)
-    print(f"• 本次已完成：{done_line}", flush=True)
-    print(f"• 执行日志：{EXECUTION_LOG_REL}（含全部动态识别、当前处理、不处理/处理后影响与方案）", flush=True)
-    print("  ↳ 如何阅读：VS Code 打开后按 Cmd+Shift+V（Win: Ctrl+Shift+V）切换 Markdown 预览（支持折叠，勿直接看 raw）", flush=True)
+    print(f"[DONE]   {done_line}", flush=True)
+    print(f"[LOG]    {EXECUTION_LOG_REL}  (auto-detections, impacts & fixes)", flush=True)
+    print("         Preview in VS Code: Cmd+Shift+V (Win/Linux: Ctrl+Shift+V)", flush=True)
     if attn:
-        print(f"• 重点审阅（{len(attn)} 项，其余 {clean_n} 份 *_prep.xlsx 全部通过）：", flush=True)
+        print(f"[REVIEW] {len(attn)} workbook(s) need attention ({clean_n} other *_prep.xlsx passed):", flush=True)
         for idx, item in enumerate(attn[:4], 1):
             badges = []
             if item["n_err"]:
-                badges.append(f"✗ {item['n_err']} ERROR")
+                badges.append(f"ERROR: {item['n_err']}")
             if item["n_warn"]:
-                badges.append(f"⚠ {item['n_warn']} WARN")
+                badges.append(f"WARN: {item['n_warn']}")
             if item["unmapped_majors_n"]:
-                badges.append(f"⚠ {item['unmapped_majors_n']} 未映射专业")
+                badges.append(f"Unmapped Majors: {item['unmapped_majors_n']}")
             if item["n_suggest"]:
-                badges.append(f"💡 {item['n_suggest']} SUGGEST")
-            print(f"    {idx}. [{', '.join(badges)}] {item['rel_path']}", flush=True)
+                badges.append(f"SUGGEST: {item['n_suggest']}")
+            print(f"           {idx}. [{', '.join(badges)}] {item['rel_path']}", flush=True)
         if len(attn) > 4:
-            print(f"    ... 其余 {len(attn) - 4} 项详见 {EXECUTION_LOG_REL}", flush=True)
+            print(f"           ... {len(attn) - 4} more item(s) in {EXECUTION_LOG_REL}", flush=True)
     else:
-        print(f"• 诊断核查：全部 {len(prep_items)} 份 data/*_prep.xlsx 通过（0 ERROR / 0 WARN）。", flush=True)
+        print(f"[REVIEW] All {len(prep_items)} data/*_prep.xlsx workbooks passed (0 ERROR / 0 WARN).", flush=True)
 
     next_tips = _recommend_next_step(through, only_reg_prep, prep_items, project_dir)
-    cmd_tip = next_tips[-1].replace("**", "").replace("`", "")
-    print(f"• 下一步：先预览 {EXECUTION_LOG_REL}；确认后 -> {cmd_tip}", flush=True)
+    cmd_tip = re.sub(r"^Run\s+", "", next_tips[-1].replace("**", "").replace("`", ""))
+    print(f"[NEXT]   Review {EXECUTION_LOG_REL}, then -> {cmd_tip}", flush=True)
     print(f"{'-' * 64}", flush=True)
 
 
@@ -1214,7 +1315,7 @@ def print_failure_guidance(
     completed_steps: int,
     elapsed_s: float,
 ) -> None:
-    """中断时覆盖更新 `output/execution_log.md`，并在终端给出极简排错指向。"""
+    """Overwrite `output/execution_log.md` on failure and print concise troubleshooting pointers."""
     notes = list(getattr(p, "run_notes", []) or [])
     prep_items = scan_prep_diagnostics(project_dir)
     save_last_run_audit(
@@ -1243,13 +1344,13 @@ def print_failure_guidance(
     all_preps = {item["filename"]: item for item in prep_items}
     matched_preps = [all_preps[nm] for nm in prep_names if nm in all_preps]
 
-    print(f"\n[ERROR] 流水线在步骤 {relative_step} 中断。", flush=True)
-    print(f"  ▶ 排错日志已写入：{EXECUTION_LOG_REL}（VS Code 按 Cmd+Shift+V 预览）", flush=True)
+    print(f"\n[ERROR]  Pipeline halted at {relative_step}.", flush=True)
+    print(f"[LOG]    {EXECUTION_LOG_REL}  (VS Code preview: Cmd+Shift+V)", flush=True)
     if matched_preps:
         for item in matched_preps:
-            print(f"  ▶ 请先打开诊断表：{item['rel_path']}（含 ERROR、suggestion 与不处理/处理后影响）", flush=True)
+            print(f"[REVIEW] Open diagnostic workbook first: {item['rel_path']}", flush=True)
             if item["top_flag"]:
-                print(f"    - 置顶问题：{item['top_flag']}", flush=True)
-            print(f"    - 修改位置：{item['edit_where']}", flush=True)
+                print(f"         - Top issue : {item['top_flag']}", flush=True)
+            print(f"         - Edit file : {item['edit_where']}", flush=True)
     else:
-        print(f"  ▶ 请预览 {EXECUTION_LOG_REL} 或运行 `survey status` 查看诊断汇总。", flush=True)
+        print(f"[NEXT]   Preview {EXECUTION_LOG_REL} or run `survey status` for diagnostics.", flush=True)

@@ -8,8 +8,8 @@ def update_history(history, fullmap):
     missing = fullmap.loc[fullmap.match_status.eq("unmatched"), "history_qa"]
     if not missing.empty:
         raise ValueError(
-            f"{len(missing)} 个历史题答未匹配，请查看 data/4.1_2map_fullqa.xlsx，"
-            "手工编辑 data/4.1_2qa_map_template.xlsx 或把 data/4.1_2ai_match_prompt.txt 传给 AI 生成 qa_map.xlsx 后更新 QA_MAP_FILE"
+            f"{len(missing)} historical question-answer key(s) unmatched. Review data/4.1_2map_fullqa.xlsx, "
+            "edit data/4.1_2qa_map_template.xlsx (or use data/4.1_2ai_match_prompt.txt to generate data/qa_map.xlsx), and set QA_MAP_FILE in src/0.setup/0_4history.py."
         )
 
     hist = history.copy()
@@ -24,12 +24,12 @@ def update_history(history, fullmap):
             hqas = sorted(sub["history_qa"].astype(str).unique().tolist())
             examples.append(f"[{grp}] '{q} {a}' <= {hqas}")
         total_conflicts = len(examples)
-        preview = "；".join(examples[:5])
+        preview = "; ".join(examples[:5])
         raise ValueError(
-            f"同年多个历史行映射到相同题答（共 {total_conflicts} 组冲突；示例：{preview}），须核对分子和分母再合并。"
-            "请打开 data/4.1_2map_fullqa.xlsx（已置顶标为 ERROR: DUPLICATE_TARGET_SAME_YEAR）："
-            "若属多余/旧量表项，在 qa_map.xlsx 仅保留 1 条 1 对 1 匹配、其余行 current_qa 留空排除；"
-            "若属往年拆分的互斥选项，请先在历史源表中按相同分母合并后再运行。"
+            f"Same-year many-to-one mapping collision ({total_conflicts} conflict(s); samples: {preview}). "
+            "Open data/4.1_2map_fullqa.xlsx (flagged ERROR: DUPLICATE_TARGET_SAME_YEAR): "
+            "keep only one 1-to-1 match in qa_map.xlsx and leave extra/retired rows blank, "
+            "or aggregate mutually exclusive options with identical denominators in the source history file first."
         )
 
     invalid_mask = out.question_type.ne("num_sum") & ~out.percent.between(0, 1)
@@ -41,8 +41,8 @@ def update_history(history, fullmap):
             .tolist()
         )
         raise ValueError(
-            f"历史百分比应为 0 到 1 的比例（发现 {int(invalid_mask.sum())} 行越界，示例：{bad_rows}）。"
-            "请确认历史表使用 0–1 小数（如 0.56）或带百分号字符串（如 '56%'），而非裸数字 56。"
+            f"Historical percentages must be proportions in [0, 1] ({int(invalid_mask.sum())} out-of-range row(s), samples: {bad_rows}). "
+            "Store rates as 0-1 decimals (e.g., 0.56) or percentage strings (e.g., '56%'), not bare numbers like 56."
         )
     return out
 

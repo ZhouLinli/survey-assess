@@ -24,11 +24,11 @@ def merge_history_current(current, history=None):
             .tolist()
         )
         hint = (
-            f"检测到历史表包含与本年相同的年份分组 {overlap_years}，请检查 src/0.setup/0_0filepath.py 中的 YEAR 是否已更新为今年，或从历史表中移除本年行。"
+            f"History file already contains current survey year(s) {overlap_years}. Verify YEAR has been updated to the current year in src/0.setup/0_0filepath.py, or exclude/remove current-year rows from the history file."
             if overlap_years
-            else "请核查标签清洗或历史映射是否存在重复题答。"
+            else "Check label cleaning and historical QA mappings for duplicate question-answer pairs."
         )
-        raise ValueError(f"题答与年份重复（示例：{examples}）。{hint}")
+        raise ValueError(f"Duplicate (question, answer, year) rows detected (samples: {examples}). {hint}")
     return out
 
 

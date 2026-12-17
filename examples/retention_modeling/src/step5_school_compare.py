@@ -1,4 +1,4 @@
-"""第 5 步：分学院（或核心亚组）留存率对比——原始率 + 协变量标准化调整率 + 问卷维度均分。"""
+"""Step 5: Cross-school retention comparison (raw & G-computation adjusted)."""
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
@@ -6,7 +6,7 @@ from .step2_eda_missing import wilson_ci
 
 
 def compare_schools(df: pd.DataFrame, survey_meta: dict, cfg) -> pd.DataFrame:
-    """按 SCHOOL_COL 计算各学院原始留存率（含 Wilson 95% 区间）、控制基线后的标准化留存率、问卷回收率及核心维度均分。"""
+    """Compute raw and standardized retention rates by SCHOOL_COL with MASK_N masking."""
     school_col = getattr(cfg, "SCHOOL_COL", None)
     if not school_col or school_col not in df.columns:
         return pd.DataFrame()
@@ -18,7 +18,7 @@ def compare_schools(df: pd.DataFrame, survey_meta: dict, cfg) -> pd.DataFrame:
     if len(schools) < 2:
         return pd.DataFrame()
 
-    # 拟合用于标准化（G-computation）的调整模型：控制数值基线与除学院外的其他分类基线
+    # Adjusted GLM
     ctrl_num = [c for c in getattr(cfg, "BASELINE_NUMERIC_COLS", []) if c in valid.columns and valid[c].nunique(dropna=True) > 1]
     ctrl_cat = [c for c in getattr(cfg, "BASELINE_CAT_COLS", []) if c in valid.columns and c != school_col and valid[c].nunique(dropna=True) > 1]
     surv_dims = [c for c in survey_meta.get("survey_feature_cols", []) if "_dim_" in c or "_auto_dim_" in c][:4]
@@ -31,7 +31,7 @@ def compare_schools(df: pd.DataFrame, survey_meta: dict, cfg) -> pd.DataFrame:
             mod_df[c] = mod_df[c].fillna(mod_df[c].median())
         for c in ctrl_cat:
             mod_df[c] = mod_df[c].astype("string").fillna("Missing")
-        # 仅纳入达到 mask_n 的学院参与标准化回归，避免极小学院分离
+        # Exclude tiny schools
         counts_s = mod_df[school_col].value_counts()
         eligible_schools = counts_s[counts_s >= mask_n].index.tolist()
         mod_sub = mod_df.loc[mod_df[school_col].isin(eligible_schools)].copy()
@@ -46,7 +46,7 @@ def compare_schools(df: pd.DataFrame, survey_meta: dict, cfg) -> pd.DataFrame:
             y_fit = mod_sub[cfg.TARGET_COL].astype(float)
             fit = sm.GLM(y_fit, X_fit, family=sm.families.Binomial()).fit(maxiter=100)
             if fit.converged and np.isfinite(fit.params).all():
-                # G-computation：把全部参考样本依次设为各学院，取平均预测留存率
+                # G-computation
                 for s in eligible_schools:
                     X_cf = X_fit.copy()
                     for col in [c for c in X_cf.columns if c.startswith(f"{school_col}_")]:
@@ -77,7 +77,7 @@ def compare_schools(df: pd.DataFrame, survey_meta: dict, cfg) -> pd.DataFrame:
             "adj_minus_overall_pp": np.nan if masked or pd.isna(adj_r) else round((adj_r - overall_ret) * 100.0, 2),
             "survey_response_rate": np.nan if masked else round(resp_rate, 4),
         }
-        # 附加核心基线与前 4 个问卷维度均分（同样遵循 n >= mask_n）
+        # Attach baseline & survey means
         for bcol in ctrl_num[:2]:
             s_val = pd.to_numeric(part[bcol], errors="coerce")
             row[f"mean_{bcol}"] = np.nan if masked or s_val.notna().sum() < mask_n else round(float(s_val.mean()), 3)

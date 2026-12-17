@@ -10,7 +10,7 @@ def combine_pct(tables):
     """
     parts = [x for x in tables if not x.empty]
     if not parts:
-        raise ValueError("没有可分析的题目或有效答卷，请检查 1.2quan.csv 及第 3 步配置")
+        raise ValueError("No analyzable questions or valid responses found. Check data/1.2quan.csv and Stage 3 setup.")
     return pd.concat(parts, ignore_index=True)
 
 

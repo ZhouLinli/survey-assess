@@ -204,7 +204,7 @@ def load_student_base(p, use_raw_likert=True):
         return dedup_df, "3.0_3SETUP (post-recode)"
 
     raise FileNotFoundError(
-        "未找到 data/3.0_3SETUP.csv 或 data/1.2quan.csv。请先至少运行到第 3 步（python run.py --through 3）。"
+        "Neither data/3.0_3SETUP.csv nor data/1.2quan.csv was found. Run at least through Stage 3 first (`survey run --through 3`)."
     )
 
 

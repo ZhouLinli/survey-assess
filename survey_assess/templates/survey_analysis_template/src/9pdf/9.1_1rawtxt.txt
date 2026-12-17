@@ -1,26 +1,23 @@
-=== 本期报告草稿（第 9 步）===
+=== Stage 9 Formal Report Draft Notes ===
 
-1. 调查概况
-- 项目名称 / 年份：
-- 调查对象与总体人数（N）：
-- 回收时间段：
-- 有效样本量（n）与回收率（%）：
-- 数据掩码规则：分母小于 MASK_N（默认 5）的分组已隐藏
+1. Survey Overview
+- Survey Name / Year:
+- Target Population (N):
+- Fielding Window:
+- Valid Respondents (n) & Response Rate (%):
+- Privacy Rule: Subgroups with N < MASK_N (default 5) are masked.
 
-2. 核心发现（每条需注明分子、分母、比较基线与对应图名）
-- 发现 1：
-  - 图表文件：../../output/year/... 或 ../../output/overall/...
-  - 关键数据（n / N / % / 同比或组间差）：
-- 发现 2：
-  - 图表文件：../../output/year/...
-  - 关键数据：
+2. Key Findings (cite numerator, denominator, baseline, and exact figure path)
+- Finding 1:
+  - Figure: ../../output/year/... or ../../output/overall/...
+  - Verified stats (n / N / % / YoY or group gap):
 
-3. 显著群体差异（一览汇总见 output/siggroup/report_for_siggroup.docx，分图位于 output/siggroup/<group>/）
-- 分组维度与图表路径：../../output/siggroup/<group>/...
-- 统计显著（p < 0.01）& 实际显著（百分点差）亮点：
+3. Significant Group Differences (see output/siggroup/report_for_siggroup.docx & output/siggroup/<group>/)
+- Dimension & Figure: ../../output/siggroup/<group>/...
+- Statistical (p < 0.01) & practical (pp gap) highlights:
 
-4. 开放题主题补充（对接第 11 步 src/11qual/11.1_1rawtx.txt）
-- 主题 1（代表性匿名原话与定量呼应）：
+4. Qualitative Themes (from Stage 11: src/11qual/11.1_1rawtx.txt)
+- Theme 1 (anonymized illustrative quotes tied to quantitative findings):
 
-5. 行动建议（每条建议对应具体数据支撑）
-- 建议 1：
+5. Actionable Recommendations (directly tied to data)
+- Recommendation 1:

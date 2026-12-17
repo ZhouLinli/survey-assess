@@ -1,4 +1,4 @@
-"""第 2 步：无回答偏差检查（Respondent vs Non-Respondent）与缺失率画像。"""
+"""Step 2: Non-response bias checks and missingness summary."""
 import numpy as np
 import pandas as pd
 from scipy.stats import chi2_contingency, ttest_ind
@@ -16,13 +16,13 @@ def wilson_ci(k: float, n: float, z: float = 1.959963984540054) -> tuple[float, 
 
 
 def analyze_respondent_bias(df: pd.DataFrame, cfg) -> pd.DataFrame:
-    """比较填写问卷者与未填写者在留存率与基线数值特征上的差异，判断是否存在显著无回答偏差。"""
+    """Compare respondents vs. non-respondents on retention and baseline numeric covariates."""
     valid = df.loc[df[cfg.TARGET_COL].notna()].copy()
     resp = valid.loc[valid["any_survey_responded"] == 1]
     nonresp = valid.loc[valid["any_survey_responded"] == 0]
 
     rows = []
-    # 1) 留存率差异（卡方检验）
+    # 1) Retention difference
     r_ret = float(resp[cfg.TARGET_COL].mean()) if len(resp) else np.nan
     nr_ret = float(nonresp[cfg.TARGET_COL].mean()) if len(nonresp) else np.nan
     pval = np.nan
@@ -35,7 +35,7 @@ def analyze_respondent_bias(df: pd.DataFrame, cfg) -> pd.DataFrame:
             _, pval, _, _ = chi2_contingency(tbl)
     diff_pp = (r_ret - nr_ret) * 100.0 if pd.notna(r_ret) and pd.notna(nr_ret) else np.nan
     rows.append({
-        "metric": f"{cfg.TARGET_COL} (留存率)",
+        "metric": f"{cfg.TARGET_COL} (retention rate)",
         "respondent_n": len(resp),
         "respondent_mean": round(r_ret, 4) if pd.notna(r_ret) else np.nan,
         "nonrespondent_n": len(nonresp),
@@ -44,12 +44,12 @@ def analyze_respondent_bias(df: pd.DataFrame, cfg) -> pd.DataFrame:
         "unit": "percentage points",
         "p_value": round(float(pval), 5) if pd.notna(pval) else np.nan,
         "interpretation": (
-            "显著无回答偏差：作答者留存率显著不同于未作答者，全员模型务必纳入 *_responded 指标！"
-            if pd.notna(pval) and pval < 0.05 else "作答者与未作答者留存率未见显著差异"
+            "Significant non-response bias: respondent retention differs significantly from non-respondents; include *_responded in full-cohort models."
+            if pd.notna(pval) and pval < 0.05 else "No significant retention gap between respondents and non-respondents"
         ),
     })
 
-    # 2) 基线数值特征差异（Welch t 检验）
+    # 2) Baseline numeric covariates
     for col in getattr(cfg, "BASELINE_NUMERIC_COLS", []):
         if col not in valid.columns:
             continue
@@ -66,7 +66,7 @@ def analyze_respondent_bias(df: pd.DataFrame, cfg) -> pd.DataFrame:
             "diff_resp_minus_nonresp": round(diff_val, 4) if pd.notna(diff_val) else np.nan,
             "unit": "raw unit",
             "p_value": round(t_p, 5) if pd.notna(t_p) else np.nan,
-            "interpretation": "作答群体存在基线选择偏差，解释问卷效应时须控制该变量" if pd.notna(t_p) and t_p < 0.05 else "基线大致均衡",
+            "interpretation": "Significant baseline selection difference; control for this covariate" if pd.notna(t_p) and t_p < 0.05 else "Balanced at baseline",
         })
     return pd.DataFrame(rows)
 

@@ -1,6 +1,6 @@
-"""项目级高阶操作：创建新项目、原始问卷画像、开跑前体检、状态查询与流水线执行。
+"""High-level project operations: scaffold new projects, profile raw exports, preflight checks, status reports, and pipeline runs.
 
-供 `survey` 命令行工具、项目内轻量 `run.py`，以及在 Jupyter / 脚本中直接 `import survey_assess as sa` 调用。
+Used by the global `survey` CLI, project-level `run.py`, and direct Python imports (`import survey_assess as sa`).
 """
 import ast
 import builtins
@@ -23,8 +23,8 @@ _IGNORE_DIR_NAMES = {
 }
 _IGNORE_FILE_NAMES = {".DS_Store", "Thumbs.db"}
 
-# --template 规则继承白名单：仅同步纯问卷规则文件与 step_options.py，
-# 绝不覆写 0_0filepath.py / 0_1contact.py / 0_2population.py / 0_4history.py / run.py 等骨架与年度路径文件。
+# Allowlist for --template rule inheritance: sync only survey rule files and step_options.py.
+# Never overwrite 0_0filepath.py, 0_1contact.py, 0_2population.py, 0_4history.py, or run.py.
 _INHERIT_RULE_FILES = (
     "src/0.setup/0_1.1kept_col.py",
     "src/0.setup/0_1.2name_qual.py",
@@ -54,10 +54,10 @@ _QUAL_HINT_PATTERNS = re.compile(
 
 
 def get_template_dir() -> Path:
-    """返回随包内置的极简问卷项目模板路径。"""
+    """Return the path to the built-in survey project template directory."""
     tpl = Path(__file__).resolve().parent / "templates" / "survey_analysis_template"
     if not tpl.is_dir():
-        raise FileNotFoundError(f"未找到内置模板目录：{tpl}")
+        raise FileNotFoundError(f"Built-in template directory not found: {tpl}")
     return tpl
 
 
@@ -93,10 +93,10 @@ def _infer_year(project_name: str, explicit_year: int | None) -> int:
 
 
 # ---------------------------------------------------------------------------
-# 规则字典按变量名安全继承（AST 静态解析，不执行旧项目代码）
+# Safe variable-level rule inheritance via AST static parsing (never executes legacy code)
 # ---------------------------------------------------------------------------
 def _extract_top_level_vars(tree: ast.Module) -> dict[str, tuple[ast.AST, ast.AST]]:
-    """提取模块顶层的大写配置变量：{var_name: (stmt_node, value_node)}。"""
+    """Extract top-level uppercase config variables: {var_name: (stmt_node, value_node)}."""
     found: dict[str, tuple[ast.AST, ast.AST]] = {}
     for stmt in tree.body:
         if getattr(stmt, "col_offset", 0) != 0:
@@ -113,7 +113,7 @@ def _extract_top_level_vars(tree: ast.Module) -> dict[str, tuple[ast.AST, ast.AS
 
 
 def _extract_imported_names(tree: ast.Module) -> set[str]:
-    """收集模块中导入的顶层名称（用于判断非字面量表达式如 lambda 是否自包含）。"""
+    """Collect top-level imported names to check whether non-literal expressions (e.g., lambdas) are self-contained."""
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -127,7 +127,7 @@ def _extract_imported_names(tree: ast.Module) -> set[str]:
 
 
 def _find_free_names(expr: ast.AST, allowed_globals: set[str]) -> set[str]:
-    """找出表达式中引用的外部自由变量名（排除 lambda 参数、推导式局部变量、内置名和已导入名）。"""
+    """Find external free variable names referenced in an expression (excluding lambda params, comprehensions, builtins, and imports)."""
     bound: set[str] = set()
     loaded: set[str] = set()
 
@@ -177,7 +177,7 @@ def _find_free_names(expr: ast.AST, allowed_globals: set[str]) -> set[str]:
 
 
 def _detect_mutated_vars(tree: ast.Module) -> set[str]:
-    """检测形如 RECODE.update(...) 或 RECODE[...] = ... 的顶层就地修改，便于提示人工复核。"""
+    """Detect top-level in-place mutations (e.g., RECODE.update(...) or RECODE[...] = ...) to flag for manual review."""
     mutated: set[str] = set()
     for stmt in tree.body:
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
@@ -202,7 +202,7 @@ def _try_literal_eval(node: ast.AST) -> tuple[bool, object]:
 
 
 def _inherit_single_rule_file(old_path: Path, new_path: Path, rel_label: str) -> dict:
-    """将旧项目规则文件中与新版同名的配置变量安全合并进新文件（保留新文件全部注释与新增默认项）。"""
+    """Safely merge matching config variables from a prior project into the new template file while preserving comments and new defaults."""
     result = {
         "inherited": [],
         "skipped_legacy": [],
@@ -216,7 +216,7 @@ def _inherit_single_rule_file(old_path: Path, new_path: Path, rel_label: str) ->
     try:
         old_tree = ast.parse(old_text, filename=str(old_path))
     except SyntaxError as exc:
-        result["warnings"].append(f"{rel_label} 在旧项目中存在语法错误（第 {exc.lineno} 行），已跳过自动继承。")
+        result["warnings"].append(f"{rel_label} has a syntax error in the prior project (line {exc.lineno}); skipped auto-inheritance.")
         return result
 
     new_tree = ast.parse(new_text, filename=str(new_path))
@@ -242,24 +242,24 @@ def _inherit_single_rule_file(old_path: Path, new_path: Path, rel_label: str) ->
         if old_is_lit and new_is_lit:
             if old_val == new_val:
                 continue
-            # 避免用旧项目的空值覆盖新版非空默认值（布尔开关除外）
+            # Do not overwrite non-empty new defaults with empty legacy values (except booleans)
             if not isinstance(old_val, bool) and old_val in (None, "", [], {}, ()) and new_val not in (None, "", [], {}, ()):
                 continue
-            # 对机构母版路径类变量，若旧路径在当前电脑已不存在则跳过并提醒
+            # For institutional master template path variables, skip and warn if the old path no longer exists on this machine
             if var_name in _OPTIONAL_EXISTING_PATH_VARS and isinstance(old_val, str) and old_val.strip():
                 if not Path(old_val).expanduser().is_file():
                     result["warnings"].append(
-                        f"{rel_label} 的 {var_name} 指向不存在的路径（{old_val}），已保留默认值 None。"
+                        f"{var_name} in {rel_label} points to a missing path ({old_val}); kept default None."
                     )
                     continue
         else:
-            # 非字面量表达式（如 DERIVED_ITEMS 中的 lambda）：确认无未定义外部依赖才安全迁移
+            # Non-literal expressions (e.g., lambdas in DERIVED_ITEMS): migrate only if free of undefined external references
             allowed = new_imports | set(new_vars.keys())
             free_names = _find_free_names(old_val_node, allowed)
             if free_names:
                 names_str = ", ".join(sorted(free_names))
                 result["warnings"].append(
-                    f"{rel_label} 的 {var_name} 引用了旧文件自定义变量（{names_str}），为防报错已跳过，请按需手动复制。"
+                    f"{var_name} in {rel_label} references custom legacy variable(s) ({names_str}); skipped for safety — copy manually if needed."
                 )
                 continue
 
@@ -270,11 +270,11 @@ def _inherit_single_rule_file(old_path: Path, new_path: Path, rel_label: str) ->
 
         if var_name in mutated_vars:
             result["warnings"].append(
-                f"{rel_label} 在旧项目中对 {var_name} 有额外 .update()/下标修改，已继承主定义，请手动复核动态修改部分。"
+                f"{rel_label} applies in-place .update()/subscript edits to {var_name}; inherited base definition — please review dynamic mutations manually."
             )
 
     if replacements:
-        # 从文件底部向上替换，避免行号偏移
+        # Apply replacements bottom-up to preserve line numbers
         replacements.sort(key=lambda item: item[0], reverse=True)
         updated_lines = list(new_lines)
         for start_line, end_line, var_name, block in replacements:
@@ -282,7 +282,7 @@ def _inherit_single_rule_file(old_path: Path, new_path: Path, rel_label: str) ->
             result["inherited"].append(var_name)
         result["inherited"].reverse()
         updated_text = "".join(updated_lines)
-        # 写入前先校验合并后的语法
+        # Validate merged syntax before writing
         ast.parse(updated_text, filename=str(new_path))
         new_path.write_text(updated_text, encoding="utf-8")
 
@@ -290,7 +290,7 @@ def _inherit_single_rule_file(old_path: Path, new_path: Path, rel_label: str) ->
 
 
 def _inherit_rules_from_project(src_tpl: Path, target: Path) -> dict:
-    """从往年项目按白名单安全继承规则字典，并输出清晰报告。"""
+    """Safely inherit allowlisted rule dictionaries from a prior-year project and return a structured report."""
     inherited_by_file: dict[str, list[str]] = {}
     skipped_legacy: list[str] = []
     warnings: list[str] = []
@@ -306,7 +306,7 @@ def _inherit_rules_from_project(src_tpl: Path, target: Path) -> dict:
             skipped_legacy.append(f"{rel}:{name}")
         warnings.extend(res["warnings"])
 
-    # 只读提示：如果旧项目自定义了非默认 ID（不自动覆盖 0_0filepath.py，但贴心提醒）
+    # Read-only reminder if the prior project used a non-default ID (never auto-overwrites 0_0filepath.py)
     old_fp = src_tpl / "src" / "0.setup" / "0_0filepath.py"
     if old_fp.is_file():
         try:
@@ -315,11 +315,11 @@ def _inherit_rules_from_project(src_tpl: Path, target: Path) -> dict:
             if "ID" in old_fp_vars:
                 ok, old_id = _try_literal_eval(old_fp_vars["ID"][1])
                 if ok and isinstance(old_id, str) and old_id and old_id != "ppid":
-                    infos.append(f"旧项目 0_0filepath.py 使用了自定义 ID = {old_id!r}；新项目保留默认 'ppid'，如需沿用请手动修改。")
+                    infos.append(f"Prior project 0_0filepath.py used custom ID = {old_id!r}; kept default 'ppid' — update manually if needed.")
         except SyntaxError:
             pass
 
-    # 只读提示：如果旧项目存在本地单步覆写脚本（src/ 下非 0.setup / 9pdf / 10ppt / 11qual 的 .py）
+    # Read-only reminder if the prior project contained custom step override scripts under src/
     old_src = src_tpl / "src"
     if old_src.is_dir():
         standard_dirs = {"0.setup", "9pdf", "10ppt", "11qual"}
@@ -330,8 +330,8 @@ def _inherit_rules_from_project(src_tpl: Path, target: Path) -> dict:
         )
         if custom_overrides:
             preview = ", ".join(custom_overrides[:5])
-            suffix = f" 等共 {len(custom_overrides)} 个" if len(custom_overrides) > 5 else ""
-            infos.append(f"旧项目包含本地单步覆写脚本（{preview}{suffix}），未自动复制；如需沿用请人工核对后手动拷入。")
+            suffix = f" ({len(custom_overrides)} total)" if len(custom_overrides) > 5 else ""
+            infos.append(f"Prior project has local step override script(s) ({preview}{suffix}) that were not auto-copied; review and copy manually if needed.")
 
     return {
         "inherited_by_file": inherited_by_file,
@@ -342,7 +342,7 @@ def _inherit_rules_from_project(src_tpl: Path, target: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1. 创建新项目（新骨架 + 可选安全规则继承）
+# 1. Create a new project (fresh skeleton + optional safe rule inheritance)
 # ---------------------------------------------------------------------------
 def new_project(
     name: str,
@@ -353,24 +353,22 @@ def new_project(
     population: str | Path | None = None,
     history: str | Path | None = None,
 ) -> Path:
-    """基于内置最新版模板创建干净的新问卷项目；可选通过 template_dir 从往年项目安全继承规则字典。
+    """Create a clean survey project from the built-in template, optionally inheriting rules from a prior project.
 
-    设计原则（骨架与规则解耦）：
-    - 始终使用当前 survey-assess 包内置的最新模板创建项目骨架（保证 0_0filepath.py、run.py、
-      step_options.py 参数结构与文档 100% 对齐，绝不引入老版本缺字段或旧路径）。
-    - 当传入 template_dir 时，仅按白名单解析往年项目的规则文件（0_1.1 / 0_1.2 / 0_1.3 / 0_3.0 /
-      0_5.1 / 0_6.2 / 0_7 / 0_8 与 step_options.py），将同名且已配置的字典/列表参数注入新项目，
-      自动忽略旧项目里不对齐或已废弃的变量。
+    Design principle (skeleton vs. rules decoupling):
+    - Always scaffolds from the latest built-in template so 0_0filepath.py, run.py, and step_options.py stay aligned.
+    - When template_dir is given, safely inherits matching allowlisted rule dicts/lists via AST parsing and ignores
+      deprecated or mismatched legacy variables.
 
-    参数：
-    - name: 新项目文件夹名（如 "2026_student_survey"）
-    - raw: 可选，原始问卷数据路径（.xlsx / .csv），自动复制到 data/ 并更新 RAW_FILE
-    - year: 可选，调查年份整数（默认从项目名提取四位年份，否则取当年）
-    - dest: 目标父目录（默认当前工作目录）
-    - template_dir: 可选，往年同类项目根目录，用于按白名单安全继承规则字典
+    Args:
+    - name: New project folder name (e.g., "2026_student_survey")
+    - raw: Optional raw survey export (.xlsx/.csv); copied into data/ and linked in RAW_FILE
+    - year: Optional integer survey year (inferred from name or current year by default)
+    - dest: Parent directory for the new project (default: current directory)
+    - template_dir: Optional prior-year project directory for allowlisted rule inheritance
     """
     if any(sep in name for sep in ("/", "\\")) or name in (".", ".."):
-        raise ValueError(f"项目名不能包含路径分隔符：{name}")
+        raise ValueError(f"Project name cannot contain path separators: {name}")
 
     builtin_tpl = get_template_dir()
 
@@ -378,37 +376,37 @@ def new_project(
     if template_dir:
         src_rules_dir = Path(template_dir).expanduser().resolve()
         if not src_rules_dir.is_dir():
-            raise FileNotFoundError(f"--template 指定的项目目录不存在：{src_rules_dir}")
+            raise FileNotFoundError(f"--template project directory does not exist: {src_rules_dir}")
         if not ((src_rules_dir / "src" / "0.setup").is_dir() or (src_rules_dir / "step_options.py").is_file()):
             raise ValueError(
-                f"--template 目录未找到 src/0.setup/ 或 step_options.py，请传入往年问卷项目根目录：{src_rules_dir}"
+                f"--template directory is missing src/0.setup/ and step_options.py; pass a prior project root: {src_rules_dir}"
             )
 
     parent_dir = Path(dest).expanduser().resolve()
     parent_dir.mkdir(parents=True, exist_ok=True)
     target = parent_dir / name
     if target.exists():
-        raise FileExistsError(f"目标目录已存在，为避免覆盖已中止：{target}")
+        raise FileExistsError(f"Target directory already exists; aborted to prevent overwrite: {target}")
     if src_rules_dir is not None and (target == src_rules_dir or src_rules_dir in target.parents):
-        raise ValueError(f"新项目不能创建在模板目录内部，请使用 --dest 指定外部目录：{target}")
+        raise ValueError(f"Cannot create a new project inside the template directory; pass an external path via --dest: {target}")
 
     raw_src = None
     if raw:
         raw_src = Path(raw).expanduser().resolve()
         if not raw_src.is_file():
-            raise FileNotFoundError(f"--raw 指定的文件不存在：{raw_src}")
+            raise FileNotFoundError(f"--raw file not found: {raw_src}")
 
     pop_src = None
     if population:
         pop_src = Path(population).expanduser().resolve()
         if not pop_src.is_file():
-            raise FileNotFoundError(f"--population 指定的文件不存在：{pop_src}")
+            raise FileNotFoundError(f"--population file not found: {pop_src}")
 
     hist_src = None
     if history:
         hist_src = Path(history).expanduser().resolve()
         if not hist_src.is_file():
-            raise FileNotFoundError(f"--history 指定的文件不存在：{hist_src}")
+            raise FileNotFoundError(f"--history file not found: {hist_src}")
 
     year_val = _infer_year(name, year)
 
@@ -424,7 +422,7 @@ def new_project(
                 ignored.add(item)
         return ignored
 
-    # 1) 始终基于内置最新模板生成干净骨架
+    # 1) Always scaffold from the latest built-in template
     shutil.copytree(builtin_tpl, target, ignore=_ignore_filter)
     (target / "data").mkdir(exist_ok=True)
     (target / "output").mkdir(exist_ok=True)
@@ -433,7 +431,7 @@ def new_project(
     if not (target / "output" / ".gitkeep").exists():
         (target / "output" / ".gitkeep").write_text("", encoding="utf-8")
 
-    # 2) 锁定 YEAR 整数，并按需复制原始导出文件与更新 RAW_FILE
+    # 2) Pin integer YEAR, copy raw export if provided, and update RAW_FILE
     fp_path = target / "src" / "0.setup" / "0_0filepath.py"
     fp_text = fp_path.read_text(encoding="utf-8")
     fp_text = re.sub(r"^YEAR\s*=.*$", f"YEAR = {year_val}", fp_text, flags=re.MULTILINE)
@@ -442,13 +440,13 @@ def new_project(
         shutil.copy2(raw_src, raw_dst)
         fp_text = re.sub(
             r"^RAW_FILE\s*=.*$",
-            f"RAW_FILE = {raw_src.name!r}       # 支持 xlsx 和 csv，Excel 默认第一张工作表",
+            f"RAW_FILE = {raw_src.name!r}       # Supports .xlsx and .csv (first sheet by default for Excel)",
             fp_text,
             flags=re.MULTILINE,
         )
     fp_path.write_text(fp_text, encoding="utf-8")
 
-    # 2b) 按需复制人口名册 (--population) 与历史表 (--history) 并更新对应配置文件
+    # 2b) Copy optional roster (--population) and prior history (--history) and update setup configs
     copied_names = {raw_src.name.lower()} if raw_src is not None else set()
     pop_dst_name = None
     if pop_src is not None:
@@ -462,7 +460,7 @@ def new_project(
             pop_cfg_txt = pop_cfg_path.read_text(encoding="utf-8")
             pop_cfg_txt = re.sub(
                 r"^POP_FILE\s*=.*$",
-                f"POP_FILE = {pop_dst_name!r}             # 已通过 --population 导入",
+                f"POP_FILE = {pop_dst_name!r}             # Imported via --population",
                 pop_cfg_txt,
                 flags=re.MULTILINE,
             )
@@ -471,7 +469,7 @@ def new_project(
     hist_dst_name = None
     if hist_src is not None:
         hist_dst_name = hist_src.name
-        # 若用户直接传入去年 data/4.3merged.csv 等流水线产物名，自动加 history_ 前缀防止 Step 4.3 覆盖原输入
+        # Prefix pipeline-numbered filenames (e.g., 4.3merged.csv) with history_ so Step 4.3 will not overwrite the input
         if hist_dst_name.lower() in copied_names or re.match(r"^\d+\.\d+", hist_dst_name):
             hist_dst_name = f"history_{hist_dst_name}"
         shutil.copy2(hist_src, target / "data" / hist_dst_name)
@@ -481,58 +479,58 @@ def new_project(
             hist_cfg_txt = hist_cfg_path.read_text(encoding="utf-8")
             hist_cfg_txt = re.sub(
                 r"^HISTORY_FILE\s*=.*$",
-                f"HISTORY_FILE = {hist_dst_name!r}         # 已通过 --history 导入",
+                f"HISTORY_FILE = {hist_dst_name!r}         # Imported via --history",
                 hist_cfg_txt,
                 flags=re.MULTILINE,
             )
             hist_cfg_path.write_text(hist_cfg_txt, encoding="utf-8")
 
-    # 3) 若指定了 --template，仅按白名单继承规则字典与 step_options 参数
+    # 3) If --template is provided, inherit allowlisted rule dicts and step_options settings
     inherit_report = None
     if src_rules_dir is not None:
         inherit_report = _inherit_rules_from_project(src_rules_dir, target)
 
-    print(f"=== 已创建新问卷项目：{target} ===")
-    print(f"  [OK]   已锁定调查年份 YEAR = {year_val}")
+    print(f"=== Created New Survey Project: {target} ===")
+    print(f"  [OK]   Pinned survey year: YEAR = {year_val}")
     if raw_src is not None:
-        print(f"  [OK]   已复制原始数据至 data/{raw_src.name} 并更新 RAW_FILE")
+        print(f"  [OK]   Copied raw export to data/{raw_src.name} and updated RAW_FILE")
     else:
-        print("  [NEXT] 请将原始导出文件放入新项目的 data/ 目录，并核对 src/0.setup/0_0filepath.py 的 RAW_FILE")
+        print("  [NEXT] Place your raw export in data/ and verify RAW_FILE in src/0.setup/0_0filepath.py")
     if pop_dst_name is not None:
-        print(f"  [OK]   已复制人口名册至 data/{pop_dst_name} 并更新 0_2population.py 的 POP_FILE")
+        print(f"  [OK]   Copied roster to data/{pop_dst_name} and updated POP_FILE in 0_2population.py")
     else:
-        print("  [INFO] 0_2population.py 默认 POP_FILE = 'auto'（后续直接拖入 data/population_*.xlsx 即可自动识别，无名册则自动跳过）")
+        print("  [INFO] 0_2population.py defaults to POP_FILE = 'auto' (drop data/population_*.xlsx to auto-detect, or skip if absent)")
     if hist_dst_name is not None:
-        print(f"  [OK]   已复制历史汇总表至 data/{hist_dst_name} 并更新 0_4history.py 的 HISTORY_FILE")
+        print(f"  [OK]   Copied history table to data/{hist_dst_name} and updated HISTORY_FILE in 0_4history.py")
     else:
-        print("  [INFO] 0_4history.py 默认 HISTORY_FILE = 'auto'（后续直接拖入 data/history_*.csv 即可自动识别，无历史则自动跳过）")
+        print("  [INFO] 0_4history.py defaults to HISTORY_FILE = 'auto' (drop data/history_*.csv to auto-detect, or skip if absent)")
 
     if inherit_report is not None:
-        print(f"  [OK]   已使用最新包骨架，并从 {src_rules_dir.name} 安全继承规则字典（未覆写 0_0filepath.py 与年度路径文件）")
+        print(f"  [OK]   Used latest skeleton and inherited allowlisted rules from {src_rules_dir.name} (0_0filepath.py preserved)")
         if inherit_report["inherited_by_file"]:
             for rel, var_list in inherit_report["inherited_by_file"].items():
-                print(f"         - {rel}：{', '.join(var_list)}")
+                print(f"         - {rel}: {', '.join(var_list)}")
         else:
-            print("         - 未检测到与新版对齐的非空规则变量（若为极早期旧项目，请参考 README 手动迁移字典）")
+            print("         - No matching non-empty rule variables detected (migrate custom dicts manually if needed)")
         if inherit_report["skipped_legacy"]:
             preview = ", ".join(inherit_report["skipped_legacy"][:8])
-            more = f" 等共 {len(inherit_report['skipped_legacy'])} 项" if len(inherit_report["skipped_legacy"]) > 8 else ""
-            print(f"  [INFO] 已自动跳过旧项目中不对齐/已废弃的变量：{preview}{more}")
+            more = f" ({len(inherit_report['skipped_legacy'])} total)" if len(inherit_report["skipped_legacy"]) > 8 else ""
+            print(f"  [INFO] Skipped deprecated/unaligned legacy variable(s): {preview}{more}")
         for info_msg in inherit_report["infos"]:
             print(f"  [INFO] {info_msg}")
         for warn_msg in inherit_report["warnings"]:
             print(f"  [WARN] {warn_msg}")
 
-    print("\n推荐接下来执行：")
+    print("\n[NEXT] Suggested workflow:")
     print(f"  cd {target}")
-    print("  survey inspect               # 自动扫描列名并生成配置草稿")
-    print("  survey check                 # 开跑前体检")
-    print("  survey run --through 7       # 运行到 Tableau 输出（或 python run.py --through 7）")
+    print("  survey inspect               # Profile columns and generate setup draft")
+    print("  survey check                 # Run preflight config checks")
+    print("  survey run --through 7       # Run through Tableau export (or: python run.py --through 7)")
     return target
 
 
 # ---------------------------------------------------------------------------
-# 2. 原始问卷结构扫描与配置草稿生成（只读）
+# 2. Read-only raw survey profiling and setup draft generation
 # ---------------------------------------------------------------------------
 def _read_raw_dataframe(raw_path: Path, sheet):
     import pandas as pd
@@ -542,7 +540,7 @@ def _read_raw_dataframe(raw_path: Path, sheet):
         return pd.read_csv(raw_path, dtype=object)
     if suffix in (".xlsx", ".xls", ".xlsm"):
         return pd.read_excel(raw_path, sheet_name=sheet, dtype=object)
-    raise ValueError(f"暂不支持的文件格式：{suffix}（仅支持 .xlsx / .xls / .csv）")
+    raise ValueError(f"Unsupported file format: {suffix} (expected .xlsx, .xls, or .csv)")
 
 
 def _looks_numeric(non_null_series) -> bool:
@@ -563,21 +561,21 @@ def _looks_numeric(non_null_series) -> bool:
 
 
 def inspect_raw(project: str | Path = ".") -> dict:
-    """只读扫描项目 data/ 下的 RAW_FILE，不修改任何原始数据。
+    """Read-only scan of RAW_FILE under data/ without modifying any raw data.
 
-    自动识别疑似唯一 ID 列、首题位置、开放题、数值题与多选题组（同时兼容 Alchemer
-    的 "选项:题干" 与 Qualtrics 的 "题干 - 选项"），并导出：
-    - output/0_raw_profile.csv : 全量列画像（非空率、唯一值数、最大字符长、样例值、建议角色）
-    - output/0_setup_draft.txt : 可直接对照粘贴到 src/0.setup/ 的配置草稿
+    Detects candidate ID columns, first question, open-ended items, numeric items, and multi-select
+    groups (supporting both Alchemer "Option:Question" and Qualtrics "Question - Option"), and writes:
+    - output/0_raw_profile.csv : Column-level profile (fill rate, nunique, max length, samples, role)
+    - output/0_setup_draft.txt : Ready-to-review starter snippet for src/0.setup/
 
-    示例：sa.inspect_raw("./2026_student_survey")
+    Example: sa.inspect_raw("./2026_student_survey")
     """
     import pandas as pd
 
     proj = Path(project).expanduser().resolve()
     fp_path = proj / "src" / "0.setup" / "0_0filepath.py"
     if not fp_path.is_file():
-        raise FileNotFoundError(f"未找到项目配置文件：{fp_path}")
+        raise FileNotFoundError(f"Project setup file not found: {fp_path}")
 
     fp = _load_py(fp_path, "_inspect_filepath")
     raw_path = _resolve_data_file(proj, getattr(fp, "RAW_FILE", None))
@@ -586,19 +584,19 @@ def inspect_raw(project: str | Path = ".") -> dict:
 
     if raw_path is None or not raw_path.is_file():
         raise FileNotFoundError(
-            f"未找到原始数据文件：{raw_path}。请将导出文件放入 data/ 并在 src/0.setup/0_0filepath.py 填写 RAW_FILE。"
+            f"Raw data file not found: {raw_path}. Place your export in data/ and set RAW_FILE in src/0.setup/0_0filepath.py."
         )
 
     df = _read_raw_dataframe(raw_path, sheet)
     n_rows, n_cols = df.shape
-    print(f"=== 原始问卷结构画像：{raw_path.name} ===")
-    print(f"  数据规模：{n_rows} 行 × {n_cols} 列")
+    print(f"=== Raw Survey Profile: {raw_path.name} ===")
+    print(f"  Dimensions         : {n_rows} rows x {n_cols} columns")
 
     dup_rows = int(df.duplicated().sum())
     if dup_rows > 0:
-        print(f"  [WARN] 检测到 {dup_rows} 行完全重复记录")
+        print(f"  [WARN] Detected {dup_rows} exact duplicate row(s)")
 
-    # 识别潜在多选题组：采用共同结尾模式兼容 Alchemer（含冒号选项如 "Friday: 5:00-9:00 p.m.:题干"）与 Qualtrics（"题干 - 选项"）
+    # Detect candidate multi-select groups across Alchemer ("Option:Stem") and Qualtrics ("Stem - Option")
     from helperfunction import split_option_question_map
     raw_col_strs = [str(c).strip() for c in df.columns]
     colon_map = split_option_question_map(raw_col_strs)
@@ -692,42 +690,42 @@ def inspect_raw(project: str | Path = ".") -> dict:
     profile_df.to_csv(profile_csv, index=False, encoding="utf-8-sig")
 
     draft_lines = [
-        f"# 自动生成的配置参考草稿（来源：data/{raw_path.name}，共 {n_rows} 行 × {n_cols} 列）",
-        "# 请人工核对后，按需复制到 src/0.setup/ 对应文件中。",
+        f"# Auto-generated setup draft (source: data/{raw_path.name}, {n_rows} rows x {n_cols} cols)",
+        "# Review and copy relevant settings into src/0.setup/ as needed.",
         "",
-        "## 1) src/0.setup/0_1.1kept_col.py 参考",
+        "## 1) src/0.setup/0_1.1kept_col.py reference",
         f"FIRST_QUESTION = {first_question_guess!r}",
-        f"# 疑似唯一 ID 列（完整且无重复）：{id_candidates}",
-        f"# 当前 0_0filepath.py 设置的 ID = {configured_id!r}",
+        f"# Candidate unique ID columns (complete, no duplicates): {id_candidates}",
+        f"# Current ID in 0_0filepath.py: {configured_id!r}",
         f"KEEP = {id_candidates[:2]!r}",
         f"EXCLUDE = {[c for c in meta_candidates if c not in id_candidates[:2]]!r}",
         "",
-        "## 2) src/0.setup/0_1.2name_qual.py 参考（疑似开放题，建议核对是否混入长选项选择题）",
+        "## 2) src/0.setup/0_1.2name_qual.py reference (candidate open-ended items; verify no long-option closed items)",
         f"QUAL_COLUMNS = {qual_candidates!r}",
         "",
-        "## 3) src/0.setup/0_3.0setup_questions.py 参考",
+        "## 3) src/0.setup/0_3.0setup_questions.py reference",
         f"NUMERIC = {numeric_candidates!r}",
-        "# 疑似多选题组（基于 ':' 或 ' - ' 聚类，注意 1.5 步后列名可能被清理）：",
+        "# Candidate multi-select groups (grouped by ':' or ' - '; note names may be cleaned after Step 1.5):",
         f"MULTI = {dict(list(multi_groups.items())[:15])!r}",
         "",
-        f"## 4) 近似空列（非空值 < 2，共 {len(empty_cols)} 列，1.1remove_nacol 通常会自动清除）",
+        f"## 4) Nearly empty columns (< 2 non-null values, {len(empty_cols)} cols; usually dropped by 1.1remove_nacol)",
         f"# {empty_cols}",
         "",
     ]
     draft_txt = out_dir / "0_setup_draft.txt"
     draft_txt.write_text("\n".join(draft_lines), encoding="utf-8")
 
-    print(f"  疑似唯一 ID 列  ：{id_candidates or '未自动识别（请人工核对 RENAME 映射到 ' + repr(configured_id) + '）'}")
-    print(f"  猜测首个问题列  ：{first_question_guess!r}")
-    print(f"  疑似元数据列    ：{len(meta_candidates)} 列")
-    print(f"  近似空列(<2值)  ：{len(empty_cols)} 列")
-    print(f"  疑似开放题      ：{len(qual_candidates)} 列")
-    print(f"  疑似数值题      ：{len(numeric_candidates)} 列")
-    print(f"  疑似多选题组    ：{len(multi_groups)} 组")
+    print(f"  Candidate ID cols  : {id_candidates or 'Not auto-detected (map manually in RENAME -> ' + repr(configured_id) + ')'}")
+    print(f"  First question est.: {first_question_guess!r}")
+    print(f"  Metadata cols est. : {len(meta_candidates)}")
+    print(f"  Sparse cols (<2)   : {len(empty_cols)}")
+    print(f"  Open-ended est.    : {len(qual_candidates)}")
+    print(f"  Numeric items est. : {len(numeric_candidates)}")
+    print(f"  Multi-select groups: {len(multi_groups)}")
     print("-" * 50)
-    print(f"  [OK] 完整列画像已导出：{profile_csv.relative_to(proj)}")
-    print(f"  [OK] 配置草稿已导出  ：{draft_txt.relative_to(proj)}")
-    print("下一步：对照两份文件填写 src/0.setup/，然后运行 survey check。")
+    print(f"  [OK]   Column profile exported: {profile_csv.relative_to(proj)}")
+    print(f"  [OK]   Setup draft exported   : {draft_txt.relative_to(proj)}")
+    print("[NEXT] Review both files, update src/0.setup/ as needed, then run: survey check")
     return {
         "n_rows": n_rows,
         "n_cols": n_cols,
@@ -743,40 +741,39 @@ def inspect_raw(project: str | Path = ".") -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 3. 开跑前体检
+# 3. Preflight project check
 # ---------------------------------------------------------------------------
 def check_project(project: str | Path = ".") -> int:
-    """开跑前全量体检（只读检查，不修改任何文件）。
+    """Read-only preflight check before running the pipeline (modifies no files).
 
-    检查项包括：Python 版本、helperfunction 连通性、src/0.setup/ 与 step_options.py 语法与
-    参数类型、RAW_FILE/名册/历史表/母版文件存在性、动态 YEAR 漂移预警、以及第 9/10 步
-    Notebook 是否仍保留默认占位文字。
-    返回 0 表示体检通过（允许含 WARN 提醒），返回 1 表示存在必须先修复的 FAIL 错误。
+    Checks Python version, helperfunction import, src/0.setup/ and step_options.py syntax/types,
+    input file existence (raw, roster, history, templates), YEAR drift, and Stage 9/10 placeholders.
+    Returns 0 if passed (warnings allowed), or 1 if blocking [FAIL] errors are found.
     """
     proj = Path(project).expanduser().resolve()
     errors: list[str] = []
     warnings: list[str] = []
     oks: list[str] = []
 
-    print(f"=== 问卷项目开跑前体检：{proj.name} ===")
+    print(f"=== Preflight Check: {proj.name} ===")
 
     if sys.version_info < (3, 10):
-        errors.append(f"Python 版本过低（当前 {sys.version.split()[0]}），要求 >= 3.10。")
+        errors.append(f"Python version too old ({sys.version.split()[0]}); requires >= 3.10.")
     else:
-        oks.append(f"Python 版本：{sys.version.split()[0]}")
+        oks.append(f"Python version: {sys.version.split()[0]}")
 
     try:
         import helperfunction
-        oks.append(f"已连接核心库 helperfunction：{Path(helperfunction.__file__).resolve().parent}")
+        oks.append(f"Connected core package helperfunction: {Path(helperfunction.__file__).resolve().parent}")
         active_overrides = helperfunction.describe_active_local_overrides()
         if active_overrides:
-            oks.append("已自动加载本地私有覆写（local_overrides/，已受 .gitignore 隔离）：" + "; ".join(active_overrides))
+            oks.append("Loaded local private overrides (local_overrides/, gitignored): " + "; ".join(active_overrides))
     except Exception as exc:
-        errors.append(f"导入 helperfunction 失败：{exc}")
+        errors.append(f"Failed to import helperfunction: {exc}")
 
     setup_dir = proj / "src" / "0.setup"
     if not setup_dir.is_dir():
-        errors.append(f"未找到配置目录：{setup_dir}")
+        errors.append(f"Setup directory not found: {setup_dir}")
     loaded: dict[str, object] = {}
     if not errors:
         setup_files = sorted(p for p in setup_dir.glob("*.py") if not p.name.startswith("-"))
@@ -784,48 +781,48 @@ def check_project(project: str | Path = ".") -> int:
             try:
                 loaded[cfg_path.name] = _load_py(cfg_path, f"_preflight_setup_{idx}")
             except Exception as exc:
-                errors.append(f"配置文件加载失败 {cfg_path.relative_to(proj)}：{exc}")
+                errors.append(f"Failed to load config {cfg_path.relative_to(proj)}: {exc}")
 
         step_opt_path = proj / "step_options.py"
         if step_opt_path.is_file():
             try:
                 loaded["step_options.py"] = _load_py(step_opt_path, "_preflight_step_options")
-                oks.append("step_options.py 语法与加载正常")
+                oks.append("step_options.py syntax and import OK")
             except Exception as exc:
-                errors.append(f"step_options.py 加载失败：{exc}")
+                errors.append(f"Failed to load step_options.py: {exc}")
         else:
-            warnings.append("根目录未找到 step_options.py，各步骤将使用内置默认值。")
+            warnings.append("step_options.py not found in project root; steps will use built-in defaults.")
 
     fp = loaded.get("0_0filepath.py")
     if fp is not None:
         raw_path = _resolve_data_file(proj, getattr(fp, "RAW_FILE", None))
         if raw_path is None:
-            errors.append("0_0filepath.py 未填写 RAW_FILE。")
+            errors.append("RAW_FILE is not set in 0_0filepath.py.")
         elif not raw_path.is_file():
-            errors.append(f"原始数据文件不存在：{raw_path}")
+            errors.append(f"Raw data file not found: {raw_path}")
         elif raw_path.stat().st_size == 0:
-            errors.append(f"原始数据文件为空：{raw_path}")
+            errors.append(f"Raw data file is empty: {raw_path}")
         else:
-            oks.append(f"原始数据已就绪：{raw_path.name} ({_format_size(raw_path.stat().st_size)})")
+            oks.append(f"Raw data ready: {raw_path.name} ({_format_size(raw_path.stat().st_size)})")
 
         fp_src = (setup_dir / "0_0filepath.py").read_text(encoding="utf-8")
         if "date.today().year" in fp_src:
             warnings.append(
-                "0_0filepath.py 中 YEAR 仍使用 date.today().year；正式分析建议固定为整数年份（如 2026）以防跨年重跑漂移。"
+                "YEAR in 0_0filepath.py still uses date.today().year; pin an integer year (e.g., 2026) for reproducible reruns."
             )
         if not getattr(fp, "ID", None):
-            errors.append("0_0filepath.py 中 ID 不能为空。")
+            errors.append("ID cannot be empty in 0_0filepath.py.")
 
     contact = loaded.get("0_1contact.py")
     if contact is not None:
         roster = getattr(contact, "CONTACT_ROSTER", None)
         resps = getattr(contact, "CONTACT_RESPONSES", None)
         if bool(roster) != bool(resps):
-            warnings.append("0_1contact.py 中 CONTACT_ROSTER 与 CONTACT_RESPONSES 只填了一项，请确认是否需要配对。")
+            warnings.append("Only one of CONTACT_ROSTER / CONTACT_RESPONSES is set in 0_1contact.py; confirm if both are needed.")
         for label, val in [("CONTACT_ROSTER", roster), ("CONTACT_RESPONSES", resps)]:
             p = _resolve_data_file(proj, val)
             if p is not None and not p.is_file():
-                errors.append(f"0_1contact.py 的 {label} 文件不存在：{p}")
+                errors.append(f"{label} in 0_1contact.py not found: {p}")
 
     raw_fname = getattr(fp, "RAW_FILE", None) if fp is not None else None
     hist = loaded.get("0_4history.py")
@@ -846,35 +843,35 @@ def check_project(project: str | Path = ".") -> int:
                     exclude_files=(hist_file_cfg, qa_map_cfg, getattr(pop, "LOOKUP_FILE", None)),
                 )
                 if found_pop:
-                    oks.append(f"0_2population.py (POP_FILE='auto') 自动发现名册：data/{found_pop}")
+                    oks.append(f"0_2population.py (POP_FILE='auto') auto-detected roster: data/{found_pop}")
                 else:
-                    oks.append("0_2population.py (POP_FILE='auto')：data/ 暂未发现名册文件，运行时自动跳过")
+                    oks.append("0_2population.py (POP_FILE='auto'): no roster file found in data/; will skip automatically")
             except ValueError as exc:
                 errors.append(str(exc))
         elif pop_file_cfg:
             p = _resolve_data_file(proj, pop_file_cfg)
             if not p.is_file():
-                errors.append(f"0_2population.py 的 POP_FILE 不存在：{p}")
+                errors.append(f"POP_FILE in 0_2population.py not found: {p}")
             if not pop_cols:
                 if auto_pop:
-                    oks.append("0_2population.py 启用了 AUTO_DETECT_POP = True，运行时将自动识别名册中的 ppid 与常见人口分组列")
+                    oks.append("0_2population.py has AUTO_DETECT_POP = True; will auto-detect ppid and demographic grouping columns")
                 else:
-                    warnings.append("0_2population.py 填写了 POP_FILE，但 POP_COLUMNS 为空且关闭了 AUTO_DETECT_POP（不会并入任何名册字段）。")
+                    warnings.append("POP_FILE is set in 0_2population.py, but POP_COLUMNS is empty and AUTO_DETECT_POP is False (no roster columns will be merged).")
             pop_key = str(getattr(pop, "POP_KEY", "") or "").strip().lower()
             survey_key = str(getattr(pop, "SURVEY_KEY", "") or "").strip().lower()
             email_key = bool(getattr(pop, "EMAIL_KEY", False))
             if email_key and (
                 "ppid" in pop_key or "ppid" in survey_key or pop_key == "id" or survey_key == "id"
             ):
-                warnings.append("0_2population.py 按 ppid/ID 合并名册时，建议设置 EMAIL_KEY = False。")
+                warnings.append("When merging on ppid/ID in 0_2population.py, set EMAIL_KEY = False.")
         gp_cols = getattr(pop, "GROUP_COLUMNS", [])
         if isinstance(gp_cols, str) and gp_cols.strip().lower() == "auto":
-            oks.append("0_2population.py 已启用 GROUP_COLUMNS = 'auto'（Step 2.3 自动启用高置信问卷人口题并排除名册重复列）")
+            oks.append("0_2population.py has GROUP_COLUMNS = 'auto' (Step 2.3 will auto-enable high-confidence in-survey demographic items)")
         lookup_file = getattr(pop, "LOOKUP_FILE", None)
         if lookup_file:
             p = _resolve_data_file(proj, lookup_file)
             if not p.is_file():
-                errors.append(f"0_2population.py 的 LOOKUP_FILE 不存在：{p}")
+                errors.append(f"LOOKUP_FILE in 0_2population.py not found: {p}")
 
     if hist is not None:
         if isinstance(hist_file_cfg, str) and hist_file_cfg.strip().lower() == "auto":
@@ -886,19 +883,19 @@ def check_project(project: str | Path = ".") -> int:
                     exclude_files=(pop_file_cfg, qa_map_cfg),
                 )
                 if found_hist:
-                    oks.append(f"0_4history.py (HISTORY_FILE='auto') 自动发现历史表：data/{found_hist}")
+                    oks.append(f"0_4history.py (HISTORY_FILE='auto') auto-detected history file: data/{found_hist}")
                 else:
-                    oks.append("0_4history.py (HISTORY_FILE='auto')：data/ 暂未发现历史文件，运行时自动跳过")
+                    oks.append("0_4history.py (HISTORY_FILE='auto'): no history file found in data/; will skip automatically")
             except ValueError as exc:
                 errors.append(str(exc))
         elif hist_file_cfg:
             p = _resolve_data_file(proj, hist_file_cfg)
             if p is not None and not p.is_file():
-                errors.append(f"0_4history.py 的 HISTORY_FILE 文件不存在：{p}")
+                errors.append(f"HISTORY_FILE in 0_4history.py not found: {p}")
         if qa_map_cfg:
             p = _resolve_data_file(proj, qa_map_cfg)
             if p is not None and not p.is_file():
-                errors.append(f"0_4history.py 的 QA_MAP_FILE 文件不存在：{p}")
+                errors.append(f"QA_MAP_FILE in 0_4history.py not found: {p}")
 
     setup_type_rules = [
         ("0_1.1kept_col.py", {"KEEP": list, "EXCLUDE": list, "RENAME": dict, "PROTECTED": list}),
@@ -918,7 +915,7 @@ def check_project(project: str | Path = ".") -> int:
             val = getattr(mod, attr, None)
             if val is not None and not isinstance(val, expected):
                 exp_label = "/".join(t.__name__ for t in expected) if isinstance(expected, tuple) else expected.__name__
-                errors.append(f"src/0.setup/{fname} 中 {attr} 类型应为 {exp_label}，当前为 {type(val).__name__}。")
+                errors.append(f"{attr} in src/0.setup/{fname} must be {exp_label}, got {type(val).__name__}.")
 
     opts = loaded.get("step_options.py")
     if opts is not None:
@@ -943,24 +940,24 @@ def check_project(project: str | Path = ".") -> int:
         for attr, expected in opt_rules.items():
             val = getattr(opts, attr, None)
             if val is not None and not isinstance(val, expected):
-                errors.append(f"step_options.py 中 {attr} 类型应为 {expected.__name__}，当前为 {type(val).__name__}。")
+                errors.append(f"{attr} in step_options.py must be {expected.__name__}, got {type(val).__name__}.")
 
         for attr in ("PDF_TEMPLATE", "REFERENCE_PPTX"):
             val = getattr(opts, attr, None)
             if val:
                 p = Path(val).expanduser()
                 if not p.is_file():
-                    errors.append(f"step_options.py 的 {attr} 文件不存在：{p}")
+                    errors.append(f"{attr} file in step_options.py not found: {p}")
 
     if fp is not None:
         if getattr(fp, "REPORT_FORMATS", ()):
             nb_path = proj / "src" / "9pdf" / "9.1_2dynamic.ipynb"
             if nb_path.is_file() and "[Summarize the target population" in nb_path.read_text(encoding="utf-8"):
-                warnings.append("已开启 REPORT_FORMATS，但 src/9pdf/9.1_2dynamic.ipynb 仍包含默认占位文字。")
+                warnings.append("REPORT_FORMATS is enabled, but src/9pdf/9.1_2dynamic.ipynb still contains default placeholder text.")
         if getattr(fp, "SLIDES", False):
             nb_path = proj / "src" / "10ppt" / "10.1dynamic.ipynb"
             if nb_path.is_file() and "Replace with a verified finding" in nb_path.read_text(encoding="utf-8"):
-                warnings.append("已开启 SLIDES=True，但 src/10ppt/10.1dynamic.ipynb 仍包含默认占位文字。")
+                warnings.append("SLIDES=True, but src/10ppt/10.1dynamic.ipynb still contains default placeholder text.")
 
     for nb_rel in ("src/9pdf/9.1_2dynamic.ipynb", "src/10ppt/10.1dynamic.ipynb"):
         nb_p = proj / nb_rel
@@ -968,7 +965,7 @@ def check_project(project: str | Path = ".") -> int:
             try:
                 json.loads(nb_p.read_text(encoding="utf-8"))
             except Exception as exc:
-                errors.append(f"Notebook JSON 格式损坏 {nb_rel}：{exc}")
+                errors.append(f"Invalid notebook JSON in {nb_rel}: {exc}")
 
     for msg in oks:
         print(f"  [OK]   {msg}")
@@ -979,29 +976,29 @@ def check_project(project: str | Path = ".") -> int:
 
     print("-" * 50)
     if errors:
-        print(f"体检未通过：{len(errors)} 项错误，{len(warnings)} 项提醒。请先修复 [FAIL] 项。")
+        print(f"[FAIL] Preflight failed: {len(errors)} error(s), {len(warnings)} warning(s). Fix [FAIL] items first.")
         return 1
     if warnings:
-        print(f"体检通过（含 {len(warnings)} 项提醒），可以继续运行流水线。")
+        print(f"[PASS] Preflight passed with {len(warnings)} warning(s). Ready to run the pipeline.")
         return 0
-    print("体检全部通过，可以直接运行流水线！")
+    print("[PASS] All preflight checks passed. Ready to run the pipeline.")
     return 0
 
 
 # ---------------------------------------------------------------------------
-# 4. 查看产出进度
+# 4. Project status and output progress
 # ---------------------------------------------------------------------------
 def project_status(project: str | Path = ".") -> int:
-    """列出当前项目 data/ 与 output/ 的产出文件、各阶段完成情况及下一步建议。"""
+    """Display data/ and output/ artifacts, milestone progress, last run audit, and next steps."""
     proj = Path(project).expanduser().resolve()
     data_dir = proj / "data"
     out_dir = proj / "output"
 
-    print(f"=== 项目产出进度：{proj.name} ===")
+    print(f"=== Project Status: {proj.name} ===")
     for folder_name, folder in (("data", data_dir), ("output", out_dir)):
         print(f"\n[{folder_name}/]")
         if not folder.is_dir():
-            print("  (目录不存在)")
+            print("  (directory not found)")
             continue
         files = sorted(
             p for p in folder.rglob("*")
@@ -1012,16 +1009,16 @@ def project_status(project: str | Path = ".") -> int:
             and p.name != ".DS_Store"
         )
         if not files:
-            print("  (暂无文件)")
+            print("  (no files yet)")
             continue
         for p in files[:40]:
             st = p.stat()
             mtime = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
             print(f"  - {p.relative_to(folder).as_posix():<42} {_format_size(st.st_size):>9}   {mtime}")
         if len(files) > 40:
-            print(f"  ... 共 {len(files)} 个文件（仅展示前 40 项）")
+            print(f"  ... {len(files)} files total (showing first 40)")
 
-    # 识别各阶段核心产出
+    # Detect key outputs by stage
     has_inspect = (out_dir / "0_raw_profile.csv").is_file()
     has_s1 = (data_dir / "1.5clear_q.csv").is_file() or (data_dir / "1.2quan.csv").is_file()
     has_s3 = (data_dir / "3.6sum_pospct.xlsx").is_file() or (data_dir / "3.3full_pct.xlsx").is_file()
@@ -1061,27 +1058,27 @@ def project_status(project: str | Path = ".") -> int:
 
     milestones = []
     if has_inspect:
-        milestones.append("0画像 ✓")
+        milestones.append("0:Profile ✓")
     if has_s1:
-        milestones.append("1拆洗 ✓")
+        milestones.append("1:Clean ✓")
     if has_s3:
-        milestones.append("3统计 ✓")
+        milestones.append("3:Stats ✓")
     if has_s4:
-        milestones.append("4历年 ✓")
+        milestones.append("4:History ✓")
     if has_s7:
-        milestones.append("7Tableau ✓")
+        milestones.append("7:Tableau ✓")
     if has_s8_out:
-        milestones.append(f"8图册 ✓ ({len(chart_pngs)} PNG / {len(chart_docs)} Word)")
+        milestones.append(f"8:Charts ✓ ({len(chart_pngs)} PNG / {len(chart_docs)} Word)")
     elif stage8_data:
-        milestones.append("8中间表(未出图)")
+        milestones.append("8:TablesOnly")
     if report_files:
-        milestones.append(f"9报告 ✓ ({len(report_files)})")
+        milestones.append(f"9:Report ✓ ({len(report_files)})")
     if ppt_files:
-        milestones.append(f"10PPT ✓ ({len(ppt_files)})")
+        milestones.append(f"10:PPT ✓ ({len(ppt_files)})")
     if has_s12:
-        milestones.append("12回归宽表 ✓")
+        milestones.append("12:RegPrep ✓")
 
-    # 读取最近一次运行记录（动态识别摘要）+ 实时扫描全部 data/*_prep.xlsx 诊断表
+    # Load last run audit + live scan of all data/*_prep.xlsx workbooks
     try:
         from helperfunction import load_last_run_audit, scan_prep_diagnostics
         last_audit = load_last_run_audit(proj)
@@ -1092,100 +1089,100 @@ def project_status(project: str | Path = ".") -> int:
 
     exec_log_path = out_dir / "execution_log.md"
     if last_audit or exec_log_path.is_file():
-        print("\n[最近一次运行与执行日志]")
+        print("\n[Last Run & Execution Log]")
         if last_audit:
-            st_lbl = "失败中断" if last_audit.get("status") == "failed" else "已完成"
+            st_lbl = "Failed" if last_audit.get("status") == "failed" else "Completed"
             scope_lbl = "Step 12 (--only-reg-prep)" if last_audit.get("only_reg_prep") else f"--through {last_audit.get('through', '?')}"
             n_notes = len(last_audit.get("notes") or [])
-            print(f"  • 最近运行：{last_audit.get('timestamp', '')} | {scope_lbl} | {st_lbl}（记录 {n_notes} 项动态识别）")
+            print(f"  Status : {st_lbl} | {scope_lbl} | {last_audit.get('timestamp', '')} ({n_notes} auto-detection notes)")
             if last_audit.get("failed_step"):
-                print(f"  ✗ 上次中断于：{last_audit['failed_step']} — {last_audit.get('error_msg', '')[:120]}")
+                print(f"  Halted : {last_audit['failed_step']} — {last_audit.get('error_msg', '')[:120]}")
         if exec_log_path.is_file():
-            print("  • 完整执行日志：output/execution_log.md（VS Code 打开按 Cmd+Shift+V / Ctrl+Shift+V 预览，支持折叠展开）")
+            print("  Log    : output/execution_log.md  (VS Code preview: Cmd+Shift+V / Ctrl+Shift+V)")
 
     if prep_items:
         attn = [x for x in prep_items if x["needs_attention"]]
         clean = [x for x in prep_items if not x["needs_attention"]]
-        print("\n[重点核查清单 — data/*_prep.xlsx]")
+        print("\n[Priority Review — data/*_prep.xlsx]")
         if attn:
             for item in attn[:5]:
                 badges = []
                 if item["n_err"]:
-                    badges.append(f"✗ {item['n_err']} ERROR")
+                    badges.append(f"ERROR: {item['n_err']}")
                 if item["n_warn"]:
-                    badges.append(f"⚠ {item['n_warn']} WARN")
+                    badges.append(f"WARN: {item['n_warn']}")
                 if item["unmapped_majors_n"]:
-                    badges.append(f"⚠ {item['unmapped_majors_n']} 未映射专业")
+                    badges.append(f"Unmapped Majors: {item['unmapped_majors_n']}")
                 if item["n_suggest"]:
-                    badges.append(f"💡 {item['n_suggest']} SUGGEST")
+                    badges.append(f"SUGGEST: {item['n_suggest']}")
                 top_part = f" ({item['top_flag']})" if item["top_flag"] else ""
-                print(f"  • {item['rel_path']}  [{', '.join(badges)}]{top_part} — 修改：{item['edit_where']}")
+                print(f"  • {item['rel_path']}  [{', '.join(badges)}]{top_part} — Edit: {item['edit_where']}")
             if len(attn) > 5:
-                print(f"  ... 其余 {len(attn) - 5} 项详见 output/execution_log.md")
+                print(f"  ... {len(attn) - 5} more item(s) in output/execution_log.md")
         if clean:
-            print(f"  ✓ 其余 {len(clean)} 份诊断表全部通过（0 ERROR / 0 WARN）")
+            print(f"  ✓ {len(clean)} other diagnostic workbook(s) passed (0 ERROR / 0 WARN)")
 
     print("\n" + "-" * 50)
     if milestones:
-        print("已完成阶段：" + " | ".join(milestones))
+        print("[DONE]   " + " | ".join(milestones))
 
     if has_s12:
-        extra = "" if has_s8_out else "（如需分组图表与 Word 图册，也可运行 survey run --through 8）"
+        extra = "" if has_s8_out else " (Or run `survey run --through 8` for subgroup charts and Word chartbooks.)"
         print(
-            "状态提示：已生成 output/12_student_regression_ready.xlsx，可直接横向合并至 Enrollment/Retention 表建模。"
+            "[NEXT]   Generated output/12_student_regression_ready.xlsx — ready to merge with Enrollment/Retention tables for modeling."
             + extra
         )
     elif ppt_files:
-        names = "、".join(p.name for p in ppt_files[:3])
+        names = ", ".join(p.name for p in ppt_files[:3])
         print(
-            f"状态提示：已完成第 10 步 PPTX 渲染（{names}）。"
-            "如需补充开放题质性解读，请在 src/11qual/11.1_1rawtx.txt 整理后回填第 9/10 步笔记本并重跑 survey run --through 10；"
-            "如需学生级回归宽表，可运行 survey reg-prep。"
+            f"[NEXT]   Step 10 PPTX rendered ({names}). "
+            "To add qualitative themes, update src/11qual/11.1_1rawtx.txt, paste into Stage 9/10 notebooks, and re-run `survey run --through 10`; "
+            "or run `survey reg-prep` for Stage 12 regression features."
         )
     elif report_files:
-        names = "、".join(p.name for p in report_files[:3])
+        names = ", ".join(p.name for p in report_files[:3])
         print(
-            f"状态提示：已完成第 9 步正式报告渲染（{names}）。"
-            "下一步可编辑 src/10ppt/10.1dynamic.ipynb（设 SLIDES = True）运行 survey run --through 10，或运行 survey reg-prep。"
+            f"[NEXT]   Step 9 report rendered ({names}). "
+            "Next: edit src/10ppt/10.1dynamic.ipynb (set SLIDES = True) and run `survey run --through 10`, or run `survey reg-prep`."
         )
     elif has_s8_out:
-        doc_preview = "、".join(p.relative_to(out_dir).as_posix() for p in chart_docs[:3])
+        doc_preview = ", ".join(p.relative_to(out_dir).as_posix() for p in chart_docs[:3])
         if len(chart_docs) > 3:
-            doc_preview += f" 等 {len(chart_docs)} 份"
-        doc_part = f"，Word 图册：{doc_preview}" if chart_docs else "（未检测到 Word 图册，可检查 0_8viz.py 中 CHART_DOC）"
+            doc_preview += f" ({len(chart_docs)} total)"
+        doc_part = f", Word chartbooks: {doc_preview}" if chart_docs else " (no Word chartbook detected; check CHART_DOC in 0_8viz.py)"
         print(
-            f"状态提示：已完成第 8 步分组图表导出（共 {len(chart_pngs)} 张 PNG{doc_part}）。"
-            "下一步可核对图表后编辑 src/9pdf/9.1_2dynamic.ipynb（设 REPORT_FORMATS）运行 survey run --through 9，"
-            "或运行 survey reg-prep 生成第 12 步回归宽表。"
+            f"[NEXT]   Step 8 group charts exported ({len(chart_pngs)} PNG{doc_part}). "
+            "Next: review charts, edit src/9pdf/9.1_2dynamic.ipynb (set REPORT_FORMATS), and run `survey run --through 9`, "
+            "or run `survey reg-prep` for Stage 12."
         )
     elif stage8_data:
-        names = "、".join(p.name for p in stage8_data[:3])
+        names = ", ".join(p.name for p in stage8_data[:3])
         print(
-            f"状态提示：检测到 data/ 已有第 8 步中间表（{names}），但 output/ 中尚未生成 PNG 图表或 Word 图册。"
-            "请检查第 8.2–8.6 步是否中途报错（或 0_8viz.py 的 CHART_GROUPS / SIG_CHARTS_ONLY 过滤为空），修复后重跑 survey run --through 8。"
+            f"[NEXT]   Step 8 intermediate tables exist in data/ ({names}), but PNG charts or Word chartbook not yet exported to output/. "
+            "Check Steps 8.2-8.6 for errors (or verify CHART_GROUPS / SIG_CHARTS_ONLY in 0_8viz.py), then re-run `survey run --through 8`."
         )
     elif has_s7:
-        print("状态提示：已生成 output/7.1tableau.xlsx，可继续运行 survey run --through 8（分组图表与 Word 图册）或 survey reg-prep（第 12 步回归准备）。")
+        print("[NEXT]   Generated output/7.1tableau.xlsx. Run `survey run --through 8` (charts & Word chartbook) or `survey reg-prep` (Stage 12).")
     elif has_s4:
-        print("状态提示：已完成第 4 步历年对齐，可继续运行 survey run --through 7 生成 output/7.1tableau.xlsx。")
+        print("[NEXT]   Completed Stage 4 historical alignment. Run `survey run --through 7` to generate output/7.1tableau.xlsx.")
     elif has_s3:
-        print("状态提示：已完成第 3 步百分比计算。如需接入往年数据请配置 src/0.setup/0_4history.py 后运行 survey run --through 4；否则可直接运行 survey run --through 7。")
+        print("[NEXT]   Completed Stage 3 percentages. Configure src/0.setup/0_4history.py for prior-year trends, or run `survey run --through 7`.")
     elif has_s1:
-        print("状态提示：已完成第 1 步原始数据拆洗，核对 data/1.2qual.csv、1.2quan.csv 与 *_prep.xlsx 后可运行 survey run --through 3 或 --through 7。")
+        print("[NEXT]   Completed Stage 1 cleaning. Review data/1.2qual.csv, 1.2quan.csv, and *_prep.xlsx, then run `survey run --through 3` or `--through 7`.")
     elif has_inspect:
-        print("状态提示：已完成原始数据画像，建议完善 src/0.setup/ 后运行 survey check 与 survey run --through 1。")
+        print("[NEXT]   Completed raw profile. Update src/0.setup/ as needed, then run `survey check` and `survey run --through 1`.")
     else:
-        print("状态提示：项目刚初始化，建议放入原始数据后先运行 survey inspect。")
+        print("[NEXT]   Project initialized. Add your raw export to data/ and run `survey inspect`.")
     return 0
 
 
 # ---------------------------------------------------------------------------
-# 5. Python 函数式调用流水线（免命令行参数拼接）
+# 5. Programmatic Python pipeline wrappers
 # ---------------------------------------------------------------------------
 def list_steps() -> list[str]:
-    """返回完整流水线步骤列表。"""
+    """Return the ordered list of all pipeline steps."""
     from helperfunction.pipeline import STEPS
-    return [s for s in STEPS if not s.startswith("12.")] + ["11qual/11.0note.txt（人工步骤）"] + [s for s in STEPS if s.startswith("12.")]
+    return [s for s in STEPS if not s.startswith("12.")] + ["11qual/11.0note.txt (manual step)"] + [s for s in STEPS if s.startswith("12.")]
 
 
 def run_pipeline(
@@ -1194,15 +1191,15 @@ def run_pipeline(
     dry_run: bool = False,
     only_reg_prep: bool = False,
 ):
-    """在 Python 脚本或 Jupyter Notebook 中直接驱动项目流水线。
+    """Run the survey pipeline programmatically from Python or Jupyter.
 
-    参数：
-    - project: 项目文件夹路径（默认当前目录 "."）
-    - through: 运行到第几阶段（1–12，常用 1=拆洗检查、7=Tableau 表、8=含图表、12=含回归准备）
-    - dry_run: True 时仅打印本次执行计划及每步来源（内置共享 / 本地覆写），不实际运行
-    - only_reg_prep: True 时跳过前 11 步，直接基于已生成的检查表运行第 12 步学生级回归准备
+    Args:
+    - project: Project directory path (default: ".")
+    - through: Final stage to run (1-12; common: 1=clean, 7=Tableau, 8=charts, 12=reg-prep)
+    - dry_run: Preview planned steps and sources (built-in vs. local override) without executing
+    - only_reg_prep: Skip Stages 1-11 and run only Stage 12 regression feature prep
 
-    示例：sa.run_pipeline("./2026_student_survey", through=7)
+    Example: sa.run_pipeline("./2026_student_survey", through=7)
     """
     from helperfunction.pipeline import main as pipeline_main
 
@@ -1224,12 +1221,12 @@ def run_pipeline(
 
 
 def run_reg_prep(project: str | Path = ".", dry_run: bool = False):
-    """快捷函数：跳过前 11 步，直接执行第 12 步学生级回归准备。"""
+    """Shortcut: skip Stages 1-11 and run Stage 12 student-level regression prep."""
     return run_pipeline(project=project, dry_run=dry_run, only_reg_prep=True)
 
 
 # ---------------------------------------------------------------------------
-# 6. 10 秒一键体验：纯合成 60 人模拟问卷 + 名册（免真实数据端到端跑通）
+# 6. 10-second end-to-end synthetic demo (60 students + roster)
 # ---------------------------------------------------------------------------
 def run_demo(
     dest: str | Path = "./demo_survey_run",
@@ -1237,13 +1234,13 @@ def run_demo(
     seed: int = 2026,
     run_stages: bool = True,
 ) -> Path:
-    """生成纯合成模拟问卷与名册并跑通第 1–7 步（含 Wilson 95% 区间与 Fisher 回退）+ 第 12 步回归降维。
+    """Generate a synthetic survey + roster and run Stages 1-7 (Wilson 95% CI + Fisher fallback) + Stage 12.
 
-    参数：
-    - dest: 演示项目输出目录（若已存在将自动中止以免误覆盖）
-    - n_students: 合成学生人数（默认 60 人，含小样本亚组以演示掩码与 Fisher 回退）
-    - seed: 随机种子（确保可完全复现）
-    - run_stages: True 时自动执行 inspect → check → run(--through 7) → reg-prep
+    Args:
+    - dest: Target demo project directory (aborts if it already exists)
+    - n_students: Number of synthetic students (default 60, includes a small subgroup for MASK_N=5 & Fisher demo)
+    - seed: Random seed for full reproducibility
+    - run_stages: When True, runs inspect -> check -> run(--through 7) -> reg-prep
     """
     import numpy as np
     import pandas as pd
@@ -1256,7 +1253,7 @@ def run_demo(
     rng = np.random.default_rng(seed)
     n = int(n_students)
 
-    # 1) 生成纯合成名册（含 4 名 Non-Matriculant 小样本亚组以触发 MASK_N=5 与 Fisher 精确检验）
+    # 1) Generate synthetic roster (includes 4 Non-Matriculants to demonstrate MASK_N=5 and Fisher exact fallback)
     ppids = [f"{1001 + i:06d}" for i in range(n)]
     emails = [f"student{1001 + i:04d}@university.edu" for i in range(n)]
 
@@ -1276,7 +1273,7 @@ def run_demo(
     roster_path = project / "data" / "roster.xlsx"
     roster_df.to_excel(roster_path, index=False)
 
-    # 2) 生成两因子潜变量，使第 12 步 PCA / Cronbach alpha / 相关性矩阵具有清晰结构
+    # 2) Generate two latent factors for clean Stage 12 PCA, Cronbach alpha, and correlation structure
     f_acad = rng.normal(0.0, 1.0, size=n) + np.where(res_comm == "R", 0.35, -0.25)
     f_belong = rng.normal(0.0, 1.0, size=n) + np.where(res_comm == "R", 0.65, -0.55)
 
@@ -1296,15 +1293,15 @@ def run_demo(
     q_peers = _to_likert5(f_belong + 0.10, agree_labels)
     q_welcome = _to_likert5(f_belong - 0.05, agree_labels)
 
-    # 多选题（Alchemer 风格 "选项:题干"）
+    # Multi-select items (Alchemer "Option:Question" format)
     club_art = np.where(rng.random(n) < 0.38, "Art", None)
     club_sports = np.where(rng.random(n) < (0.52 * (res_comm == "R") + 0.22 * (res_comm == "C")), "Sports", None)
     club_vol = np.where(rng.random(n) < 0.44, "Volunteering", None)
 
-    # 连续数值题
+    # Continuous numeric item
     study_hours = np.clip(np.round(14 + 3.2 * f_acad + rng.normal(0, 2.5, size=n)), 3, 35).astype(int)
 
-    # 开放题（定性评论，部分留空）
+    # Open-ended qualitative feedback (with realistic missingness)
     sample_comments = [
         "Academic advising sessions were clear and helped me plan my degree roadmap.",
         "More evening tutoring hours and quiet study rooms in the library would help commuters.",
@@ -1336,7 +1333,7 @@ def run_demo(
     raw_path = project / "data" / "raw.xlsx"
     raw_df.to_excel(raw_path, index=False)
 
-    # 3) 预填可直接跑通的 src/0.setup/* 与 step_options.py
+    # 3) Pre-populate ready-to-run src/0.setup/* and step_options.py
     setup = project / "src" / "0.setup"
 
     (setup / "0_0filepath.py").write_text(
@@ -1464,22 +1461,22 @@ GROUP_LABELS = {"Res Comm": "Residency", "Class": "Class Level"}
     )
     opts_path.write_text(opts_txt, encoding="utf-8")
 
-    print(f"\n=== 已生成纯合成 60 人模拟演示项目：{project} ===")
-    print("  [OK]   data/raw.xlsx (60 名合成学生：6 个李克特量表题 + 1 组多选题 + 1 个数值题 + 1 个开放题)")
-    print("  [OK]   data/roster.xlsx (合成学生名册：含小样本亚组以验证 MASK_N=5 与 Fisher 回退)")
+    print(f"\n=== Generated Synthetic {n}-Student Demo Project: {project} ===")
+    print(f"  [OK]   data/raw.xlsx ({n} synthetic students: 6 Likert items + 1 multi-select + 1 numeric + 1 open-ended)")
+    print("  [OK]   data/roster.xlsx (synthetic roster with small subgroup for MASK_N=5 and Fisher fallback)")
 
     if run_stages:
         inspect_raw(project)
         rc = check_project(project)
         if rc != 0:
-            raise RuntimeError("Demo 体检未通过，请检查上方输出。")
+            raise RuntimeError("Demo preflight check failed; review output above.")
         run_pipeline(project, through=7)
         run_reg_prep(project)
-        print("\n=== 10 秒快速体验已完成！核心产出如下 ===")
-        print(f"  - 原始列画像与草稿  : {project / 'output' / '0_raw_profile.csv'}")
-        print(f"  - Tableau 统计宽表  : {project / 'output' / '7.1tableau.xlsx'} (含 Wilson 95% 区间 + Fisher 回退)")
-        print(f"  - 降维与信度诊断指南: {project / 'output' / '12_reg_prep_guide.txt'}")
-        print(f"  - 学生级回归宽表    : {project / 'output' / '12_student_regression_ready.xlsx'}")
-        print(f"  - 学生级回归 CSV    : {project / 'output' / '12_student_features.csv'}")
+        print("\n=== 10-Second Demo Complete! Key Outputs ===")
+        print(f"  - Raw column profile : {project / 'output' / '0_raw_profile.csv'}")
+        print(f"  - Tableau workbook   : {project / 'output' / '7.1tableau.xlsx'} (Wilson 95% CI + Fisher fallback)")
+        print(f"  - Reg-prep guide     : {project / 'output' / '12_reg_prep_guide.txt'}")
+        print(f"  - Regression Excel   : {project / 'output' / '12_student_regression_ready.xlsx'}")
+        print(f"  - Regression CSV     : {project / 'output' / '12_student_features.csv'}")
 
     return project

@@ -15,12 +15,12 @@ def classify_questions(df, id_col, skip, multi, numeric, auto_options=AUTO_OPTIO
     options = [c for cols in multi.values() for c in cols]
     if any(not cols for cols in multi.values()) or len(options) != len(set(options)) or set(options) & set(numeric):
         raise ValueError(
-            "多选题列必须非空且互不重叠，并与数值题分开；请打开 data/3.0_0setup_prep.xlsx 查看 flag 与 suggestion。"
+            "MULTI option lists must be non-empty, disjoint, and separate from NUMERIC. Open data/3.0_0setup_prep.xlsx to review `flag` and `suggestion`."
         )
     missing = (set(options) | set(numeric)) - set(questions)
     if missing:
         raise ValueError(
-            f"第 3 步找不到问题列：{missing}；请打开 data/3.0_0setup_prep.xlsx 查看模糊匹配的 suggestion 并更新 0_3.0setup_questions.py。"
+            f"Stage 3 columns not found: {missing}. Open data/3.0_0setup_prep.xlsx for fuzzy-match suggestions and update src/0.setup/0_3.0setup_questions.py."
         )
     single = [c for c in questions if c not in {*numeric, *options}]
     if auto_options:
@@ -34,7 +34,7 @@ def classify_questions(df, id_col, skip, multi, numeric, auto_options=AUTO_OPTIO
             if len(cols) < 2 or not out[cols].nunique().le(1).all():
                 continue
             if name in out or name in multi:
-                raise ValueError(f"自动识别的题干重名：{name}。请显式配置 MULTI")
+                raise ValueError(f"Auto-detected question stem collides with existing column: {name!r}. Configure MULTI explicitly.")
             single = [c for c in single if c not in cols]
             if out[cols].notna().sum(axis=1).le(1).all():
                 out[name] = out[cols].bfill(axis=1).iloc[:, 0]
@@ -58,13 +58,13 @@ def run_classify_questions(p):
     if hasattr(p, "add_note"):
         auto_multi = [q for q in p.multi if q not in (getattr(p, "MULTI", None) or {})]
         grp_names = [g.removeprefix("demo_") for g in p.groups]
-        parts = [f"单选 {len(p.single)} 题、多选 {len(p.multi)} 组、数值 {len(p.NUMERIC)} 题、分组 {len(p.groups)} 个 ({', '.join(grp_names) or '无'})"]
+        parts = [f"Single={len(p.single)}, Multi={len(p.multi)}, Numeric={len(p.NUMERIC)}, Groups={len(p.groups)} ({', '.join(grp_names) or 'none'})"]
         if auto_multi:
-            parts.append(f"其中 AUTO_OPTIONS 自动归并多选题 {len(auto_multi)} 组 ({', '.join(auto_multi[:3])})")
+            parts.append(f"AUTO_OPTIONS grouped {len(auto_multi)} multi-select set(s) ({', '.join(auto_multi[:3])})")
         p.add_note(
             "3.0",
-            "题型与分组角色自动分类",
-            "；".join(parts),
+            "Question & Grouping Role Classification",
+            "; ".join(parts),
             review_file="data/3.0_1question_roles.csv & data/3.0_0setup_prep.xlsx",
-            edit_where="src/0.setup/0_3.0setup_questions.py (MULTI / NUMERIC / AUTO_OPTIONS) 或 0_2population.py (SKIP_QUESTIONS)",
+            edit_where="src/0.setup/0_3.0setup_questions.py (MULTI / NUMERIC / AUTO_OPTIONS) or 0_2population.py (SKIP_QUESTIONS)",
         )

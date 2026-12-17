@@ -19,8 +19,8 @@ def rename_values(earlier_profile=None):
         if earlier_profile not in all_profiles:
             available = sorted(all_profiles.keys())
             raise KeyError(
-                f"未找到 RECODE_PROFILE={earlier_profile!r}（当前可用：{available}）。"
-                "如需使用机构私有 profile，请将其放入 local_overrides/recode_rules.py。"
+                f"RECODE_PROFILE={earlier_profile!r} not found (available: {available}). "
+                "Place institution-specific profiles in local_overrides/recode_rules.py."
             )
         rules.update(all_profiles[earlier_profile])
     return rules
