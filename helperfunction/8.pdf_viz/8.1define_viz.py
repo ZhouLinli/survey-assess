@@ -3,7 +3,7 @@ import re
 # 统一调色板：
 # - 年份 / 分组比较图（8.2 / 8.5）从前往后取色；
 # - 答案等级堆叠图（8.3 / 8.4）从后往前反取，避免与年份图例颜色混淆，并让最强正面项使用高饱和深紫红 #641F45。
-DEFAULT_PALETTE = ["#B2BEB5", "#69b3e7", "#13294b", "#fcb53b", "#da291c", "#bcbd22", "#5c88da", "#641F45"]
+DEFAULT_PALETTE = ["#cfe6eb","#85c5d6", "#4192a3","#69b3e7", "#13294b","#13502e","#5b8844","#128a54", "#e68d15","#dfc17a","#c4931a", "#aa8981","#daa57c", "#a24a22",]#"#bd7152", 
 ANSWER_PALETTE = list(reversed(DEFAULT_PALETTE))
 
 
