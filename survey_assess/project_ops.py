@@ -1101,7 +1101,7 @@ def project_status(project: str | Path = ".") -> int:
             if last_audit.get("failed_step"):
                 print(f"  ✗ 上次中断于：{last_audit['failed_step']} — {last_audit.get('error_msg', '')[:120]}")
         if exec_log_path.is_file():
-            print("  • 完整执行日志：output/execution_log.md（含全部动态识别明细、当前处理方式、不处理/处理后影响与解决方案）")
+            print("  • 完整执行日志：output/execution_log.md（VS Code 打开按 Cmd+Shift+V / Ctrl+Shift+V 预览，支持折叠展开）")
 
     if prep_items:
         attn = [x for x in prep_items if x["needs_attention"]]

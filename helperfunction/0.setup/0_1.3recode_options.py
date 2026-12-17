@@ -22,6 +22,8 @@ DEFAULT_NA_PATTERNS = (
     r"^.*\(\s*(?:please\s+)?specify\s*\)\s*:?\s*$",
     r"^.*\bplease\s+specify\b\s*:?\s*$",
     r"^.*(?:（|\()\s*请(?:具体)?说明\s*(?:）|\))\s*[:：]?\s*$",
+    # "Not used" / "Did not use" / "Have not used" / "Not utilized" 等未使用选项默认移出分母，无需单独 Recode
+    r"^(?:not\s+used|did\s+not\s+use|didn['’]?t\s+use|have\s+not\s+used|haven['’]?t\s+used|never\s+used|not\s+utilized|have\s+not\s+utilized|haven['’]?t\s+utilized)(?:\s+(?:this|the)\s+(?:service|resource|office|program|center|tool|facility))?(?:\s*[/\-–—]\s*(?:n\s*/\s*a|not\s+applicable))?[\.\!]*$",
 )
 
 # 共享替换规则（通用李克特量表、满意度、认同度、意愿、期望、重要性、频率、担忧度、收入分段等）。

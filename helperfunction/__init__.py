@@ -314,6 +314,7 @@ _MODULES['load_last_run_audit'] = 'run_summary.py'
 _MODULES['print_post_run_summary'] = 'run_summary.py'
 _MODULES['write_execution_log'] = 'run_summary.py'
 _MODULES['EXECUTION_LOG_REL'] = 'run_summary.py'
+_MODULES['annotate_prep_impacts'] = 'run_summary.py'
 
 # Stage 8 siggroup 显著群体汇总图册配置与函数
 _MODULES['SIGGROUP_DIR'] = '0.setup/0_8viz.py'

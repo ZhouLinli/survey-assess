@@ -183,7 +183,13 @@ def diagnose_qualquan(
             "suggestion": suggestion,
             "_sev": sev,
         })
-    return pd.DataFrame(rows).sort_values(["_sev", "decision", "col_index"], kind="stable").drop(columns="_sev")
+    from helperfunction import annotate_prep_impacts
+    if not rows:
+        return pd.DataFrame(columns=["col_index", "column", "decision", "reason", "flag", "suggestion", "impact_if_ignored", "impact_if_fixed"])
+    return annotate_prep_impacts(
+        pd.DataFrame(rows).sort_values(["_sev", "decision", "col_index"], kind="stable").drop(columns="_sev"),
+        "1.2_0qualquan_prep.xlsx",
+    )
 
 
 def split_qualquan(

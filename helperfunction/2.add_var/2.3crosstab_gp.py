@@ -275,13 +275,15 @@ def suggest_crosstab_groups(
         "flag",
         "suggestion",
     ]
+    from helperfunction import annotate_prep_impacts
     if not rows:
-        return pd.DataFrame(columns=cols)
-    return (
+        return pd.DataFrame(columns=[*cols, "impact_if_ignored", "impact_if_fixed"])
+    return annotate_prep_impacts(
         pd.DataFrame(rows)
         .sort_values(["_sev", "column"], kind="stable")
         .drop(columns="_sev")
-        .reset_index(drop=True)
+        .reset_index(drop=True),
+        "2.3_0crosstab_gp_prep.xlsx",
     )
 
 

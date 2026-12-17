@@ -261,9 +261,9 @@ survey run --through 1    # Step 1：拆洗、分流、自动剥离 HTML & 非�
 survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全部百分比计算（不含历史数据）
 ```
 
-> **全流程透明可审阅（`output/execution_log.md`）**：每次执行 `survey run --through X` 结束（或报错中断）都会**自动覆盖生成一份结构化、高可读性的执行日志 `output/execution_log.md`**（分节 + 表格 + 可复制代码），完整写清本次所有动态/自动识别明细、每一项待审阅问题（如未映射专业 `UNMAPPED_MAJORS`、问卷分组候选等）的**当前处理方式 / 不处理后果 / 审阅位置 / 解决方案 / 解决后影响**；终端本身保持精简，只做高览总结、指出 Top 审阅项并引导打开 `output/execution_log.md`（`survey status` 同步指向该日志与待核查 `*_prep.xlsx`）。
+> **全流程透明可审阅（`output/execution_log.md`）**：每次执行 `survey run --through X` 结束（或报错中断）都会**自动覆盖生成一份分层折叠、高可读性的执行日志 `output/execution_log.md`**（VS Code 按 `Cmd+Shift+V` / `Ctrl+Shift+V` 预览，含折叠详情、影响对比与可复制代码；且每份 `data/*_prep.xlsx` 均附带 `impact_if_ignored` 与 `impact_if_fixed` 两列），完整写清本次所有动态/自动识别明细、每一项待审阅问题（如未映射专业 `UNMAPPED_MAJORS`、问卷分组候选等）的**当前处理方式 / 不处理后果 / 审阅位置 / 解决方案 / 解决后影响**；终端本身保持精简，只做高览总结、指出 Top 审阅项并引导打开 `output/execution_log.md`（`survey status` 同步指向该日志与待核查 `*_prep.xlsx`）。
 >
-> **内置双保险**：① Step 1.3 自动剥离单元格 HTML 标签（如 `<strong>Not Applicable</strong>`）并自适应将 `Not Applicable` / `N/A` / `Does not apply` / `Prefer not to say` / `Don't know` / `Unsure` 以及含 `(Please specify)` 的占位选项（如 `Prefer to self-describe, ... (Please specify):`）转 `NA` 移出分母（同时保护 `"None"`、`"No"`、`"Never"`、`"0"` 与 5 点量表 `"Neutral"` 留在分母中，并自动保护 `How many...` 计数/数量分段题如 `None / 1 / 2 / 3 / 4 or more` 不被误折叠为二元且在 Step 5.3 自动按自然数值升序排布）；② 每个关键步骤前自动在 `data/` 写入 **`*_prep.xlsx` 诊断核查表**（`ERROR` 置顶 + 可复制修复建议）。
+> **内置双保险**：① Step 1.3 自动剥离单元格 HTML 标签（如 `<strong>Not Applicable</strong>`）并自适应将 `Not Applicable` / `N/A` / `Not used`（及 `Did not use` / `Have not used`）/ `Does not apply` / `Prefer not to say` / `Don't know` / `Unsure` 以及含 `(Please specify)` 的占位选项转 `NA` 移出分母（同时保护 `"None"`、`"No"`、`"Never"`、`"0"` 与 5 点量表 `"Neutral"` 留在分母中，并自动保护 `How many...` 计数/数量分段题如 `None / 1 / 2 / 3 / 4 or more` 不被误折叠为二元且在 Step 5.3 自动按自然数值升序排布）；② 每个关键步骤前自动在 `data/` 写入 **`*_prep.xlsx` 诊断核查表**（`ERROR` 置顶 + 可复制修复建议）。
 
 <details>
 <summary><strong>点击展开：内置前置诊断核查表一览（<code>data/*_prep.xlsx</code>）与隐私剔除最佳实践</strong></summary>

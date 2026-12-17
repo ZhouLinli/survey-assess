@@ -175,7 +175,11 @@ def diagnose_step3_setup(df, id_col, skip, multi, numeric, dedup_keep="last"):
         "_sev": 2,
     })
 
-    return pd.DataFrame(rows).sort_values(["_sev", "check_scope", "configured_item"], kind="stable").drop(columns="_sev")
+    from helperfunction import annotate_prep_impacts
+    return annotate_prep_impacts(
+        pd.DataFrame(rows).sort_values(["_sev", "check_scope", "configured_item"], kind="stable").drop(columns="_sev"),
+        "3.0_0setup_prep.xlsx",
+    )
 
 
 def run_step3_setup_prep(p):

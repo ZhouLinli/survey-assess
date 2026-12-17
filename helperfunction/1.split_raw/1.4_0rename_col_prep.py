@@ -104,8 +104,9 @@ def diagnose_rename_columns(df, rename=None, protected=()):
             "_sev": severity,
         })
 
+    from helperfunction import annotate_prep_impacts
     diag = pd.DataFrame(out_rows).sort_values(["_sev", "new_name", "col_index"], kind="stable").drop(columns="_sev")
-    return diag
+    return annotate_prep_impacts(diag, "1.4_0rename_col_prep.xlsx")
 
 
 def run_rename_col_prep(p):

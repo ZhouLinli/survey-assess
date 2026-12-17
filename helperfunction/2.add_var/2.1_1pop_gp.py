@@ -500,24 +500,28 @@ def auto_detect_population_schema(
             "_sev": sev,
         })
 
-    col_audit_df = (
+    from helperfunction import annotate_prep_impacts
+    col_audit_df = annotate_prep_impacts(
         pd.DataFrame(audit_rows)
         .sort_values(["_sev", "col_index"], kind="stable")
         .drop(columns="_sev")
-        .reset_index(drop=True)
+        .reset_index(drop=True),
+        "2.1_1_0pop_prep.xlsx",
     )
     return target_key, effective_rename, effective_columns, col_audit_df
 
 
 def _build_diag_df(rows: list[dict]) -> pd.DataFrame:
-    cols = ["check_item", "target", "metric_value", "flag", "suggestion"]
+    from helperfunction import annotate_prep_impacts
+    cols = ["check_item", "target", "metric_value", "flag", "suggestion", "impact_if_ignored", "impact_if_fixed"]
     if not rows:
         return pd.DataFrame(columns=cols)
-    return (
+    return annotate_prep_impacts(
         pd.DataFrame(rows)
         .sort_values(["_sev", "check_item", "target"], kind="stable")
         .drop(columns="_sev")
-        .reset_index(drop=True)
+        .reset_index(drop=True),
+        "2.1_1_0pop_prep.xlsx",
     )
 
 

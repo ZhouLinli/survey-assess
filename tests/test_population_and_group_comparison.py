@@ -874,27 +874,37 @@ def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: 
     sa.run_pipeline(proj, through=3)
     run3_out = capsys.readouterr().out
     assert "output/execution_log.md" in run3_out
-    assert "重点建议审阅" in run3_out
+    assert "Cmd+Shift+V" in run3_out
+    assert "重点审阅" in run3_out
     assert "2.1_1_0pop_prep.xlsx" in run3_out
     assert "2.3_0crosstab_gp_prep.xlsx" in run3_out
-    assert "建议下一步" in run3_out
+    assert "下一步" in run3_out
     assert (proj / "data" / "0_last_run_audit.json").is_file()
 
-    # Verify output/execution_log.md has sections, tables, current handling, if-ignored & if-solved impact analysis!
+    # Verify output/execution_log.md has top preview tip, balanced nested <details> collapses, and impact analysis!
     log_path = proj / "output" / "execution_log.md"
     assert log_path.is_file()
     log_txt = log_path.read_text(encoding="utf-8")
-    assert "# Execution Log & Review Guide" in log_txt
-    assert "## 2. 重点审阅与影响评估" in log_txt
+    assert "# Execution Log —" in log_txt
+    assert "Cmd + Shift + V" in log_txt
+    assert log_txt.count("<details>") == log_txt.count("</details>")
+    assert log_txt.count("<details>") >= 4
+    assert "影响对比：不处理会怎样 vs. 解决后会怎样" in log_txt
     assert "目前系统如何处理" in log_txt
-    assert "如果不处理会怎样" in log_txt
-    assert "推荐解决方案" in log_txt
+    assert "如果不处理" in log_txt
     assert "解决后的影响" in log_txt
     assert "Quantum Astrobiology" in log_txt
     assert "Banner Person Key->ppid" in log_txt
     assert "GROUP_COLUMNS = ['First gen status']" in log_txt
-    assert "## 3. 本次全部动态 / 自动识别明细" in log_txt
-    assert "## 4. 前置诊断核查表全量索引" in log_txt
+
+    # Verify prep Excel files include impact_if_ignored and impact_if_fixed columns!
+    pop_diag = pd.read_excel(proj / "data" / "2.1_1_0pop_prep.xlsx", sheet_name="Pop_Diagnostics")
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(pop_diag.columns)
+    um_row = pop_diag.loc[pop_diag["flag"] == "WARN: UNMAPPED_MAJORS"].iloc[0]
+    assert str(um_row["impact_if_ignored"]).strip() != ""
+    assert str(um_row["impact_if_fixed"]).strip() != ""
+    ok_rows = pop_diag.loc[pop_diag["flag"] == "OK"]
+    assert ok_rows["impact_if_ignored"].fillna("").eq("").all()
 
     # 2) Run `survey status` -> concise pointer to output/execution_log.md + live *_prep.xlsx review dashboard!
     capsys.readouterr()
@@ -1119,3 +1129,96 @@ def test_siggroup_consolidated_folder_master_doc_and_step9_10_paths(tmp_path: Pa
     sa.project_status(proj)
     st_out = capsys.readouterr().out
     assert "siggroup/report_for_siggroup.docx" in st_out
+
+
+def test_not_used_excluded_as_auto_na_and_all_prep_files_have_impact_columns():
+    import helperfunction as hf
+
+    # 1) "Not used" / "Did not use" / "Have not used" / "Not utilized" excluded as Auto-NA (no PARTIAL_BINARY_RECODE!)
+    df = pd.DataFrame({
+        "ppid": [f"P0000{i}" for i in range(1, 8)],
+        "Tutoring satisfaction": [
+            "Very Satisfied",
+            "Satisfied",
+            "Dissatisfied",
+            "Not used",
+            "Did not use",
+            "Have not used",
+            "Not utilized",
+        ],
+        "Food pantry frequency": [
+            "Weekly",
+            "Monthly",
+            "I have not utilized the food pantry",
+            "Never",
+            "Weekly",
+            "Monthly",
+            "Never",
+        ],
+    })
+    recoded, audit, _, _ = hf.recode_value_with_audit(df, protected=["ppid"])
+    assert recoded["Tutoring satisfaction"].dropna().tolist() == ["Satisfied", "Satisfied", "Dissatisfied"]
+    tut_row = audit.loc[audit["column"] == "Tutoring satisfaction"].iloc[0]
+    assert tut_row["flag"] == "OK (binary)"
+    assert int(tut_row["dropped_to_na_n"]) == 4
+    assert "(auto-NA)" in str(tut_row["value_mapping"])
+
+    # Substantive "Never" and "I have not utilized the food pantry" stay preserved!
+    assert "Never" in recoded["Food pantry frequency"].dropna().tolist()
+    assert "I have not utilized the food pantry" in recoded["Food pantry frequency"].dropna().tolist()
+
+    # NA_KEEP_VALUES still cleanly exempts "Not used" when explicitly requested
+    kept = hf.recode_value(
+        pd.DataFrame({"ppid": ["P1", "P2"], "Service": ["Satisfied", "Not used"]}),
+        protected=["ppid"],
+        na_keep_values=["Not used"],
+    )
+    assert kept["Service"].tolist() == ["Satisfied", "Not used"]
+
+    # 2) Verify impact_if_ignored & impact_if_fixed columns exist on all diagnostic helpers
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(audit.columns)
+
+    d11 = hf.diagnose_select_columns(pd.DataFrame({"ppid": ["1", "2"], "Timestamp": ["a", "b"]}), id_col="ppid")
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(d11.columns)
+
+    d12 = hf.diagnose_qualquan(pd.DataFrame({"ppid": ["1", "2"], "Other (please specify):Q": ["x", "y"]}), protected=["ppid"])
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(d12.columns)
+
+    d14 = hf.diagnose_rename_columns(pd.DataFrame({"ppid": ["1", "2"], "Other - A": ["x", "y"], "Other - B": ["x", "y"]}), protected=["ppid"])
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(d14.columns)
+    assert str(d14.iloc[0]["impact_if_ignored"]).strip() != ""
+    assert str(d14.iloc[0]["impact_if_fixed"]).strip() != ""
+
+    d21_merge = hf.diagnose_merge_gp(
+        pd.DataFrame({"ppid": ["1042", "1043"]}),
+        pd.DataFrame({"ppid": ["001042", "001043"], "demo_class": ["FR", "SR"]}),
+        left_key="ppid",
+        right_key="ppid",
+    )
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(d21_merge.columns)
+    lz_row = d21_merge.loc[d21_merge["flag"] == "WARN: LEADING_ZERO_MISMATCH"].iloc[0]
+    assert str(lz_row["impact_if_ignored"]).strip() != ""
+    assert str(lz_row["impact_if_fixed"]).strip() != ""
+
+    d30 = hf.diagnose_step3_setup(pd.DataFrame({"ppid": ["1", None], "Q1": ["a", "b"]}), "ppid", [], {}, [])
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(d30.columns)
+    assert str(d30.iloc[0]["impact_if_ignored"]).strip() != ""
+
+    d41 = hf.diagnose_history_prep(
+        pd.DataFrame({"question": ["Q1", "Q1"], "answer": ["Yes", "Yes"], "group": ["2025", "2025"], "percent": [0.5, 0.6]}),
+        layout="auto",
+        current_year=2026,
+    )
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(d41.columns)
+    assert str(d41.iloc[0]["impact_if_ignored"]).strip() != ""
+
+    d71 = hf.diagnose_group_comparison(
+        pd.DataFrame({
+            "group_sec": ["Class", "Class"],
+            "group_detail": ["FR", "SR"],
+            "percent_txt": ["60%", "40%"],
+        }),
+        test_groups=["TypoGroup"],
+    )
+    assert {"impact_if_ignored", "impact_if_fixed"}.issubset(d71.columns)
+    assert str(d71.iloc[0]["impact_if_ignored"]).strip() != ""

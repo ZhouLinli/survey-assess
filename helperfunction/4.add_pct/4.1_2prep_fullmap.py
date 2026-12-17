@@ -400,9 +400,10 @@ def prep_fullmap(current, history, mapping=None):
     out["flag"] = flags
     out["suggestion"] = suggestions
     out["_sev"] = sevs
+    from helperfunction import annotate_prep_impacts
     res = out.sort_values(["_sev", "history_qa"], kind="stable").drop(columns="_sev").reset_index(drop=True)
     res.attrs["recode_mismatch_map"] = recode_mismatch_map
-    return res
+    return annotate_prep_impacts(res, "4.1_2map_fullqa.xlsx")
 
 
 def _lookup_raw_options_from_quan(project_dir, question_stem: str) -> list[str]:

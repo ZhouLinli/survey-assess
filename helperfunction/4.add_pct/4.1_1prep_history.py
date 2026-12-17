@@ -56,14 +56,16 @@ def filter_history_years(history, current_year=None, recent_years=None, exclude_
 
 
 def _build_history_diag_df(rows: list[dict]) -> pd.DataFrame:
-    cols = ["check_item", "metric_value", "flag", "suggestion"]
+    from helperfunction import annotate_prep_impacts
+    cols = ["check_item", "metric_value", "flag", "suggestion", "impact_if_ignored", "impact_if_fixed"]
     if not rows:
         return pd.DataFrame(columns=cols)
-    return (
+    return annotate_prep_impacts(
         pd.DataFrame(rows)
         .sort_values(["_sev", "check_item"], kind="stable")
         .drop(columns="_sev")
-        .reset_index(drop=True)
+        .reset_index(drop=True),
+        "4.1_1_0history_prep.xlsx",
     )
 
 

@@ -219,7 +219,11 @@ def diagnose_merge_gp(df, roster, left_key, right_key, local_part=False):
                 "_sev": 2,
             })
 
-    return pd.DataFrame(rows).sort_values(["_sev", "check_item"], kind="stable").drop(columns="_sev")
+    from helperfunction import annotate_prep_impacts
+    return annotate_prep_impacts(
+        pd.DataFrame(rows).sort_values(["_sev", "check_item"], kind="stable").drop(columns="_sev"),
+        "2.1_2_0merge_gp_prep.xlsx",
+    )
 
 
 def run_merge_gp_prep(p):

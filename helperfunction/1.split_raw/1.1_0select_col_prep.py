@@ -207,7 +207,11 @@ def diagnose_select_columns(
             "_sev": sev,
         })
 
-    return pd.DataFrame(rows).sort_values(["_sev", "check_scope"], kind="stable").drop(columns="_sev")
+    from helperfunction import annotate_prep_impacts
+    return annotate_prep_impacts(
+        pd.DataFrame(rows).sort_values(["_sev", "check_scope"], kind="stable").drop(columns="_sev"),
+        "1.1_0select_col_prep.xlsx",
+    )
 
 
 def run_select_col_prep(p):
