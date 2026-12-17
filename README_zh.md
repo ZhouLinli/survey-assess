@@ -420,15 +420,16 @@ survey status             # 随时查看已完成阶段、最近动态识别摘�
    GROUP_LABELS = {}             # 仅在需要覆盖或新增自定义展示名时填写，如 {"first gen status": "First-Gen Status"}
    ```
    > 跑完 `survey run --through 7` 后，在 **`output/7.1tableau.xlsx`** 重点查看：`group_sec`（分组名）、`group_detail`（亚组名）、`total_n`、`percent_txt`（小样本标 `masked`）、`wilson_ci_txt` / `unstable_ci`、`test_method`（`chi2` / `fisher_exact` / `fisher_mc`）、`p_value`、`statistical significance`（`p < 0.001` / `p < 0.01` / `p ≥ 0.01` / `Not tested`）、`range_pp` 与 `practical significance`。
-2. **在 Step 8 一览 `output/siggroup/report_for_siggroup.docx` 与各分组子目录**：
-   - 运行 `survey run --through 8` 后，`src/0.setup/0_8viz.py` 默认开启 `AUTO_CHART_DEMO_GROUPS = True`、`SIGGROUP_DIR = "siggroup"`、`SIG_CHARTS_ONLY = "auto"`、`SIGGROUP_RULE = "either"` 与 `SIGGROUP_DOC = True`，自动产出清晰的三层结构：
+2. **查看分组效应量汇总表（`output/7.2group_effects.xlsx`）与双层 `output/siggroup/report_for_siggroup.docx`**：
+   - **Step 7.2（`output/7.2group_effects.xlsx`）**：自动计算所有可比正向题项的百分点差（**`Δpp` + 95% Newcombe-Wilson CI**）、双侧 `p_value`、**BH-FDR `q_value_fdr`** 与 **Haldane-Anscombe 修正 Odds Ratio**；默认仅纳入 Step 2.1 官方名册人口维度（`SIGGROUP_SOURCE = "roster_only"`，可选 `"all"`），自动拦截 `demo_* × demo_*` 镜像重复图（`SIGGROUP_BLOCK_DEMO_CROSS = True`）。Reference 组自动判定（二分类取最大 `n`；有序分类如 Class Level 取首档；无序多分类如 School 默认 **One-vs-Rest**），极小样本或完全分离模型标为 `Unstable / Small n`。在 `0_7tableau.py` 设 `FOREST_ADJUST_COVARIATES = True`（或协变量列表）可一键切换 G-computation 协变量标准化调整 `Δpp`。
+   - **Step 8（`survey run --through 8`）**：全面落地 APA/IR 规范标注（`Overall`/`Year` 全样本大写 **`(N=...)`**，人口分组图小写 **`(n=...)`**，可选 `SHOW_COUNT_ON_BAR = True` 在分母不同柱端输出 `(count/total_n)` 绝不混淆分子分母）、全局统一排序（固有顺序优先锁定；无固有顺序按总体/最新年份/最大 `n` 亚组降序；完整 ~100% 堆叠图默认按末档反向锚点如 `Never` 升序；先全局排序后分页/双栏）及三层输出：
      - `output/overall/` + `output/overall/report_for_overall.docx`
      - `output/year/` + `output/year/report_for_year.docx`（默认近 5 年趋势）
-     - **`output/siggroup/report_for_siggroup.docx`**：**单份总 Word 图册**，按分组一级标题集中展示所有通过显著性/实际差异筛选的群体差异图，无需逐个文件夹点开！
-     - **`output/siggroup/<group>/`**（如 `output/siggroup/class_level/`、`output/siggroup/residency/`）：按分组名存放对应显著差异 PNG 及单组图册，并在 Step 8.7 自动同步进报告初稿（`![](../../output/siggroup/<group>/<png>)`）与 Step 9/10 AI 提示词（PPT 相对路径 `siggroup/<group>/<png>`）。
-3. **按需自定义显著筛选条件或关闭筛选**：
-   - 默认筛选规则 `SIGGROUP_RULE = "either"`：**统计显著（`p < 0.01`）** *或* **实际差异 `range_pp >= CHART_MIN_POINTS`（默认 `10pp`）**；可在 `src/0.setup/0_8viz.py` 改为 `"both"`（同时满足）、`"stat"`（仅 `p < 0.01`）或 `"practical"`（仅百分点差），或在 `step_options.py` 调整 `CHART_MIN_POINTS` / `CHART_MIN_COUNT`。
-   - 若想为所有分组绘制**全量题目**（不筛选显著），在 `0_8viz.py` 设 `SIG_CHARTS_ONLY = []`；重跑 `survey run --through 8` 会自动清理旧图并重建总图册。
+     - **`output/siggroup/_forest/`**：出版级多题 **Forest Plot**（默认 `FOREST_EFFECT_METRIC = "diff_pp"`，可选 `"or"`），深蓝高亮显著项并右侧列印 `Δpp [95% CI]`。
+     - **`output/siggroup/report_for_siggroup.docx`**：**双层结构总 Word 图册** — **Part 1: Executive Forest Plot Overview**（维度摘要表 + 多题森林图）+ **Part 2: Selected Subgroup Breakdowns**（仅保留通过严格 `"both"` 门槛的精选明细图）。
+     - **`output/siggroup/<group>/`**：精选明细 PNG 及单组图册，自动嵌入 Step 8.7 报告初稿与 Step 9/10 AI 提示词。
+3. **按需自定义显著筛选条件、森林图模式或关闭筛选**：
+   - 默认筛选规则 **`SIGGROUP_RULE = "both"`**：同时满足 **统计显著（`p < 0.05`，开启 `SIGGROUP_USE_FDR = True` 时为 BH-FDR `q < 0.05`）AND 实际差异 `>= 10pp`**，且满足独立出图门槛 **`SIGGROUP_MIN_SUBGROUP_N = 10`**（保持 Tableau 表 `MASK_N = 5` 隐私掩码不变）。可在 `0_8viz.py` 切换 `"either"` / `"stat"` / `"practical"`，或设 `SIG_CHARTS_ONLY = []` 绘制全量题目。
 
 </details>
 
@@ -626,8 +627,8 @@ print(res["pca_loadings"].head())
 | 历史年份默认范围与剔除年份 | `0_4history.py` | `HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS` |
 | 答案、分组与子答案显示顺序 | `0_5.1nameOrder_sec.py` | `ANSWER_ORDER`、`GROUP_ORDER`、`SUBANSWER_ORDER` |
 | 语境安全缩写开关 | `0_6.2renameRegp_Q.py` | `SHORTEN_ANSWERS` |
-| 隐私掩码阈值、Wilson 不稳定宽度、Fisher 回退 | `0_7tableau.py` | `MASK_N`、`WILSON_UNSTABLE_PP`、`USE_FISHER_FALLBACK` |
-| 分组出图、旧图片清理与 Word 图册开关 | `0_8viz.py` | `CHART_GROUPS`、`AUTO_CHART_DEMO_GROUPS`、`CLEAR_OLD_CHART_IMAGES`、`CHART_DOC` |
+| 隐私掩码、Wilson 区间、Fisher 回退、siggroup 门槛与协变量调整 | `0_7tableau.py` | `MASK_N`、`WILSON_UNSTABLE_PP`、`USE_FISHER_FALLBACK`、`SIGGROUP_SOURCE`、`SIGGROUP_MIN_SUBGROUP_N`、`SIGGROUP_USE_FDR`、`FOREST_ADJUST_COVARIATES` |
+| APA N=/n= 标注、统一排序、森林图与双层 Word 图册 | `0_8viz.py` | `SIGGROUP_RULE`、`SHOW_COUNT_ON_BAR`、`STACKED_FULL_SORT_MODE`、`FOREST_PLOT`、`FOREST_EFFECT_METRIC`、`CHART_DOC`、`SIGGROUP_DOC` |
 
 </details>
 

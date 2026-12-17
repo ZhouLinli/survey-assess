@@ -905,7 +905,7 @@ def check_project(project: str | Path = ".") -> int:
         ("0_3.0setup_questions.py", {"MULTI": dict, "NUMERIC": list}),
         ("0_5.1nameOrder_sec.py", {"SECTIONS": dict}),
         ("0_7tableau.py", {"TEST_GROUPS": (list, str), "PRACTICAL_GROUPS": (list, str), "INCLUDE_GROUPS": list, "GROUP_LABELS": dict}),
-        ("0_8viz.py", {"CHART_GROUPS": dict, "SIG_CHARTS_ONLY": (list, str), "SIGGROUP_DIR": str, "SIGGROUP_RULE": str}),
+        ("0_8viz.py", {"CHART_GROUPS": dict, "SIG_CHARTS_ONLY": (list, str), "SIGGROUP_DIR": str, "SIGGROUP_RULE": str, "SHOW_COUNT_ON_BAR": bool, "FOREST_PLOT": bool, "FOREST_EFFECT_METRIC": str}),
     ]
     for fname, rules in setup_type_rules:
         mod = loaded.get(fname)

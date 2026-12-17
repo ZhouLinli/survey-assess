@@ -1,3 +1,8 @@
+IR / APA Reporting Conventions (Stage 7.2 & Stage 8):
+- Sample size labels: use uppercase (N=...) for full-sample Overall/Year denominators and lowercase (n=...) for demographic subgroups.
+- Subgroup comparisons: review Part 1 Executive Forest Plots (output/siggroup/_forest/) and output/7.2group_effects.xlsx first; report percentage-point differences with 95% confidence intervals (e.g., +16pp [95% CI: +6, +26]) and never over-interpret items flagged 'Unstable / Small n'.
+- Selected breakdowns in output/siggroup/<group>/ reflect items passing SIGGROUP_RULE='both' (p < 0.05 AND >= 10pp, subgroup n >= 10).
+
 补充 DEI 与 UG 的分组差异、跨年图、开放题主题整合和审阅顺序。星号与百分点差的含义以本项目第 7 步输出为准。
 
 以下原文中的年份、调查对象、文件名、路径和数字均为原项目示例，请替换为本项目内容。

@@ -6,15 +6,36 @@ from helperfunction import USE_FISHER_FALLBACK
 
 
 def _norm_group_sec(value):
-    """将分组名规范化为大小写及下划线/空格不敏感形式（并容忍 demo_ 前缀）。"""
+    """Normalize group_sec label (case-, underscore-, space-insensitive; strips optional demo_ prefix)."""
     s = str(value).strip()
     if s.casefold().startswith("demo_"):
         s = s[5:]
     return re.sub(r"[\s_]+", " ", s).casefold()
 
 
+def _bh_fdr(p_values):
+    """Benjamini-Hochberg FDR adjustment returning q-values in [0, 1] (preserving NaN positions)."""
+    arr = np.asarray(p_values, dtype=float)
+    q = np.full(arr.shape, np.nan, dtype=float)
+    valid = np.isfinite(arr)
+    m = int(valid.sum())
+    if m == 0:
+        return q
+    pv = arr[valid]
+    order = np.argsort(pv, kind="mergesort")
+    ranked = pv[order]
+    ranks = np.arange(1, m + 1, dtype=float)
+    adj = ranked * (m / ranks)
+    adj = np.minimum.accumulate(adj[::-1])[::-1]
+    adj = np.clip(adj, 0.0, 1.0)
+    out_valid = np.empty(m, dtype=float)
+    out_valid[order] = adj
+    q[valid] = out_valid
+    return q
+
+
 def _fisher_rx2_pvalue(observed, n_resamples=20000, seed=2026):
-    """2×2 表使用精确 Fisher 检验；R×2 (R>2) 表使用固定边际 Freeman-Halton 蒙特卡洛精确检验。"""
+    """Exact Fisher test for 2x2 tables; fixed-margin Freeman-Halton Monte Carlo exact test for Rx2 (R>2)."""
     from scipy.special import gammaln
     from scipy.stats import fisher_exact
 
@@ -22,7 +43,6 @@ def _fisher_rx2_pvalue(observed, n_resamples=20000, seed=2026):
     if obs.shape == (2, 2):
         return float(fisher_exact(obs, alternative="two-sided").pvalue), "fisher_exact"
 
-    # 优先尝试 SciPy >= 1.15 原生 R×2 fisher_exact(..., method=MonteCarloMethod)
     try:
         from scipy.stats import MonteCarloMethod
         if "method" in inspect.signature(fisher_exact).parameters:
@@ -37,7 +57,6 @@ def _fisher_rx2_pvalue(observed, n_resamples=20000, seed=2026):
     except Exception:
         pass
 
-    # 精确固定边际多元超几何分布蒙特卡洛抽样（Freeman-Halton 精确检验）
     row_totals = obs.sum(axis=1)
     col_totals = obs.sum(axis=0)
     total_n = int(row_totals.sum())
@@ -54,19 +73,10 @@ def _fisher_rx2_pvalue(observed, n_resamples=20000, seed=2026):
 
 
 def test_groups(table, group_sections, use_fisher_fallback=USE_FISHER_FALLBACK):
-    """
-    按题、原答案及指定组别检验未屏蔽互斥亚组选择该答案的比例差异。输入真实整数分子及分母。
-    - group_sections 匹配对大小写、下划线与空格不敏感（如 "class"/"Class"、"res_comm"/"Res Comm"/"Res comm" 均可命中）。
-    - 自动排除已被 7.0 掩码的极小亚组（percent_txt == "masked"），避免单个极小亚组阻断其余亚组的检验。
-    - 当全部观察频数与期望频数均 >= 5 时，执行 Pearson 卡方检验（test_method="chi2"）。
-    - 当任一观察或期望频数 < 5 且 use_fisher_fallback=True 时，自动回退至 Fisher 精确检验
-      （2×2 精确 / R×2 固定边际多元超几何蒙特卡洛精确检验），不再静默跳过。
-    返回 p_value、sig（** 表示 p<0.01、*** 表示 p<0.001）与 test_method。多题检验未作多重比较校正。
-
-    调用位置：template_alchemer/src/7.tableau/7.1_1sigtest.py。
-    """
+    """Test proportion differences across unmasked mutually exclusive subgroups per question & answer."""
     out = table.copy()
     out["p_value"] = float("nan")
+    out["q_value_fdr"] = float("nan")
     out["sig"] = ""
     out["test_method"] = "not_tested"
     if isinstance(group_sections, str):
@@ -84,17 +94,18 @@ def test_groups(table, group_sections, use_fisher_fallback=USE_FISHER_FALLBACK):
         return out
     from scipy.stats import chi2_contingency
 
-    # 排除已掩码的小样本行（保持其 not_tested），对剩余未屏蔽亚组执行检验
     unmasked = out.percent_txt.astype("string").ne("masked").fillna(True)
     sec_match = out.group_sec.map(lambda v: pd.notna(v) and _norm_group_sec(v) in target_norms)
     not_num = ~out.question_type.astype("string").str.strip().str.casefold().isin({"num sum", "num_sum"}).fillna(False)
     eligible = out.loc[unmasked & sec_match & not_num]
-    for _, rows in eligible.groupby(["ORIGIONAL_question", "original_answer", "group_sec"], sort=False):
+
+    tests_by_sec = {}
+    for (orig_q, orig_a, gsec), rows in eligible.groupby(["ORIGIONAL_question", "original_answer", "group_sec"], sort=False):
         if len(rows) < 2 or rows.group_detail.duplicated().any() or rows[["percent", "count", "total_n"]].isna().any().any():
             continue
         all_details = eligible.loc[
-            eligible.ORIGIONAL_question.eq(rows.ORIGIONAL_question.iloc[0])
-            & eligible.group_sec.eq(rows.group_sec.iloc[0]),
+            eligible.ORIGIONAL_question.eq(orig_q)
+            & eligible.group_sec.eq(gsec),
             "group_detail",
         ].unique()
         if len(rows) != len(all_details):
@@ -119,8 +130,16 @@ def test_groups(table, group_sections, use_fisher_fallback=USE_FISHER_FALLBACK):
             p_value, method_used = _fisher_rx2_pvalue(observed)
 
         out.loc[rows.index, "p_value"] = p_value
-        out.loc[rows.index, "sig"] = "***" if p_value < .001 else "**" if p_value < .01 else ""
+        out.loc[rows.index, "sig"] = "***" if p_value < 0.001 else "**" if p_value < 0.01 else ""
         out.loc[rows.index, "test_method"] = method_used
+        tests_by_sec.setdefault(gsec, []).append((rows.index, p_value))
+
+    for gsec, entries in tests_by_sec.items():
+        pvals = [pv for _, pv in entries]
+        qvals = _bh_fdr(pvals)
+        for (idxs, _), qv in zip(entries, qvals):
+            out.loc[idxs, "q_value_fdr"] = float(qv)
+
     return out
 
 
@@ -132,9 +151,7 @@ def diagnose_group_comparison(
     group_labels=None,
     use_default_labels=True,
 ):
-    """第 7.1 步前置诊断表：核查 TEST_GROUPS / PRACTICAL_GROUPS / INCLUDE_GROUPS / GROUP_LABELS 配置是否全部命中，
-    并汇总每个分组的未屏蔽亚组数、掩码亚组数与最终展示名，导出 data/7.1_0group_compare_prep.xlsx。
-    """
+    """Pre-flight diagnostic workbook (`data/7.1_0group_compare_prep.xlsx`)."""
     from difflib import get_close_matches
     from helperfunction import DEFAULT_GROUP_LABELS
 
@@ -168,7 +185,6 @@ def diagnose_group_comparison(
     merged_labels = {**base_labels, **(group_labels or {})}
     label_norm_map = {_norm_group_sec(k): v for k, v in merged_labels.items()}
 
-    # 1) 标出配置中拼写错误/未命中的分组名
     for cfg_name, bad_val in [*bad_test, *bad_prac, *bad_inc]:
         near = get_close_matches(str(bad_val), available_secs, n=3, cutoff=0.35)
         rows.append({
@@ -187,7 +203,6 @@ def diagnose_group_comparison(
             "_sev": 0,
         })
 
-    # 2) 逐个可用分组汇报亚组数、掩码情况与检验就绪状态
     unmasked_col = (
         table.percent_txt.astype("string").ne("masked").fillna(True)
         if "percent_txt" in table.columns
@@ -238,15 +253,8 @@ def diagnose_group_comparison(
         })
 
     cols = [
-        "group_sec",
-        "display_label",
-        "total_subgroups",
-        "unmasked_subgroups",
-        "masked_subgroups",
-        "in_test_groups",
-        "in_practical_groups",
-        "flag",
-        "suggestion",
+        "group_sec", "display_label", "total_subgroups", "unmasked_subgroups",
+        "masked_subgroups", "in_test_groups", "in_practical_groups", "flag", "suggestion",
     ]
     from helperfunction import annotate_prep_impacts
     if not rows:
@@ -261,9 +269,7 @@ def diagnose_group_comparison(
 
 
 def run_test_groups(p):
-    """由项目 src/7.tableau/7.1_1sigtest.py 调用。p 为本次项目状态。
-    先导出前置诊断表 data/7.1_0group_compare_prep.xlsx（检查 TEST_GROUPS/PRACTICAL_GROUPS/GROUP_LABELS 命中情况与有效亚组数），再执行检验。
-    """
+    """Pipeline runner for Step 7.1_1: writes diagnostic workbook and runs chi-square/Fisher tests + BH-FDR."""
     from helperfunction import USE_DEFAULT_GROUP_LABELS
 
     diag = diagnose_group_comparison(
@@ -291,7 +297,7 @@ def run_test_groups(p):
         mode_tag = "auto" if isinstance(getattr(p, "TEST_GROUPS", None), str) else "explicit"
         detail = (
             f"TEST_GROUPS ({mode_tag}) active=[{', '.join(tested_secs) or 'none'}]; "
-            f"chi2={chi_n} rows, Fisher fallback={fisher_n} rows, masked={masked_n} rows"
+            f"chi2={chi_n} rows, Fisher fallback={fisher_n} rows, masked={masked_n} rows (BH-FDR q_value_fdr computed)"
         )
         if unmatched_n:
             detail += f"; WARN: {unmatched_n} unmatched group name(s)"

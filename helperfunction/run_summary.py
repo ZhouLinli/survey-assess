@@ -933,6 +933,7 @@ def _collect_key_outputs(project_dir: Path) -> list[str]:
     found = []
     for rel in (
         "7.1tableau.xlsx",
+        "7.2group_effects.xlsx",
         "siggroup/report_for_siggroup.docx",
         "overall/report_for_overall.docx",
         "year/report_for_year.docx",

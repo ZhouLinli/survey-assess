@@ -322,6 +322,51 @@ _MODULES['SIGGROUP_RULE'] = '0.setup/0_8viz.py'
 _MODULES['SIGGROUP_DOC'] = '0.setup/0_8viz.py'
 _MODULES['siggroup_chart_book'] = '8.pdf_viz/8.6doc_viz.py'
 
+
+# Stage 7.2 & Stage 8 IR upgrades (N=/n=, unified sorting, siggroup rules, Δpp forest plots)
+_MODULES['SIGGROUP_SOURCE'] = '0.setup/0_7tableau.py'
+_MODULES['ROSTER_OFFICIAL_DEMOS'] = '0.setup/0_7tableau.py'
+_MODULES['SIGGROUP_BLOCK_DEMO_CROSS'] = '0.setup/0_7tableau.py'
+_MODULES['SIGGROUP_PRACTICAL_PP'] = '0.setup/0_7tableau.py'
+_MODULES['SIGGROUP_ALPHA'] = '0.setup/0_7tableau.py'
+_MODULES['SIGGROUP_USE_FDR'] = '0.setup/0_7tableau.py'
+_MODULES['SIGGROUP_MIN_SUBGROUP_N'] = '0.setup/0_7tableau.py'
+_MODULES['FOREST_ADJUST_COVARIATES'] = '0.setup/0_7tableau.py'
+_MODULES['FOREST_MULTICLASS_MODE'] = '0.setup/0_7tableau.py'
+_MODULES['FOREST_ORDINAL_REF'] = '0.setup/0_7tableau.py'
+_MODULES['FOREST_MAX_ABS_BETA'] = '0.setup/0_7tableau.py'
+_MODULES['FOREST_MAX_SE'] = '0.setup/0_7tableau.py'
+
+_MODULES['SHOW_COUNT_ON_BAR'] = '0.setup/0_8viz.py'
+_MODULES['STACKED_FULL_SUM_THRESHOLD'] = '0.setup/0_8viz.py'
+_MODULES['STACKED_FULL_SORT_MODE'] = '0.setup/0_8viz.py'
+_MODULES['FOREST_PLOT'] = '0.setup/0_8viz.py'
+_MODULES['FOREST_EFFECT_METRIC'] = '0.setup/0_8viz.py'
+_MODULES['FOREST_SORT_BY'] = '0.setup/0_8viz.py'
+_MODULES['FOREST_SHOW_OR_NOTE'] = '0.setup/0_8viz.py'
+_MODULES['FOREST_MAX_ITEMS_PER_PAGE'] = '0.setup/0_8viz.py'
+
+_MODULES['norm_dim_key'] = '7.tableau/7.2group_effects.py'
+_MODULES['load_roster_demo_metadata'] = '7.tableau/7.2group_effects.py'
+_MODULES['collect_official_roster_keys'] = '7.tableau/7.2group_effects.py'
+_MODULES['collect_all_demo_keys'] = '7.tableau/7.2group_effects.py'
+_MODULES['is_demo_cross_question'] = '7.tableau/7.2group_effects.py'
+_MODULES['newcombe_wilson_diff_ci'] = '7.tableau/7.2group_effects.py'
+_MODULES['haldane_odds_ratio_ci'] = '7.tableau/7.2group_effects.py'
+_MODULES['bh_fdr_adjust'] = '7.tableau/7.2group_effects.py'
+_MODULES['compute_group_effects'] = '7.tableau/7.2group_effects.py'
+_MODULES['export_group_effects_workbook'] = '7.tableau/7.2group_effects.py'
+_MODULES['run_group_effects'] = '7.tableau/7.2group_effects.py'
+
+_MODULES['is_full_sample_scope'] = '8.pdf_viz/8.1define_viz.py'
+_MODULES['sample_n_symbol'] = '8.pdf_viz/8.1define_viz.py'
+_MODULES['format_sample_n_label'] = '8.pdf_viz/8.1define_viz.py'
+_MODULES['sort_chart_rows'] = '8.pdf_viz/8.1define_viz.py'
+
+_MODULES['plot_group_forest'] = '8.pdf_viz/8.5_1forest_plot.py'
+_MODULES['generate_forest_plots'] = '8.pdf_viz/8.5_1forest_plot.py'
+_MODULES['run_forest_plots'] = '8.pdf_viz/8.5_1forest_plot.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

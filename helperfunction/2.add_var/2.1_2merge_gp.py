@@ -1,13 +1,10 @@
+import json
+from pathlib import Path
 from helperfunction import email_keys
 
 
 def merge_gp(df, roster, left_key, right_key, local_part=False):
-    """
-    用问卷和名册的规范化键做左连接，保留所有答卷（自动兼容 Excel 浮点尾随 .0、前后空白并保留前导零）。
-    重复名册键或重名字段报错，缺失键互不匹配。返回原行顺序及附加字段。
-
-    调用位置：template_alchemer/src/2.add_var/2.1_2merge_gp.py。
-    """
+    """Left-join survey responses and institutional roster on normalized keys."""
     if left_key not in df.columns:
         raise ValueError(
             f"SURVEY_KEY={left_key!r} not found in survey table. Check data/2.1_2_0merge_gp_prep.xlsx and update SURVEY_KEY in src/0.setup/0_2population.py."
@@ -35,6 +32,17 @@ def merge_gp(df, roster, left_key, right_key, local_part=False):
 
 
 def run_merge_gp(p):
-    """由项目 src/2.add_var/2.1_2merge_gp.py 调用。p 为本次项目状态。"""
+    """Pipeline runner for Step 2.1_2. Persists roster-originated demo_* metadata for Stage 7-8 siggroup filtering."""
     if p.POP_FILE:
+        roster_demos = [
+            str(c).removeprefix("demo_")
+            for c in p.pop.columns
+            if str(c).startswith("demo_")
+        ]
+        p.roster_demo_cols = roster_demos
         p.df = p.record("2.1_2merge_gp.csv", merge_gp(p.df, p.pop, p.SURVEY_KEY, p.POP_KEY, p.EMAIL_KEY))
+        meta_path = Path(p.PROJECT) / "data" / "2.1_roster_demos.json"
+        meta_path.parent.mkdir(parents=True, exist_ok=True)
+        meta_path.write_text(json.dumps({"roster_demos": roster_demos}, indent=2), encoding="utf-8")
+    else:
+        p.roster_demo_cols = []

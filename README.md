@@ -424,15 +424,16 @@ survey status             # Inspect completed milestones, last auto-decision aud
    GROUP_LABELS = {}             # Add only custom overrides, e.g. {"first gen status": "First-Gen Status"}
    ```
    > After `survey run --through 7`, inspect **`output/7.1tableau.xlsx`**: check `group_sec`, `group_detail`, `total_n`, `percent_txt` (`masked` when `< MASK_N`), `wilson_ci_txt` / `unstable_ci`, `test_method` (`chi2` / `fisher_exact` / `fisher_mc`), `p_value`, `statistical significance` (`p < 0.001` / `p < 0.01` / `p ≥ 0.01` / `Not tested`), `range_pp`, and `practical significance`.
-2. **Review all significant group differences at a glance in `output/siggroup/report_for_siggroup.docx`:**
-   - Run `survey run --through 8`. With `AUTO_CHART_DEMO_GROUPS = True`, `SIGGROUP_DIR = "siggroup"`, `SIG_CHARTS_ONLY = "auto"`, `SIGGROUP_RULE = "either"`, and `SIGGROUP_DOC = True` enabled by default in `src/0.setup/0_8viz.py`, outputs are cleanly organized into:
+2. **Review subgroup effect sizes (`output/7.2group_effects.xlsx`) and the two-part `output/siggroup/report_for_siggroup.docx`:**
+   - **Stage 7.2 (`output/7.2group_effects.xlsx`):** Automatically computes percentage-point differences (**`Δpp` + 95% Newcombe-Wilson CI**), two-sided `p_value`, **BH-FDR `q_value_fdr`**, and **Haldane-Anscombe corrected Odds Ratios** across official Step 2.1 roster demographics (`SIGGROUP_SOURCE = "roster_only"` by default; set `"all"` to include all `demo_*` groups), automatically blocking `demo_* × demo_*` mirror duplicates (`SIGGROUP_BLOCK_DEMO_CROSS = True`). Reference groups are chosen automatically (binary → largest `n`; ordinal such as Class Level → first level; nominal such as School → **One-vs-Rest**), and small-sample or separated models are flagged `Unstable / Small n`. Set `FOREST_ADJUST_COVARIATES = True` (or a list of covariate columns) in `0_7tableau.py` to switch to G-computation covariate-standardized `Δpp`.
+   - **Stage 8 (`survey run --through 8`):** Enforces APA/IR sample-size notation (**uppercase `(N=...)`** for full-sample `Overall`/`Year`; **lowercase `(n=...)`** for demographic subgroups; optional `SHOW_COUNT_ON_BAR = True` formats differing-denominator bar labels as `(count/total_n)` without ever conflating numerators with `n=`), unified global chart sorting before pagination/2-column splits (inherent order preserved for Year, Class Level, `ANSWER_ORDER`, and Step 5.3 buckets; unordered items descending by Overall / latest Year / largest-`n` subgroup; full ~100% stacked distributions sorted ascending by tail anchor such as `Never`), and clean multi-tier outputs:
      - `output/overall/` + `output/overall/report_for_overall.docx`
      - `output/year/` + `output/year/report_for_year.docx` (default recent 5 years)
-     - **`output/siggroup/report_for_siggroup.docx`**: **one consolidated Word document** with section headings per demographic group so you can inspect every significant group difference in a single place.
-     - **`output/siggroup/<group>/`** (e.g., `output/siggroup/class_level/`, `output/siggroup/residency/`): per-group significant PNGs & chart books, automatically embedded into `output/9.0_report_draft.ipynb` (`![](../../output/siggroup/<group>/<png>)`) and Step 9/10 AI prompts (PPT relative path `siggroup/<group>/<png>`).
-3. **Customize significance criteria or plot all items:**
-   - Default `SIGGROUP_RULE = "either"` selects items that are **statistically significant (`p < 0.01`)** *or* have **`range_pp >= CHART_MIN_POINTS` (default `10pp`)**; switch to `"both"`, `"stat"`, or `"practical"` in `0_8viz.py`, or tune `CHART_MIN_POINTS` / `CHART_MIN_COUNT` in `step_options.py`.
-   - Set `SIG_CHARTS_ONLY = []` to plot all items for every demographic group; re-running `survey run --through 8` clears stale PNGs and rebuilds all Word chart books automatically.
+     - **`output/siggroup/_forest/`**: Publication-grade multi-item **Forest Plots** (`FOREST_EFFECT_METRIC = "diff_pp"` default; optional `"or"`), highlighting significant gaps in deep navy with right-aligned `Δpp [95% CI]` annotations.
+     - **`output/siggroup/report_for_siggroup.docx`**: **Two-part master Word chartbook** — **Part 1: Executive Forest Plot Overview** (summary table + multi-item forest plots across official roster demographics) followed by **Part 2: Selected Subgroup Breakdowns** (only items passing strict `SIGGROUP_RULE = "both"`).
+     - **`output/siggroup/<group>/`**: Per-group selected breakdown PNGs & chartbooks, automatically linked in `output/9.0_report_draft.ipynb` and Step 9/10 AI prompts.
+3. **Customize significance criteria, forest plots, or plot all items:**
+   - Default **`SIGGROUP_RULE = "both"`** requires **statistical significance (`p < 0.05`, or BH-FDR `q < 0.05` when `SIGGROUP_USE_FDR = True`) AND practical difference `>= 10pp`** with independent subgroup sample-size floor **`SIGGROUP_MIN_SUBGROUP_N = 10`** (Tableau privacy masking `MASK_N = 5` remains unchanged). Switch to `"either"`, `"stat"`, or `"practical"` in `0_8viz.py`, or set `SIG_CHARTS_ONLY = []` to plot all items.
 
 </details>
 
@@ -630,8 +631,8 @@ Precedence is strictly **Project `src/0.setup/` & `step_options.py` > `local_ove
 | Default history year range & exclusions | `0_4history.py` | `HISTORY_RECENT_YEARS`, `HISTORY_EXCLUDE_YEARS` |
 | Global answer, group & subanswer display orders | `0_5.1nameOrder_sec.py` | `ANSWER_ORDER`, `GROUP_ORDER`, `SUBANSWER_ORDER` |
 | Context-safe answer shortening | `0_6.2renameRegp_Q.py` | `SHORTEN_ANSWERS` |
-| Privacy mask threshold, Wilson CI width, Fisher fallback | `0_7tableau.py` | `MASK_N`, `WILSON_UNSTABLE_PP`, `USE_FISHER_FALLBACK` |
-| Grouped charts, stale image cleanup & Word chart books | `0_8viz.py` | `CHART_GROUPS`, `AUTO_CHART_DEMO_GROUPS`, `CLEAR_OLD_CHART_IMAGES`, `CHART_DOC` |
+| Privacy mask, Wilson CI, Fisher fallback, siggroup & forest modeling | `0_7tableau.py` | `MASK_N`, `WILSON_UNSTABLE_PP`, `USE_FISHER_FALLBACK`, `SIGGROUP_SOURCE`, `SIGGROUP_MIN_SUBGROUP_N`, `SIGGROUP_USE_FDR`, `FOREST_ADJUST_COVARIATES` |
+| Grouped charts, APA N=/n=, sorting, forest plots & Word chart books | `0_8viz.py` | `SIGGROUP_RULE`, `SHOW_COUNT_ON_BAR`, `STACKED_FULL_SORT_MODE`, `FOREST_PLOT`, `FOREST_EFFECT_METRIC`, `CHART_DOC`, `SIGGROUP_DOC` |
 
 </details>
 
