@@ -1,6 +1,16 @@
 import inspect
+import re
 import numpy as np
+import pandas as pd
 from helperfunction import USE_FISHER_FALLBACK
+
+
+def _norm_group_sec(value):
+    """将分组名规范化为大小写及下划线/空格不敏感形式（并容忍 demo_ 前缀）。"""
+    s = str(value).strip()
+    if s.casefold().startswith("demo_"):
+        s = s[5:]
+    return re.sub(r"[\s_]+", " ", s).casefold()
 
 
 def _fisher_rx2_pvalue(observed, n_resamples=20000, seed=2026):
@@ -46,6 +56,7 @@ def _fisher_rx2_pvalue(observed, n_resamples=20000, seed=2026):
 def test_groups(table, group_sections, use_fisher_fallback=USE_FISHER_FALLBACK):
     """
     按题、原答案及指定组别检验未屏蔽互斥亚组选择该答案的比例差异。输入真实整数分子及分母。
+    - group_sections 匹配对大小写、下划线与空格不敏感（如 "class"/"Class"、"res_comm"/"Res Comm"/"Res comm" 均可命中）。
     - 自动排除已被 7.0 掩码的极小亚组（percent_txt == "masked"），避免单个极小亚组阻断其余亚组的检验。
     - 当全部观察频数与期望频数均 >= 5 时，执行 Pearson 卡方检验（test_method="chi2"）。
     - 当任一观察或期望频数 < 5 且 use_fisher_fallback=True 时，自动回退至 Fisher 精确检验
@@ -58,13 +69,16 @@ def test_groups(table, group_sections, use_fisher_fallback=USE_FISHER_FALLBACK):
     out["p_value"] = float("nan")
     out["sig"] = ""
     out["test_method"] = "not_tested"
-    if not group_sections:
+    target_norms = {_norm_group_sec(g) for g in (group_sections or ()) if g is not None and str(g).strip()}
+    if not target_norms:
         return out
     from scipy.stats import chi2_contingency
 
     # 排除已掩码的小样本行（保持其 not_tested），对剩余未屏蔽亚组执行检验
-    unmasked = out.percent_txt.astype("string").ne("masked")
-    eligible = out.loc[unmasked & out.group_sec.isin(group_sections) & out.question_type.ne("Num sum")]
+    unmasked = out.percent_txt.astype("string").ne("masked").fillna(True)
+    sec_match = out.group_sec.map(lambda v: pd.notna(v) and _norm_group_sec(v) in target_norms)
+    not_num = ~out.question_type.astype("string").str.strip().str.casefold().isin({"num sum", "num_sum"}).fillna(False)
+    eligible = out.loc[unmasked & sec_match & not_num]
     for _, rows in eligible.groupby(["ORIGIONAL_question", "original_answer", "group_sec"], sort=False):
         if len(rows) < 2 or rows.group_detail.duplicated().any() or rows[["percent", "count", "total_n"]].isna().any().any():
             continue

@@ -219,13 +219,13 @@ survey inspect
 | `src/0.setup/0_1.1kept_col.py` | Step 1.1 | 控制保留/剔除原始列与主键改名 | 对照 `0_setup_draft.txt` 填 `RENAME`、`EXCLUDE` 或 `FIRST_QUESTION`；其他机构可覆写 `PPID_VALUE_PATTERN`。 |
 | `src/0.setup/0_1.2name_qual.py` | Step 1.2 | 强制指定开放题 / 定量题边界 | 一般留空走自动识别；仅当分流有误时加入 `QUAL_COLUMNS` 或 `QUANT_COLUMNS`。 |
 | `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | 选项重编码、补丁表、NA 豁免与重名题干改名 | 按需填 `RECODE` / `RECODE_BY_QUESTION`、`RECODE_MAP_FILE`、`NA_KEEP_VALUES`、`RECODE_EXCLUDE`、`COLUMN_RENAME`、`LOGIC_PATTERNS`。 |
-| `src/0.setup/0_2population.py` | Step 2 | *可选*：横向拼接校内人口名册与分组变量 | 将名册放入 `data/`，填 `POP_FILE`、`POP_KEY`、`SURVEY_KEY`、`POP_COLUMNS`（及可选 `GROUP_COLUMNS`、`LOOKUP_FILE`）。 |
+| `src/0.setup/0_2population.py` | Step 2 | *可选*：按 `ppid` 横向拼接校内人口名册与分组变量 | 将名册放入 `data/`，配 `POP_FILE`、`POP_KEY = "ppid"`、`SURVEY_KEY = "ppid"`、`EMAIL_KEY = False`、`POP_RENAME`、`POP_COLUMNS`（及可选 `POP_VALUES`、`LOOKUP_FILE`、`GROUP_COLUMNS`）。 |
 | `src/0.setup/0_3.0setup_questions.py` | Step 3 | 指定多选题组与连续数值题（其余自动作单选） | 对照草稿与 `data/3.0numeric_candidates.csv` 填写 `MULTI` 与 `NUMERIC`。 |
 | `src/0.setup/0_4history.py` | Step 4 | *可选*：往年历史数据、年份筛选与题干映射 | 跑完 Step 1–3 后再配：填 `HISTORY_FILE`、`HISTORY_LAYOUT = "auto"`、`QA_MAP_FILE`、`HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS`。 |
 | `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | 划分报告章节 `SECTIONS` 与自定义选项顺序 | 填 `SECTIONS` 关键词归类；答案/分组顺序默认继承共享配置。 |
 | `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | 缩短过长题干/选项标签、正则替换显示名 | 图表或 Tableau 标签过长时填 `QUESTION_PATTERNS`、`ANSWER_PATTERNS`。 |
-| `src/0.setup/0_7tableau.py` | Step 7 | 小样本隐私掩码、显著性检验与展示分组 | 填 `TEST_GROUPS`（仅放互斥独立人群）、`PRACTICAL_GROUPS`、`GROUP_LABELS`；`MASK_N` 默认 `5`。 |
-| `src/0.setup/0_8viz.py` | Step 8 | 分组 PNG 图表、旧图清理与 Word 图册开关 | 默认已开 `AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`；按需调整 `CHART_GROUPS` 或 `SIG_CHARTS_ONLY`。 |
+| `src/0.setup/0_7tableau.py` | Step 7 | 小样本隐私掩码、显著性/实际差异检验与展示分组 | 填 `TEST_GROUPS`（仅放互斥独立人群）、`PRACTICAL_GROUPS`、`GROUP_LABELS`（大小写及 `_`/空格不敏感）；`MASK_N` 默认 `5`。 |
+| `src/0.setup/0_8viz.py` | Step 8 | 分组 PNG 图表、旧图清理与 Word 图册开关 | 默认已开 `AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`；按需用 `SIG_CHARTS_ONLY` 仅画显著/高差异题。 |
 | `step_options.py` | 2/3/6–10/12 | 进阶参数（派生变量、正向合并、母版、PCA 维度） | 常规问卷保持默认；需要 `DERIVED_ITEMS`、`POSITIVE_ANSWERS` 或 `REG_COMPOSITES` 时编辑。 |
 | `src/9pdf/9.1_2dynamic.ipynb` | Step 9 | *可选*：Quarto 正式报告源稿 | Step 8 会自动预填初稿；也可上传 `data/9.0_ai_report_prompt.txt` 给 AI 生成后覆盖，再跑 `--through 9`。 |
 | `src/10ppt/10.1dynamic.ipynb` | Step 10 | *可选*：PPT `slides` 结构化配置 | 上传 `data/10.0_ai_ppt_prompt.txt` 给 AI 生成后覆盖（或手改），开 `SLIDES = True` 跑 `--through 10`。 |
@@ -262,7 +262,7 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 | **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | 记录定性/定量分流依据（`decision`、`reason`、`unique_n`、`unique_ratio`）；结合自述/填空语气（`Please specify`、`self-describe`、`Write In`、`::`）、超长文本与自由文本自动归入 `1.2qual.csv`，同时保护纯勾选列与数值题。 |
 | **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 三页签重编码全透明审计（`Column_Recode_Audit` 含 `dropped_to_na_n` 自动移出分母计数 + `Active_Rule_Sources` + `Active_Rules_Detail`）；置顶标出**半残二元重编码**（`ERROR: PARTIAL_BINARY_RECODE`）与**疑似未合并量表**（`WARN: UNCOLLAPSED_SCALE`），并导出 `data/1.3_0ai_recode_prompt.txt`。 |
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` 之前 | 展示 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values`；标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
-| **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、匹配率偏低及未匹配样例（配置 `POP_FILE` 时自动运行）。 |
+| **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、Excel 浮点 `.0`/空白清理计数、纯数字前导零错位（`LEADING_ZERO_MISMATCH`）、`EMAIL_KEY` 误开及匹配率/未匹配样例（配置 `POP_FILE` 时自动运行）。 |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` 之前 | 检查 `MULTI`/`NUMERIC` 拼写错误（模糊推荐 `1.5clear_q.csv` 中最相近列名）、数值列非法文本、`ID` 空值及重复提交去重提示。 |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 置顶标出本年漏重编码（`RECODE_MISMATCH_WITH_HISTORY`）、未匹配历史题答（`UNMATCHED_HISTORY_QA`）、映射拼写错误（`INVALID_MAPPED_CURRENT_QA`）及同年份多对一冲突（`DUPLICATE_TARGET_SAME_YEAR`）。 |
 
@@ -281,6 +281,53 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 3. **选择作用范围**：
    - **仅对本项目生效**：把 `recode_patch.xlsx` 放入 **`data/`**，在 `0_1.3recode_options.py` 设 `RECODE_MAP_FILE = "recode_patch.xlsx"`，重跑 `survey run --through 1`。
    - **让以后所有本机项目自动 Pickup（推荐）**：将通用规则行放入仓库根目录 **`local_overrides/recode_map.xlsx`**（gitignored、免写代码、全机新旧项目自动加载）。
+
+</details>
+
+<details>
+<summary><strong>点击展开：Step-by-Step 接入 Population File（按 <code>ppid</code> 关联学生名册）与核查匹配质量</strong></summary>
+
+1. **把校内名册放到 `data/`**：将机构导出的名册（如 `population_2026.xlsx` 或 `.csv`）放入当前项目的 **`data/`** 目录（与 `raw.xlsx` 同级；已被 `.gitignore` 忽略）。若需把专业代码映射为学院，再把对照表（如 `major_to_school.xlsx`）一并放入 `data/`。
+2. **在 `src/0.setup/0_2population.py` 按 `ppid` 配置**（推荐与 `0_0filepath.py` 的 `ID = "ppid"` 对齐；合并时自动清理两端空白与 Excel 浮点尾随 `.0`，同时严格保留前导零如 `001042` 与字母前缀如 `P0000123`）：
+   ```python
+   POP_FILE = "population_2026.xlsx"
+   POP_KEY = "ppid"              # 经 POP_RENAME 改名后的名册主键列
+   SURVEY_KEY = "ppid"           # Step 1.5 清理后的问卷主键列（对应 data/1.5clear_q.csv）
+   EMAIL_KEY = False             # 按 ppid 合并保持 False；仅按同域邮箱匹配 @ 前缀时才设 True
+
+   POP_RENAME = {                # 把名册原始表头改成简洁短名（含主键与分析列）
+       "Student PPID": "ppid",
+       "Class Level": "class",
+       "Gender": "gender",
+       "Residency": "res_comm",
+       "Major Code": "curriculum",
+   }
+   POP_COLUMNS = ["class", "gender", "res_comm", "school"]  # 显式列出分析列，勿包含 ppid/姓名/邮箱
+   POP_VALUES = {                # 叠加在 USE_POP_DEFAULTS 之上的自定义代码替换
+       "class": {"FR": "Freshman", "SO": "Sophomore", "JR": "Junior", "SR": "Senior"},
+   }
+   LOOKUP_FILE = "major_to_school.xlsx"  # 可选：按专业映射学院
+   LOOKUP_KEY = "curriculum"
+
+   # 可选：把问卷内某道题（填 Step 1.5 清理后的列名）也复制为 demo_ 分组变量做交叉对比
+   GROUP_COLUMNS = ["First gen status"]
+   SKIP_QUESTIONS = []           # 若只想作分组不想单独作为问卷题出图，把该列名加入此处
+
+   from helperfunction import USE_POP_DEFAULTS  # True 默认启用 class/gender/res_comm/ethnicity 常用标签
+   POP_DERIVED = {}              # 可选派生列，如 {"athlete": lambda r: ...}
+   ```
+   > 若原始问卷主键不是 `ppid` 且未匹配 `PPID_VALUE_PATTERN`（默认 `^P0000`），先在 `src/0.setup/0_1.1kept_col.py` 的 `RENAME` 映射（如 `{"Student ID": "ppid"}`）。
+3. **体检并运行到 Step 3**：
+   ```bash
+   survey check
+   survey run --through 3
+   ```
+4. **打开 `data/2.1_2_0merge_gp_prep.xlsx` 核查合并质量（零 `ERROR` 再往下跑）**：
+   - `column_overlap`：须为 `OK`（若报 `ERROR: COLUMN_OVERLAP`，在 `POP_RENAME` 避开与问卷重名的列并同步改 `POP_COLUMNS`）。
+   - `roster_key_uniqueness`：须为 `OK`（若报 `ERROR: DUPLICATE_ROSTER_KEY`，先去重名册避免 `many_to_one` 中断）。
+   - `key_format_normalization`：查看自动清理的浮点 `.0`/空白键数；若报 `WARN: LEADING_ZERO_MISMATCH`，说明一侧纯数字 `ppid` 被 Excel 吞了前导零，统一两侧位数后重跑。
+   - `survey_roster_match_rate`：核对匹配率与未匹配样例（默认 `<70%` 标 `WARN: LOW_MATCH_RATE`；左连接保留全部答卷，未匹配行在对应分组记为缺失）。
+   - 顺手核查 `data/2.1_1pop_gp.csv`（确认 `demo_*` 标签替换与 `LOOKUP_FILE` 学院映射完整）与 `data/3.0_1question_roles.csv`（确认所有 `demo_*` 列已识别为 `group`）。
 
 </details>
 
@@ -334,6 +381,43 @@ survey status             # 随时查看已完成阶段、产出文件与下一�
   - **分组图册**：`output/overall/`、`output/year/`（默认全显示，可在 `0_4history.py` 用 `HISTORY_RECENT_YEARS = 3` 限制最近年数）及各人口分组 `output/<group>/`（各含 PNG + `report_for_<group>.docx`）。
   - **Step 9/10 自动起跑包（纯 Python 自动生成）**：`output/9.0_report_draft.ipynb`（若 `src/9pdf/9.1_2dynamic.ipynb` 尚未手改则自动同步预填）、`data/9.0_ai_report_prompt.txt` 与 `data/10.0_ai_ppt_prompt.txt`。
 - **下一步**：核对 `output/7.1tableau.xlsx` 与 Word 图册数字无误后，如只需 Tableau 与图册即可交付；如需正式 PDF/DOCX 报告、汇报 PPT 或质性整合，直接进入 **Step 9–11**。
+
+<details>
+<summary><strong>点击展开：Group Comparison Analysis 实操指南（显著性/实际差异检验 → 分组图册与 <code>SIG_CHARTS_ONLY</code>）</strong></summary>
+
+1. **在 `src/0.setup/0_7tableau.py` 开启分组统计检验、实际差异与展示名称**（`TEST_GROUPS`、`PRACTICAL_GROUPS`、`INCLUDE_GROUPS`、`GROUP_LABELS` 均对**大小写、下划线与空格不敏感**，写 `"class"` / `"Class"` 或 `"res_comm"` / `"Res Comm"` / `"Res comm"` 均可准确命中，不再因 Step 6.5 首字母大写/下划线转空格而静默跳过）：
+   ```python
+   from helperfunction import MASK_N, WILSON_UNSTABLE_PP, USE_FISHER_FALLBACK
+
+   # 1) 统计显著性检验：仅放由独立、互斥人群组成的分组（自动排除 total_n < MASK_N 的掩码小亚组；
+   #    全单元格观察与期望频数 >= 5 跑 Pearson 卡方 chi2，否则自动回退 Fisher 精确检验 fisher_exact / fisher_mc）
+   TEST_GROUPS = ["class", "gender", "res_comm", "first gen status"]
+
+   # 2) 实际差异检验：计算同组未屏蔽亚组最高与最低比例的百分点差（>=3 / >=5 / >=10pp 分别标 ' / '' / '''）
+   PRACTICAL_GROUPS = ["class", "gender", "res_comm", "first gen status"]
+
+   # 3) 导出分组筛选与友好显示名（INCLUDE_GROUPS 留空导出全部分组）
+   INCLUDE_GROUPS = []
+   GROUP_LABELS = {
+       "class": "Class Level",
+       "res_comm": "Residency",
+       "first gen status": "First-Gen Status",
+   }
+   ```
+   > 跑完 `survey run --through 7` 后，在 **`output/7.1tableau.xlsx`** 重点查看：`group_sec`（分组名）、`group_detail`（亚组名）、`total_n`、`percent_txt`（小样本标 `masked`）、`wilson_ci_txt` / `unstable_ci`、`test_method`（`chi2` / `fisher_exact` / `fisher_mc`）、`p_value`、`statistical significance`（`p < 0.001` / `p < 0.01` / `p ≥ 0.01` / `Not tested`）、`range_pp` 与 `practical significance`。
+2. **在 Step 8 查看各分组高清 PNG 与自动 Word 图册**：
+   - 运行 `survey run --through 8` 后，由于 `src/0.setup/0_8viz.py` 默认开启 `AUTO_CHART_DEMO_GROUPS = True` 与 `CHART_DOC = True`，每个拥有 ≥ 2 个有效亚组的分组都会自动生成独立子目录：
+     - `output/overall/` + `output/overall/report_for_overall.docx`
+     - `output/year/` + `output/year/report_for_year.docx`
+     - `output/<group>/`（例如 `output/class_level/`、`output/residency/`），内含该分组全部 PNG 对比图与自动汇总的 **`output/<group>/report_for_<group>.docx`**。
+3. **按需启用 `SIG_CHARTS_ONLY`（大问卷仅出显著/高差异分组图，减少汇报冗余）**：
+   - 在 `src/0.setup/0_8viz.py` 指定只画显著差异题的分组（支持写文件夹 slug 或 `GROUP_LABELS` 显示名，大小写/下划线/空格不敏感）：
+     ```python
+     SIG_CHARTS_ONLY = ["class_level", "Residency"]
+     ```
+   - 触发条件为：**统计显著（`p < 0.01`，即 `sig` 非空）** *或* **实际差异 `range_pp >= CHART_MIN_POINTS`（默认 `10` 个百分点）**；如需自定义百分点阈值或最小选中人数，在项目根目录 `step_options.py` 调整 `CHART_MIN_POINTS`（如 `5`）与 `CHART_MIN_COUNT`（如 `30`），随后重跑 `survey run --through 8`（`CLEAR_OLD_CHART_IMAGES = True` 会自动清理旧图并重建 Word 图册）。
+
+</details>
 
 ---
 
@@ -587,8 +671,8 @@ survey-assess/
 
 7. **运行 `survey` 或留存 Demo 会不会不小心把真实学生数据提交到 GitHub？**
    不会。仓库及每个项目的 `.gitignore` 均默认忽略 `data/*`、`output/*`、`examples/**/data|output/*` 与 `local_overrides/*`。切勿使用 `git add -f` 提交学生 PII；对外发布开放题评论前务必复查去标识化。
-8. **学生编号 `ppid` 带前导零（如 `001042`），会不会被 Excel 吞掉？**
-   工具包全程按文本读取，并在 `12_student_regression_ready.xlsx` 显式写入文本单元格格式（`@`）；手动用 Excel 打开 CSV 时请通过“数据 → 从文本导入”将 ID 列设为文本格式。
+8. **学生编号 `ppid` 带前导零（如 `001042`）或被 Excel 读成 `10042.0`，合并名册时会漏匹配吗？**
+   不会静默出错：工具包按文本读取 CSV，并在名册合并前自动剥离纯数字浮点尾随 `.0` 与两端空白、同时严格保留前导零（`"001042.0"` → `"001042"`）；若两侧 Excel 文件原本前导零位数就不一致，`data/2.1_2_0merge_gp_prep.xlsx` 会自动给出 `WARN: LEADING_ZERO_MISMATCH` 预警。`12_student_regression_ready.xlsx` 亦显式写入文本格式（`@`）；手动用 Excel 打开 CSV 时请用“数据 → 从文本导入”将 ID 列设为文本。
 9. **为什么我的 1–6 分李克特量表在 Step 1–7 被折成了二元标签？Step 12 会受影响吗？**
    默认 `USE_DEFAULT_RECODE = True` 折叠常见量表以便管理层读图与历年对比；单题需保留原等级时加入 `RECODE_EXCLUDE`。Step 12 默认读重编码前的 `1.2quan.csv`（`REG_USE_RAW_LIKERT = True`），完整保留原始李克特方差。
 10. **为什么 `7.1tableau.xlsx` 里部分行显示 `masked`，部分检验显示 `fisher_mc`？**

@@ -7,6 +7,8 @@ CHART_GROUPS = {
 }
 AUTO_CHART_DEMO_GROUPS = True
 CLEAR_OLD_CHART_IMAGES = True   # 每次重跑仅清除旧 .png/.jpg/.jpeg，严格保留 .docx/.xlsx/.pdf
+# 仅绘制统计显著（p < 0.01）或百分点差 >= CHART_MIN_POINTS（默认 10pp）题目的分组列表；
+# 支持填输出文件夹名或分组显示名（大小写/下划线/空格不敏感，如 ["class_level"] 或 ["Class Level"]）
 SIG_CHARTS_ONLY = []
 CHART_DOC = True                # 自动在每个输出子目录生成 Word 图册 report_for_<folder>.docx
 CHART_DOC_PAGE_BREAK = False    # False=紧凑连续排布；True=每张图单独分页

@@ -1,6 +1,12 @@
+import re
 import pandas as pd
 
 COLUMNS = ["question", "answer", "group", "count", "total_n", "percent", "question_type"]
+
+
+def _norm_label(text):
+    return re.sub(r"[\s_]+", " ", str(text).strip()).casefold()
+
 
 def summarize_answers(df, questions, id_col, groups=None, multi=False):
     """
@@ -11,10 +17,11 @@ def summarize_answers(df, questions, id_col, groups=None, multi=False):
     rows = []
     for question, cols in questions.items():
         answered = df.loc[df[cols].notna().any(axis=1)]
+        q_norm = _norm_label(question)
         for group in ([None] if groups is None else groups):
             name = group.removeprefix("demo_") if group else ""
-            if group and (name.casefold() == question.casefold() if multi else
-                          name.casefold() in question.casefold() or question.casefold() in name.casefold()):
+            # 仅跳过分组列与自身完全同名的自交叉，避免含 "class"/"school"/"major" 等词的正常题干被子串误杀
+            if group and _norm_label(name) == q_norm:
                 continue
             parts = answered.groupby(group, sort=False, observed=True) if group else [("overall", answered)]
             for value, part in parts:

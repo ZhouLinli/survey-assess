@@ -1,16 +1,44 @@
+import re
 import pandas as pd
+
+
+def _norm_group_sec(value):
+    """将分组名规范化为大小写及下划线/空格不敏感形式（并容忍 demo_ 前缀）。"""
+    s = str(value).strip()
+    if s.casefold().startswith("demo_"):
+        s = s[5:]
+    return re.sub(r"[\s_]+", " ", s).casefold()
 
 
 def tableau_output(table, include=(), rename=None, remove_single_detail=False):
     """
-    输入已屏蔽及检验后的表。可按分组过滤、改显示名、去掉只有一个类别的分组。
+    输入已屏蔽及检验后的表。可按分组过滤（include）、改显示名（rename）、去掉只有一个类别的分组。
+    include 与 rename 均优先精确匹配，未命中时自动回退至大小写及下划线/空格不敏感匹配。
     生成 Tableau 使用的数值与文字列，显著性文字区分“未检验”和“未达阈值”，
     若存在 Wilson 置信区间列则同步生成便于 Tooltip 展示的 wilson_ci_txt。
 
     调用位置：template_alchemer/src/7.tableau/7.final.tableau.py。
     """
-    out = table.loc[table.group_sec.isin(include)].copy() if include else table.copy()
-    out["group_sec"] = out.group_sec.replace(rename or {})
+    include_list = [g for g in (include or ()) if g is not None and str(g).strip()]
+    if include_list:
+        include_exact = set(include_list)
+        include_norms = {_norm_group_sec(g) for g in include_list}
+        mask = table.group_sec.map(
+            lambda v: pd.notna(v) and (v in include_exact or _norm_group_sec(v) in include_norms)
+        )
+        out = table.loc[mask].copy()
+    else:
+        out = table.copy()
+
+    rename_exact = dict(rename or {})
+    if rename_exact:
+        rename_norm = {_norm_group_sec(k): v for k, v in rename_exact.items()}
+        out["group_sec"] = out.group_sec.map(
+            lambda v: rename_exact[v]
+            if v in rename_exact
+            else (rename_norm.get(_norm_group_sec(v), v) if pd.notna(v) else v)
+        )
+
     if remove_single_detail:
         n = out.groupby(["question", "original_answer", "group_sec"]).group_detail.transform("nunique")
         out = out.loc[n.gt(1) | out.group_sec.isin(["Overall", "Year"])].copy()

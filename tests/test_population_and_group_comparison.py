@@ -1,0 +1,360 @@
+from pathlib import Path
+from types import SimpleNamespace
+import numpy as np
+import pandas as pd
+import pytest
+
+
+def test_email_keys_ppid_float_leading_zeros_and_whitespace():
+    import helperfunction as hf
+
+    raw = pd.Series(
+        [10042.0, "10042", " 001042 ", "001042.0", "001042.00", " P0000123 ", "p0000123", "", "   ", None, np.nan],
+        dtype=object,
+    )
+    keys = hf.email_keys(raw, local_part=False)
+    assert keys.iloc[0] == "10042"
+    assert keys.iloc[1] == "10042"
+    assert keys.iloc[2] == "001042"
+    assert keys.iloc[3] == "001042"
+    assert keys.iloc[4] == "001042"
+    assert keys.iloc[5] == "p0000123"
+    assert keys.iloc[6] == "p0000123"
+    assert pd.isna(keys.iloc[7])
+    assert pd.isna(keys.iloc[8])
+    assert pd.isna(keys.iloc[9])
+    assert pd.isna(keys.iloc[10])
+
+    # local_part=True still works for email addresses
+    emails = pd.Series([" Alice@University.edu ", "bob@dept.edu", None], dtype=object)
+    local = hf.email_keys(emails, local_part=True)
+    assert local.iloc[0] == "alice"
+    assert local.iloc[1] == "bob"
+    assert pd.isna(local.iloc[2])
+
+
+def test_prepare_population_lookup_derived_whitespace_and_guards():
+    import helperfunction as hf
+
+    roster = pd.DataFrame({
+        " Student PPID ": [1001.0, "001002", "P0000003"],
+        "Class Level": [" FR ", "SO", "SR "],
+        "Residency": ["R", " C ", "R"],
+        "Major Code": [101.0, "102", " 103 "],
+        "Associations": ["Varsity Basketball", "Chess Club", "Soccer Team"],
+        "Full Name": ["Alice", "Bob", "Cara"],
+    })
+    lookup = pd.DataFrame({
+        " curriculum ": ["101", 102.0, "103"],
+        "school": ["Engineering", "Arts", "Business"],
+    })
+
+    pop = hf.prepare_population(
+        roster=roster,
+        key="ppid",
+        columns=["class", "res_comm", "school", "athlete"],
+        rename={
+            "Student PPID": "ppid",
+            "Class Level": "class",
+            "Residency": "res_comm",
+            "Major Code": "curriculum",
+            "Associations": "associations",
+        },
+        replacements={"school": {"Arts": "Arts & Sciences"}},
+        lookup=lookup,
+        lookup_key="curriculum",
+        use_defaults=True,
+        derived={
+            "athlete": lambda r: r["associations"]
+            .astype("string")
+            .str.contains("Basketball|Soccer", na=False)
+            .map({True: "Athlete", False: "Non-athlete"})
+        },
+    )
+    assert list(pop.columns) == ["ppid", "demo_class", "demo_res_comm", "demo_school", "demo_athlete"]
+    assert pop["demo_class"].tolist() == ["Freshman", "Sophomore", "Senior"]
+    assert pop["demo_res_comm"].tolist() == ["Resident", "Commuter", "Resident"]
+    assert pop["demo_school"].tolist() == ["Engineering", "Arts & Sciences", "Business"]
+    assert pop["demo_athlete"].tolist() == ["Athlete", "Non-athlete", "Athlete"]
+
+    # Guard: POP_COLUMNS must not include POP_KEY
+    with pytest.raises(ValueError, match="POP_COLUMNS"):
+        hf.prepare_population(
+            roster=roster,
+            key="ppid",
+            columns=["ppid", "class"],
+            rename={"Student PPID": "ppid", "Class Level": "class"},
+            replacements={},
+        )
+
+
+def test_merge_gp_and_diagnostics_for_ppid_edge_cases():
+    import helperfunction as hf
+
+    # 1) Float .0 + whitespace + leading zero preserved -> 100% match
+    survey_df = pd.DataFrame({
+        "ppid": ["10042", " 001043 ", "P0000123", None],
+        "Advising": ["Satisfied", "Dissatisfied", "Satisfied", "Satisfied"],
+    })
+    roster_df = pd.DataFrame({
+        "ppid": [10042.0, "001043.0", "p0000123"],
+        "demo_class": ["Freshman", "Sophomore", "Senior"],
+    })
+    diag = hf.diagnose_merge_gp(survey_df, roster_df, left_key="ppid", right_key="ppid", local_part=False)
+    assert (diag.loc[diag["check_item"] == "column_overlap", "flag"] == "OK").all()
+    assert (diag.loc[diag["check_item"] == "roster_key_uniqueness", "flag"] == "OK").all()
+    assert (diag.loc[diag["check_item"] == "key_format_normalization", "flag"] == "OK").all()
+    assert "survey=1, roster=2" in diag.loc[diag["check_item"] == "key_format_normalization", "metric_value"].iloc[0]
+
+    merged = hf.merge_gp(survey_df, roster_df, left_key="ppid", right_key="ppid", local_part=False)
+    assert len(merged) == 4
+    assert merged["demo_class"].iloc[:3].tolist() == ["Freshman", "Sophomore", "Senior"]
+    assert pd.isna(merged["demo_class"].iloc[3])
+
+    # 2) Leading-zero mismatch + EMAIL_KEY=True on ppid + empty POP_COLUMNS warnings
+    survey_lz = pd.DataFrame({"ppid": ["1042", "1043"]})
+    roster_lz = pd.DataFrame({"ppid": ["001042", "001043"]})
+    diag_lz = hf.diagnose_merge_gp(survey_lz, roster_lz, left_key="ppid", right_key="ppid", local_part=True)
+    assert (diag_lz["flag"] == "WARN: LEADING_ZERO_MISMATCH").any()
+    assert (diag_lz["flag"] == "WARN: EMAIL_KEY_ON_NON_EMAIL").any()
+    assert (diag_lz["flag"] == "WARN: EMPTY_POP_COLUMNS").any()
+
+    # 3) Duplicate roster keys after float normalization raises friendly ValueError in merge_gp
+    dup_roster = pd.DataFrame({"ppid": [10042.0, " 10042 "], "demo_class": ["FR", "SO"]})
+    with pytest.raises(ValueError, match="2.1_2_0merge_gp_prep.xlsx"):
+        hf.merge_gp(survey_df, dup_roster, left_key="ppid", right_key="ppid", local_part=False)
+
+
+def test_stage7_case_underscore_space_insensitive_and_masked_practical_diff():
+    import helperfunction as hf
+
+    # Table after 6.5camel: "res_comm" -> "Res comm", "class" -> "Class"
+    tbl = pd.DataFrame([
+        # Res comm (2 groups, large counts -> chi2)
+        {"ORIGIONAL_question": "Q1", "question": "Q1", "original_answer": "Agree", "answer": "Agree",
+         "subanswer": np.nan, "group_sec": "Res comm", "group_detail": "Resident", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 45.0, "total_n": 50.0, "percent": 0.90, "percent_txt": "90%"},
+        {"ORIGIONAL_question": "Q1", "question": "Q1", "original_answer": "Agree", "answer": "Agree",
+         "subanswer": np.nan, "group_sec": "Res comm", "group_detail": "Commuter", "group_detail_num": 2,
+         "question_type": "Regular question", "count": 20.0, "total_n": 50.0, "percent": 0.40, "percent_txt": "40%"},
+        # Class (2 valid groups + 1 masked tiny group -> must NOT skip practical_difference!)
+        {"ORIGIONAL_question": "Q1", "question": "Q1", "original_answer": "Agree", "answer": "Agree",
+         "subanswer": np.nan, "group_sec": "Class", "group_detail": "Freshman", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 30.0, "total_n": 40.0, "percent": 0.75, "percent_txt": "75%"},
+        {"ORIGIONAL_question": "Q1", "question": "Q1", "original_answer": "Agree", "answer": "Agree",
+         "subanswer": np.nan, "group_sec": "Class", "group_detail": "Senior", "group_detail_num": 2,
+         "question_type": "Regular question", "count": 20.0, "total_n": 40.0, "percent": 0.50, "percent_txt": "50%"},
+        {"ORIGIONAL_question": "Q1", "question": "Q1", "original_answer": "Agree", "answer": "Agree",
+         "subanswer": np.nan, "group_sec": "Class", "group_detail": "Non-Matriculant", "group_detail_num": 3,
+         "question_type": "Regular question", "count": np.nan, "total_n": 2.0, "percent": np.nan, "percent_txt": "masked"},
+    ])
+
+    # Pass raw/mixed names: "res_comm", "Res Comm", "class", "demo_class"
+    tested = hf.test_groups(tbl, ["res_comm", "class"])
+    res_rows = tested[tested["group_sec"] == "Res comm"]
+    assert res_rows["p_value"].notna().all()
+    assert (res_rows["sig"] == "***").all()
+    assert (res_rows["test_method"] == "chi2").all()
+
+    cls_unmasked = tested[(tested["group_sec"] == "Class") & (tested["percent_txt"] != "masked")]
+    cls_masked = tested[(tested["group_sec"] == "Class") & (tested["percent_txt"] == "masked")]
+    assert cls_unmasked["p_value"].notna().all()
+    assert cls_masked["p_value"].isna().all()
+    assert (cls_masked["test_method"] == "not_tested").all()
+
+    # Practical difference with masked tiny subgroup present
+    triple_tick = "'" * 3
+    prac = hf.practical_difference(tested, ["Res Comm", "demo_class"])
+    assert (prac.loc[prac["group_sec"] == "Res comm", "range_pp"] == 50.0).all()
+    assert (prac.loc[prac["group_sec"] == "Res comm", "practicalSig"] == triple_tick).all()
+    assert (prac.loc[(prac["group_sec"] == "Class") & (prac["percent_txt"] != "masked"), "range_pp"] == 25.0).all()
+    assert (prac.loc[(prac["group_sec"] == "Class") & (prac["percent_txt"] != "masked"), "practicalSig"] == triple_tick).all()
+    assert prac.loc[(prac["group_sec"] == "Class") & (prac["percent_txt"] == "masked"), "range_pp"].isna().all()
+
+    # tableau_output: INCLUDE_GROUPS & GROUP_LABELS case/underscore/space insensitive
+    final_tbl = hf.tableau_output(
+        prac,
+        include=["RES_COMM", "class"],
+        rename={"Res Comm": "Residency", "class": "Class Level"},
+    )
+    assert set(final_tbl["group_sec"].unique()) == {"Residency", "Class Level"}
+    assert (final_tbl.loc[final_tbl["group_sec"] == "Residency", "statistical significance"] == "p < 0.001").all()
+    assert (final_tbl.loc[final_tbl["group_sec"] == "Residency", "practical significance"] == "50 percentage points").all()
+
+
+def test_group_comparison_helpers_crosstab_self_skip_and_sig_charts_only(tmp_path: Path):
+    import helperfunction as hf
+
+    # 1) crosstab_gp raises friendly ValueError with close-match hint for typo
+    df_ct = pd.DataFrame({"ppid": ["1", "2"], "First gen status": ["Yes", "No"]})
+    with pytest.raises(ValueError, match="First gen status"):
+        hf.crosstab_gp(df_ct, ["First gen stat"])
+
+    # 2) summarize_answers does NOT falsely drop "Class size satisfaction" when grouped by demo_class
+    df_sum = pd.DataFrame({
+        "ppid": ["1", "2", "3", "4"],
+        "Class size satisfaction": ["Satisfied", "Satisfied", "Dissatisfied", "Satisfied"],
+        "class": ["Freshman", "Freshman", "Senior", "Senior"],
+        "demo_class": ["Freshman", "Freshman", "Senior", "Senior"],
+    })
+    out = hf.summarize_answers(
+        df_sum,
+        {"Class size satisfaction": ["Class size satisfaction"], "class": ["class"]},
+        id_col="ppid",
+        groups=["demo_class"],
+        multi=False,
+    )
+    assert "Class size satisfaction" in set(out["question"])
+    assert "class" not in set(out["question"])
+
+    # 3) SIG_CHARTS_ONLY matches flexibly & handles NaN sig safely without selecting non-sig rows
+    chart_tbl = pd.DataFrame([
+        {"subsec_txt": "S1", "question": "Q_sig", "answer": "Agree", "original_answer": "Agree",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Freshman",
+         "group_detail_num": 1, "question_type": "Regular question", "count": 40, "total_n": 50,
+         "percent": 0.80, "percent_txt": "80%", "sig": "**", "range_pp": 30.0},
+        {"subsec_txt": "S1", "question": "Q_sig", "answer": "Agree", "original_answer": "Agree",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Senior",
+         "group_detail_num": 2, "question_type": "Regular question", "count": 25, "total_n": 50,
+         "percent": 0.50, "percent_txt": "50%", "sig": "**", "range_pp": 30.0},
+        {"subsec_txt": "S1", "question": "Q_nonsig", "answer": "Agree", "original_answer": "Agree",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Freshman",
+         "group_detail_num": 1, "question_type": "Regular question", "count": 26, "total_n": 50,
+         "percent": 0.52, "percent_txt": "52%", "sig": np.nan, "range_pp": 2.0},
+        {"subsec_txt": "S1", "question": "Q_nonsig", "answer": "Agree", "original_answer": "Agree",
+         "subanswer": np.nan, "ans_num": 1, "group_sec": "Class Level", "group_detail": "Senior",
+         "group_detail_num": 2, "question_type": "Regular question", "count": 25, "total_n": 50,
+         "percent": 0.50, "percent_txt": "50%", "sig": np.nan, "range_pp": 2.0},
+    ])
+    p = SimpleNamespace(
+        table=chart_tbl,
+        CHART_GROUPS={},
+        AUTO_CHART_DEMO_GROUPS=True,
+        CLEAR_OLD_CHART_IMAGES=False,
+        SIG_CHARTS_ONLY=["Class Level"],  # Display name instead of folder slug "class_level"
+        output=tmp_path / "output",
+        record=lambda fn, df: df,
+    )
+    hf.run_select_chart_data(p, min_count=None, min_points=10, exclude_question=None)
+    assert "class_level" in p.chart_sets
+    assert set(p.chart_sets["class_level"]["question"]) == {"Q_sig"}
+
+
+def test_end_to_end_ppid_population_merge_and_group_comparison(tmp_path: Path, capsys):
+    import survey_assess as sa
+
+    proj = sa.new_project("2026_ppid_group_study", year=2026, dest=tmp_path)
+
+    # Synthetic survey with leading-zero ppids & whitespace
+    n = 40
+    ppids_survey = [f"00{1000 + i}" if i % 2 == 0 else f" 00{1000 + i} " for i in range(n)]
+    survey_df = pd.DataFrame({
+        "Student ID": ppids_survey,
+        "Class size satisfaction": (["Satisfied"] * 18 + ["Dissatisfied"] * 2) + (["Satisfied"] * 8 + ["Dissatisfied"] * 12),
+        "Campus belonging": ["Strongly Agree"] * 15 + ["Agree"] * 5 + ["Disagree"] * 15 + ["Strongly Disagree"] * 5,
+        "First gen status": ["First-gen"] * 20 + ["Continuing-gen"] * 20,
+    })
+    survey_df.to_excel(proj / "data" / "raw.xlsx", index=False)
+
+    # Roster with trailing .0 on string-formatted leading-zero ppids + default FIS codes
+    roster_df = pd.DataFrame({
+        "PPID": [f"00{1000 + i}.0" for i in range(n)],
+        "Class Level": ["FR"] * 20 + ["SR"] * 20,
+        "Residency": ["R"] * 20 + ["C"] * 20,
+    })
+    roster_df.to_excel(proj / "data" / "population_2026.xlsx", index=False)
+
+    setup = proj / "src" / "0.setup"
+    (setup / "0_0filepath.py").write_text(
+        (setup / "0_0filepath.py").read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"),
+        encoding="utf-8",
+    )
+    (setup / "0_1.1kept_col.py").write_text(
+        """FIRST_QUESTION = None
+KEEP = []
+EXCLUDE = []
+RENAME = {"Student ID": "ppid"}
+PROTECTED = []
+from helperfunction import MIN_ROW_VALUES, MIN_COL_VALUES
+MIN_ROW_VALUES = 2
+""",
+        encoding="utf-8",
+    )
+    (setup / "0_2population.py").write_text(
+        """POP_FILE = "population_2026.xlsx"
+POP_KEY = "ppid"
+SURVEY_KEY = "ppid"
+EMAIL_KEY = False
+POP_RENAME = {"PPID": "ppid", "Class Level": "class", "Residency": "res_comm"}
+POP_COLUMNS = ["class", "res_comm"]
+POP_VALUES = {}
+LOOKUP_FILE = None
+LOOKUP_KEY = "curriculum"
+GROUP_COLUMNS = ["First gen status"]
+SKIP_QUESTIONS = []
+from helperfunction import USE_POP_DEFAULTS
+POP_DERIVED = {}
+""",
+        encoding="utf-8",
+    )
+    (setup / "0_7tableau.py").write_text(
+        """from helperfunction import MASK_N, WILSON_UNSTABLE_PP, USE_FISHER_FALLBACK
+TEST_GROUPS = ["class", "res_comm", "first gen status"]
+PRACTICAL_GROUPS = ["Class", "Res Comm", "First gen status"]
+INCLUDE_GROUPS = []
+GROUP_LABELS = {"class": "Class Level", "res_comm": "Residency"}
+""",
+        encoding="utf-8",
+    )
+
+    assert sa.check_project(proj) == 0
+    capsys.readouterr()
+
+    sa.run_pipeline(proj, through=7)
+
+    prep_path = proj / "data" / "2.1_2_0merge_gp_prep.xlsx"
+    assert prep_path.is_file()
+    prep_df = pd.read_excel(prep_path)
+    assert not prep_df["flag"].str.startswith("ERROR:").any()
+    assert (prep_df.loc[prep_df["check_item"] == "survey_roster_match_rate", "flag"] == "OK").all()
+
+    tab_path = proj / "output" / "7.1tableau.xlsx"
+    assert tab_path.is_file()
+    tab = pd.read_excel(tab_path)
+
+    # Verify GROUP_LABELS applied for both "class" and "res_comm"
+    assert {"Overall", "Class Level", "Residency", "First gen status"}.issubset(set(tab["group_sec"].unique()))
+
+    # Verify "Class size satisfaction" was NOT dropped for Class Level
+    cs_cls = tab[(tab["question"] == "Class size satisfaction") & (tab["group_sec"] == "Class Level")]
+    assert not cs_cls.empty
+    assert cs_cls["p_value"].notna().all()
+    assert (cs_cls["statistical significance"] != "Not tested").all()
+    assert cs_cls["range_pp"].notna().all()
+
+    # Verify Residency was actually tested (not silently skipped as "Res comm" vs "Res Comm")
+    res_rows = tab[tab["group_sec"] == "Residency"]
+    assert not res_rows.empty
+    assert (res_rows["statistical significance"] != "Not tested").any()
+    assert (res_rows["practical significance"] != "Not compared").any()
+
+    # Verify check_project warns if EMAIL_KEY=True is mistakenly set with ppid
+    (setup / "0_2population.py").write_text(
+        (setup / "0_2population.py").read_text(encoding="utf-8").replace("EMAIL_KEY = False", "EMAIL_KEY = True"),
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+    assert sa.check_project(proj) == 0
+    warn_out = capsys.readouterr().out
+    assert "EMAIL_KEY = False" in warn_out
+
+    # Verify built-in demo project now tests Residency properly
+    demo_proj = sa.run_demo(dest=tmp_path / "demo_check", run_stages=False)
+    fp = demo_proj / "src" / "0.setup" / "0_0filepath.py"
+    fp.write_text(fp.read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"), encoding="utf-8")
+    sa.run_pipeline(demo_proj, through=7)
+    demo_tab = pd.read_excel(demo_proj / "output" / "7.1tableau.xlsx")
+    assert "Residency" in set(demo_tab["group_sec"].unique())
+    demo_res = demo_tab[demo_tab["group_sec"] == "Residency"]
+    assert (demo_res["statistical significance"] != "Not tested").any()
+    assert (demo_res["practical significance"] != "Not compared").any()

@@ -776,6 +776,13 @@ def check_project(project: str | Path = ".") -> int:
                 errors.append(f"0_2population.py 的 POP_FILE 不存在：{p}")
             if not pop_cols:
                 warnings.append("0_2population.py 填写了 POP_FILE，但 POP_COLUMNS 为空（不会并入任何名册字段）。")
+            pop_key = str(getattr(pop, "POP_KEY", "") or "").strip().lower()
+            survey_key = str(getattr(pop, "SURVEY_KEY", "") or "").strip().lower()
+            email_key = bool(getattr(pop, "EMAIL_KEY", False))
+            if email_key and (
+                "ppid" in pop_key or "ppid" in survey_key or pop_key == "id" or survey_key == "id"
+            ):
+                warnings.append("0_2population.py 按 ppid/ID 合并名册时，建议设置 EMAIL_KEY = False。")
         lookup_file = getattr(pop, "LOOKUP_FILE", None)
         if lookup_file:
             p = _resolve_data_file(proj, lookup_file)
