@@ -210,7 +210,7 @@ ISSUE_PLAYBOOK = {
         "where_to_review": "`data/1.3_0recode_prep.xlsx` (`Column_Recode_Audit` sheet) and `data/1.3_0ai_recode_prompt.txt`.",
         "solution": [
             "Upload `data/1.3_0ai_recode_prompt.txt` to an AI assistant to generate `recode_patch.xlsx`.",
-            "Place it in `data/` and set `RECODE_MAP_FILE = 'recode_patch.xlsx'` (or add reusable rules to `local_overrides/recode_map.xlsx`).",
+            "Drop `recode_patch.xlsx` directly into `data/` (auto-detected by default `RECODE_MAP_FILE = 'auto'`; or add reusable rules to `local_overrides/recode_map.xlsx`).",
             "Or, to preserve the full uncollapsed scale, add the column to `RECODE_EXCLUDE` in `src/0.setup/0_1.3recode_options.py`.",
         ],
         "if_solved": "All response options align cleanly for accurate top-box or full-scale reporting.",
@@ -221,7 +221,7 @@ ISSUE_PLAYBOOK = {
         "if_ignored": "Fine if you want the full multi-level distribution; will misalign with prior years if historical data used binary top-box labels.",
         "where_to_review": "`data/1.3_0recode_prep.xlsx` (`Column_Recode_Audit` sheet).",
         "solution": [
-            "To collapse to binary: use `data/1.3_0ai_recode_prompt.txt` to build `recode_patch.xlsx` or update `local_overrides/recode_map.xlsx`.",
+            "To collapse to binary: use `data/1.3_0ai_recode_prompt.txt` and drop `recode_patch.xlsx` into `data/` (auto-detected by `RECODE_MAP_FILE = 'auto'`), or update `local_overrides/recode_map.xlsx`.",
             "To intentionally keep multi-level options: add the column to `RECODE_EXCLUDE` in `src/0.setup/0_1.3recode_options.py`.",
         ],
         "if_solved": "Locks in the intended reporting scale and prevents Stage 4 historical mismatches.",
@@ -270,15 +270,26 @@ ISSUE_PLAYBOOK = {
     },
     "WARN: UNMAPPED_MAJORS": {
         "title": "Unmapped majors in school lookup",
-        "current_handling": "Students with unmapped majors are kept in `Overall`/`Year` and other groups, but coded `NA` under `demo_school` (excluded from `School / College` denominators and tests).",
-        "if_ignored": "`School / College` subgroup N is understated and biased toward mapped schools; smaller divisions may drop below `MASK_N` (5) and get masked.",
-        "where_to_review": "`Unmapped_Majors` sheet in `data/2.1_1_0pop_prep.xlsx` (sorted by student count, with `curriculum` and `guessed_school` as the first two columns).",
+        "current_handling": "When `local_overrides/major_to_school.xlsx` exists and `AUTO_APPEND_MAJOR_MAP = True`, new majors are automatically appended (append-only, never overwriting existing rows) as `review_status = 'Needs Review'` using your institution's constrained school vocabulary and applied immediately; otherwise students remain `NA` under `demo_school`.",
+        "if_ignored": "If auto-appended, constrained guesses are used until reviewed; if not auto-appended, `School / College` subgroup N is understated and smaller units may drop below `MASK_N` (5).",
+        "where_to_review": "Filter `review_status == 'Needs Review'` in `local_overrides/major_to_school.xlsx` (amber rows) and inspect `Unmapped_Majors` in `data/2.1_1_0pop_prep.xlsx` (`curriculum`, `guessed_school`, `guessed_program_group`, `auto_appended`).",
         "solution": [
-            "Open `data/2.1_1_0pop_prep.xlsx` (`Unmapped_Majors` sheet) and verify `guessed_school`.",
-            "Copy the first two columns into `local_overrides/major_to_school.xlsx` (persistent across all local projects) or `helperfunction/0.setup/major_to_school.csv`.",
-            "Re-run `survey run --through 3` until coverage reaches 100%.",
+            "If `auto_appended = True`: open `local_overrides/major_to_school.xlsx` directly, filter `review_status = 'Needs Review'`, verify/edit `school` and `program_group`, change `review_status` to `Approved`, and save.",
+            "If `auto_appended = False`: copy `curriculum` and `guessed_school` from `data/2.1_1_0pop_prep.xlsx` (`Unmapped_Majors`) into `local_overrides/major_to_school.xlsx` (or `helperfunction/0.setup/major_to_school.csv`).",
+            "Re-run `survey run --through 3` — your approved mappings persist across all current and future surveys.",
         ],
-        "if_solved": "Restores 100% `School / College` coverage, stabilizes subgroup tests, and auto-applies to future surveys.",
+        "if_solved": "Locks in 100% verified `School / College` and `Program Group` coverage without ever losing manual edits.",
+    },
+    "WARN: MAJOR_MAP_LOCKED": {
+        "title": "Could not auto-append to `major_to_school.xlsx` (file open in Excel)",
+        "current_handling": "Step 2.1 continued safely without modifying the locked workbook; new majors were logged in `data/2.1_1_0pop_prep.xlsx` (`Unmapped_Majors`).",
+        "if_ignored": "New majors were not persisted to `local_overrides/major_to_school.xlsx` and will stay unmapped until appended.",
+        "where_to_review": "`Pop_Diagnostics` and `Unmapped_Majors` sheets in `data/2.1_1_0pop_prep.xlsx`.",
+        "solution": [
+            "Close `local_overrides/major_to_school.xlsx` in Excel.",
+            "Re-run `survey run --through 3` so Step 2.1 can append new majors cleanly as `Needs Review`.",
+        ],
+        "if_solved": "Auto-appends new majors safely without overwriting existing rows.",
     },
     "ERROR: DUPLICATE_POP_COLUMN": {
         "title": "Duplicate column names in roster",
@@ -718,7 +729,7 @@ ISSUE_PLAYBOOK = {
         "if_ignored": "Cannot complete Stage 4 historical merge.",
         "where_to_review": "Top `ERROR: RECODE_MISMATCH_WITH_HISTORY` rows in `data/4.1_2map_fullqa.xlsx`.",
         "solution": [
-            "Upload `data/4.1_2ai_recode_prompt.txt` to an AI assistant to generate `recode_patch.xlsx`, wire it into Step 1.3 (`RECODE_MAP_FILE`), and re-run `survey run --through 4`.",
+            "Upload `data/4.1_2ai_recode_prompt.txt` to an AI assistant and drop `recode_patch.xlsx` into `data/` (auto-detected by `RECODE_MAP_FILE = 'auto'`, no config edit needed), then re-run `survey run --through 4`.",
         ],
         "if_solved": "Aligns current and historical scales automatically without manual multi-row mapping.",
     },
@@ -728,7 +739,7 @@ ISSUE_PLAYBOOK = {
         "if_ignored": "Pipeline pauses at Step 4.2 until every unmatched historical item is mapped or explicitly excluded.",
         "where_to_review": "`data/4.1_2map_fullqa.xlsx` and `data/4.1_2qa_map_template.xlsx`.",
         "solution": [
-            "Edit `data/4.1_2qa_map_template.xlsx` (leave retired items blank) or upload `data/4.1_2ai_match_prompt.txt` to AI to generate `data/qa_map.xlsx`, set `QA_MAP_FILE = 'qa_map.xlsx'` in `0_4history.py`, and re-run.",
+            "Edit `data/4.1_2qa_map_template.xlsx` (leave retired items blank) or upload `data/4.1_2ai_match_prompt.txt` to AI and drop `qa_map.xlsx` directly into `data/` (auto-detected by default `QA_MAP_FILE = 'auto'`, no config edit needed), then re-run `survey run --through 4`.",
         ],
         "if_solved": "Links reworded items across years and cleanly excludes retired items.",
     },
@@ -884,19 +895,26 @@ def scan_prep_diagnostics(project_dir: Path, max_stage: int | None = None) -> li
         n_info = int(flags.str.startswith("INFO:").sum())
 
         unmapped_majors_n = 0
+        auto_appended_majors_n = 0
         unmapped_majors_preview: list[str] = []
         if meta["filename"] == "2.1_1_0pop_prep.xlsx":
             um_df = _safe_read_prep_sheet(path, "Unmapped_Majors")
             if um_df is not None and not um_df.empty:
                 unmapped_majors_n = int(len(um_df))
+                if "auto_appended" in um_df.columns:
+                    auto_appended_majors_n = int(um_df["auto_appended"].fillna(False).astype(bool).sum())
                 for _, r in um_df.head(5).iterrows():
                     curr_v = str(r.iloc[0])
                     guess_v = str(r.iloc[1]) if len(r) > 1 else ""
+                    pg_v = str(r["guessed_program_group"]).strip() if "guessed_program_group" in um_df.columns and pd.notna(r.get("guessed_program_group")) else ""
                     cnt_v = f"n={int(r['student_count'])}" if "student_count" in um_df.columns and pd.notna(r.get("student_count")) else ""
-                    unmapped_majors_preview.append(f"`{curr_v}` → `{guess_v}`" + (f" ({cnt_v})" if cnt_v else ""))
+                    app_v = "auto-appended" if ("auto_appended" in um_df.columns and bool(r.get("auto_appended"))) else ""
+                    target_v = f"`{guess_v}` / `{pg_v}`" if (pg_v and pg_v != guess_v) else f"`{guess_v}`"
+                    meta_bits = ", ".join(x for x in (cnt_v, app_v) if x)
+                    unmapped_majors_preview.append(f"`{curr_v}` → {target_v}" + (f" ({meta_bits})" if meta_bits else ""))
 
         findings: list[dict] = []
-        for prefix in ("ERROR:", "WARN:", "SUGGEST:"):
+        for prefix in ("ERROR:", "WARN:", "SUGGEST:", "INFO: MAJOR_MAP_NEEDS_REVIEW"):
             sub = df.loc[flags.str.startswith(prefix)]
             for _, row in sub.iterrows():
                 f_str = str(row.get("flag", "")).strip()
@@ -928,12 +946,14 @@ def scan_prep_diagnostics(project_dir: Path, max_stage: int | None = None) -> li
             "n_suggest": n_suggest,
             "n_info": n_info,
             "unmapped_majors_n": unmapped_majors_n,
+            "auto_appended_majors_n": auto_appended_majors_n,
+            "needs_review_majors_n": int(flags.eq("INFO: MAJOR_MAP_NEEDS_REVIEW").sum()),
             "unmapped_majors_preview": unmapped_majors_preview,
             "suggested_group_cols": suggested_group_cols,
             "findings": findings,
             "top_flag": top_flag,
             "top_suggestion": top_suggestion,
-            "needs_attention": bool(n_err or n_warn or n_suggest or unmapped_majors_n),
+            "needs_attention": bool(n_err or n_warn or n_suggest or unmapped_majors_n or flags.eq("INFO: MAJOR_MAP_NEEDS_REVIEW").any()),
         })
     return results
 
@@ -954,6 +974,11 @@ def _collect_key_outputs(project_dir: Path) -> list[str]:
     ):
         if (out_dir / rel).is_file():
             found.append(f"output/{rel}")
+    forest_dir = out_dir / "siggroup" / "_forest"
+    if forest_dir.is_dir():
+        f_pngs = [p for p in forest_dir.glob("*.png") if not p.name.startswith("._")]
+        if f_pngs:
+            found.append(f"output/siggroup/_forest/ ({len(f_pngs)} forest plot(s))")
     return found
 
 
@@ -988,6 +1013,38 @@ def _md_escape(text: str) -> str:
     return str(text or "").replace("|", "\|").replace("\n", " ")
 
 
+def _extract_active_methodology_snapshot(p) -> dict:
+    """Capture active IR statistical, sorting, and data-governance settings for auditability in execution_log.md."""
+    if p is None:
+        return {}
+    keys = (
+        ("MASK_N", "Tableau privacy mask threshold"),
+        ("WILSON_UNSTABLE_PP", "Wilson 95% CI instability width (pp)"),
+        ("USE_FISHER_FALLBACK", "Auto Fisher exact fallback when expected < 5"),
+        ("SIGGROUP_SOURCE", "Subgroup chart source scope"),
+        ("SIGGROUP_BLOCK_DEMO_CROSS", "Block demo-by-demo mirror pairs"),
+        ("SIGGROUP_RULE", "Siggroup breakdown inclusion rule"),
+        ("SIGGROUP_ALPHA", "Significance alpha threshold"),
+        ("SIGGROUP_USE_FDR", "Use Benjamini-Hochberg FDR q < alpha"),
+        ("SIGGROUP_MIN_SUBGROUP_N", "Min subgroup n for siggroup & forest stability"),
+        ("FOREST_EFFECT_METRIC", "Forest plot effect metric"),
+        ("FOREST_ADJUST_COVARIATES", "Covariate-adjusted G-computation"),
+        ("SHOW_COUNT_ON_BAR", "Show (count/total_n) on differing-n bars"),
+        ("STACKED_FULL_SORT_MODE", "Full ~100% stacked chart sort rule"),
+        ("STRICT_INSTITUTIONAL_SCHOOLS", "Constrain major guesses to institutional schools"),
+        ("AUTO_APPEND_MAJOR_MAP", "Append-only auto-growth to local_overrides/major_to_school.xlsx"),
+        ("INCLUDE_PROGRAM_GROUP", "Build two-tier demo_program_group"),
+        ("PROGRAM_GROUP_MIN_N", "Small-cell rollup threshold for program_group"),
+        ("QA_MAP_FILE", "Stage 4 QA map setting"),
+        ("RECODE_MAP_FILE", "Stage 1.3 recode patch map setting"),
+    )
+    snap = {}
+    for k, desc in keys:
+        if hasattr(p, k):
+            snap[k] = (getattr(p, k), desc)
+    return snap
+
+
 def write_execution_log(
     project_dir: Path,
     through: int,
@@ -998,6 +1055,7 @@ def write_execution_log(
     prep_items: list[dict],
     failed_step: str | None = None,
     error_msg: str | None = None,
+    active_config: dict | None = None,
 ) -> Path:
     """Generate a layered, collapsible English Markdown log at `output/execution_log.md` (overwritten each run)."""
     log_path = Path(project_dir) / EXECUTION_LOG_REL
@@ -1184,6 +1242,8 @@ def write_execution_log(
                 parts.append(f"⚠️ {item['unmapped_majors_n']} Unmapped Majors")
             if item["n_suggest"]:
                 parts.append(f"💡 {item['n_suggest']} SUGGEST")
+            if item.get("needs_review_majors_n"):
+                parts.append("🔍 Needs Review in major_to_school.xlsx")
             lines.append(f"| `{item['rel_path']}` | {' / '.join(parts)} | `{_md_escape(item['edit_where'])}` |")
         lines.append("")
 
@@ -1198,6 +1258,19 @@ def write_execution_log(
         lines.extend(["", "</details>"])
     elif not attn_items:
         lines.append("- (No diagnostic workbooks generated yet)")
+
+    if active_config:
+        lines.extend([
+            "",
+            "<details>",
+            f"<summary>Active IR Methodology &amp; Guardrails Snapshot ({len(active_config)} settings)</summary>",
+            "",
+            "| Parameter | Active Value | Purpose |",
+            "|---|---|---|",
+        ])
+        for k, (val, desc) in active_config.items():
+            lines.append(f"| `{k}` | `{_md_escape(repr(val))}` | {_md_escape(desc)} |")
+        lines.extend(["", "</details>"])
 
     lines.extend([
         "",
@@ -1284,7 +1357,7 @@ def print_post_run_summary(
     max_stage = 12 if only_reg_prep else through
     prep_items = scan_prep_diagnostics(project_dir, max_stage=max_stage)
     save_last_run_audit(project_dir, through, only_reg_prep, total_steps, elapsed_s, notes)
-    write_execution_log(project_dir, through, only_reg_prep, total_steps, elapsed_s, notes, prep_items)
+    write_execution_log(project_dir, through, only_reg_prep, total_steps, elapsed_s, notes, prep_items, active_config=_extract_active_methodology_snapshot(p))
 
     attn = [x for x in prep_items if x["needs_attention"]]
     clean_n = len(prep_items) - len(attn)
@@ -1306,6 +1379,8 @@ def print_post_run_summary(
                 badges.append(f"Unmapped Majors: {item['unmapped_majors_n']}")
             if item["n_suggest"]:
                 badges.append(f"SUGGEST: {item['n_suggest']}")
+            if item.get("needs_review_majors_n"):
+                badges.append("Needs Review in major_to_school.xlsx")
             print(f"           {idx}. [{', '.join(badges)}] {item['rel_path']}", flush=True)
         if len(attn) > 4:
             print(f"           ... {len(attn) - 4} more item(s) in {EXECUTION_LOG_REL}", flush=True)
@@ -1351,6 +1426,7 @@ def print_failure_guidance(
         prep_items,
         failed_step=relative_step,
         error_msg=str(exc),
+        active_config=_extract_active_methodology_snapshot(p),
     )
 
     prep_names = STEP_TO_PREP_FILES.get(relative_step, ())

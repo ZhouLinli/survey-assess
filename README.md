@@ -231,7 +231,7 @@ Runs a read-only scan and writes a column profile and setup draft to `output/` (
 | `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | Value recoding, patch maps, Auto-NA exemptions & stem renames | Set `RECODE` / `RECODE_BY_QUESTION`, `RECODE_MAP_FILE`, `NA_KEEP_VALUES`, `RECODE_EXCLUDE`, `COLUMN_RENAME`, `LOGIC_PATTERNS`. |
 | `src/0.setup/0_2population.py` | Step 2 | *Optional:* auto-discover & merge roster on `ppid` + survey group items | Defaults to **`POP_FILE = "auto"`** (pass `--population` or drop `data/population_*.xlsx` for zero-hardcoding detection of `^P0000`, demographics & 3-layer `major_to_school`); Step 2.3 auto-prints `GROUP_COLUMNS` suggestions and supports `GROUP_COLUMNS = "auto"`. |
 | `src/0.setup/0_3.0setup_questions.py` | Step 3 | Multi-select groups & continuous numeric items | Fill `MULTI` and `NUMERIC` using `0_setup_draft.txt` and `data/3.0numeric_candidates.csv` (all others auto-single). |
-| `src/0.setup/0_4history.py` | Step 4 | *Optional:* prior-year table, year filters & QA map | Defaults to **`HISTORY_FILE = "auto"`** (pass `--history` or drop `data/history_*.csv`; skips cleanly if absent); set `QA_MAP_FILE`, `HISTORY_RECENT_YEARS`, `HISTORY_EXCLUDE_YEARS` as needed. |
+| `src/0.setup/0_4history.py` | Step 4 | *Optional:* prior-year table, year filters & QA map | Defaults to **`HISTORY_FILE = "auto"`** and **`QA_MAP_FILE = "auto"`** (drop `data/history_*.csv` or `data/qa_map.xlsx` for zero-edit discovery; skips cleanly if absent); adjust `HISTORY_RECENT_YEARS` / `HISTORY_EXCLUDE_YEARS` as needed. |
 | `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | Report `SECTIONS` & custom display sort orders | Add keyword rules to `SECTIONS`; answer/group orders inherit shared defaults unless overridden. |
 | `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | Shorten verbose labels via regex | Add `QUESTION_PATTERNS` or `ANSWER_PATTERNS` if labels wrap awkwardly. |
 | `src/0.setup/0_7tableau.py` | Step 7 | Privacy masking, significance/practical tests & group labels | Defaults to `TEST_GROUPS = "auto"`, `PRACTICAL_GROUPS = "auto"`, and `USE_DEFAULT_GROUP_LABELS = True` (case/underscore/space-insensitive); switch to an explicit list if any group is non-mutually-exclusive; `MASK_N` defaults to `5`. |
@@ -295,7 +295,7 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
    - **Keep a specific Auto-NA value in the denominator?** Set `NA_KEEP_VALUES = ["Unsure"]` in `src/0.setup/0_1.3recode_options.py` (or `USE_AUTO_NA = False`).
 2. **Generate a drop-in `recode_patch.xlsx` with AI:** Upload **`data/1.3_0ai_recode_prompt.txt`** to an AI assistant and download **`recode_patch.xlsx`** (`question`, `raw_value`, `new_value`, `notes`; blank `question` = global, blank `new_value` = drop).
 3. **Choose scope:**
-   - **Current project only:** Drop `recode_patch.xlsx` into **`data/`**, set `RECODE_MAP_FILE = "recode_patch.xlsx"` in `0_1.3recode_options.py`, and re-run `survey run --through 1`.
+   - **Current project only (zero-edit drop-in):** Simply drop `recode_patch.xlsx` into **`data/`** and re-run `survey run --through 1` — default **`RECODE_MAP_FILE = "auto"`** auto-detects `recode_patch*` / `recode_map*` (ignoring pipeline artifacts like `1.3_0recode_prep.xlsx`) and logs it in `output/execution_log.md`.
    - **Permanent pickup across ALL future projects (recommended):** Put universal rows into **`local_overrides/recode_map.xlsx`** (gitignored, no Python editing, auto-loaded everywhere).
 
 </details>
@@ -338,12 +338,13 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
    - **`data/2.1_1_0pop_prep.xlsx` (4-sheet pre-flight audit + `major_to_school` loop, always written before errors):**
      - **`Pop_Diagnostics`:** Sorts all `ERROR` / `WARN` checks (duplicate columns `DUPLICATE_POP_COLUMN`, multiple auto roster files, missing `POP_KEY`, etc.) to the top with step-by-step fixes.
      - **`Column_Auto_Detect`:** Verify `ppid_key`, `auto_demo` selections, and that PII columns are marked `skipped_pii`.
-     - **`Unmapped_Majors` + Append-Only Auto-Growth (`AUTO_APPEND_MAJOR_MAP = True`):** When `local_overrides/major_to_school.xlsx` is present, guessing is strictly constrained to your institution's exact `school` vocabulary (`STRICT_INSTITUTIONAL_SCHOOLS = "auto"`) and any newly encountered curricula are **automatically appended** (never overwriting existing rows or extra sheets) with `program_group`, `review_status = "Needs Review"`, `added_date`, `added_by_project`, and `notes`. Simply open `local_overrides/major_to_school.xlsx`, filter `Needs Review`, confirm or edit `school` / `program_group`, and change `review_status` to `Approved`. Optional two-tier `demo_program_group` breakouts (`INCLUDE_PROGRAM_GROUP = True`, small-cell rollup `PROGRAM_GROUP_MIN_N = 10`) are attached automatically alongside `demo_school`.
-     - You can also review `Unmapped_Majors` (`curriculum` | `guessed_school` | `guessed_program_group`) directly in `2.1_1_0pop_prep.xlsx` or extend:
-       - **Institutional persistent map (recommended, gitignored, auto-loaded across all local projects):** **`local_overrides/major_to_school.xlsx`** (`curriculum`, `school`);
-       - **Or package built-in baseline (editable `-e` install updates everywhere):** **`helperfunction/0.setup/major_to_school.csv`**.
-       Re-run `survey run --through 3` until `Unmapped_Majors` is empty (100% coverage)!
-     - **`Active_Major_Sources`:** Shows active 3-layer precedence (① project `LOOKUP_FILE` > ② `local_overrides/major_to_school.xlsx` > ③ built-in `helperfunction/0.setup/major_to_school.csv`) and student coverage rate.
+     - **`Unmapped_Majors` & Append-Only Institutional `major_to_school.xlsx` (Step-by-Step Maintenance):**
+       - **Where your master map lives (never overwritten by upgrades, never pushed to GitHub):** **`local_overrides/major_to_school.xlsx`** (gitignored and auto-loaded across every survey project on your machine). Recommended schema: `curriculum`, `school`, `program_group` (optional sub-school discipline cluster), `school_num`, `review_status` (`Approved` / `Needs Review`), `added_date`, `added_by_project`, and `notes` (plus optional `School_Reference` sheet).
+       - **Step A — Constrained Guessing (`STRICT_INSTITUTIONAL_SCHOOLS = "auto"`):** As soon as `local_overrides/major_to_school.xlsx` contains your institution's schools (`>= 10` rows, `>= 3` schools, or `review_status` column), Step 2.1 skips the generic built-in CSV and dynamically routes unmapped curricula **strictly within your institution's exact school vocabulary** (or `"Unknown (please review)"` — never inventing external school names).
+       - **Step B — Strictly Append-Only Auto-Growth (`AUTO_APPEND_MAJOR_MAP = True`):** Any newly encountered curriculum is **automatically appended** to the bottom of `local_overrides/major_to_school.xlsx` (case-insensitive deduplication; **existing rows, manual edits, and extra sheets are NEVER overwritten**), amber-highlighted with `review_status = "Needs Review"`, today's `added_date`, `added_by_project`, and rationale in `notes`, and applied immediately (`AUTO_APPEND_USE_GUESSED_IMMEDIATELY = True`).
+       - **Step C — 30-Second Human Sign-Off:** Open `local_overrides/major_to_school.xlsx` directly in Excel → filter `review_status == "Needs Review"` → verify or edit `school` and `program_group` → change `review_status` to `Approved` and save → re-run `survey run --through 3` (all future surveys inherit your approved edits automatically; `output/execution_log.md` and `survey check` remind you if any active rows remain `Needs Review`).
+       - **Step D — Two-Tier `school` + `program_group` Breakouts (`INCLUDE_PROGRAM_GROUP = True`):** Whenever your lookup includes `program_group`, Step 2.1 automatically adds `demo_program_group` alongside `demo_school` and rolls up tiny sub-groups (`n < PROGRAM_GROUP_MIN_N`, default `10`) into `"{School} - Other"` to prevent noisy small cells.
+     - **`Active_Major_Sources`:** Shows active 3-layer precedence (① project `LOOKUP_FILE` > ② `local_overrides/major_to_school.xlsx` > ③ built-in `helperfunction/0.setup/major_to_school.csv`, automatically bypassed when strict institutional mode is active) and student coverage rate.
    - **`data/2.1_2_0merge_gp_prep.xlsx` (Join quality audit):**
      - Verify `column_overlap`, `roster_key_uniqueness`, `key_format_normalization` (auto-cleaned float `.0`/whitespace counts and any `WARN: LEADING_ZERO_MISMATCH`), and `survey_roster_match_rate`.
    - **`data/2.3_0crosstab_gp_prep.xlsx` (Dynamic survey-item group suggestions + terminal snippet):**
@@ -364,7 +365,7 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
    ```python
    HISTORY_FILE = "auto"               # Auto-discovers history*/prior*/prev* in data/ (or set filename / None)
    HISTORY_LAYOUT = "auto"             # Auto-detects long / item / wide
-   QA_MAP_FILE = None                  # Leave None on Round 1 to run auto-matching first
+   QA_MAP_FILE = "auto"                # Auto-discovers data/qa_map* / history_map* (skips cleanly on Round 1; drop in qa_map.xlsx and re-run)
    HISTORY_RECENT_YEARS = 5            # Default 5 = show recent 5 years (incl. current); set None to show ALL years
    HISTORY_EXCLUDE_YEARS = []          # Optional: exclude specific years, e.g. [2022]
    ```
@@ -373,14 +374,14 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
    - **Halts at `4.2`:**
      - If flagged as missed recode: upload **`data/4.1_2ai_recode_prompt.txt`** to AI, drop `recode_patch.xlsx` into `data/`, and re-run.
      - If reworded/retired: edit **`data/4.1_2qa_map_template.xlsx`** (leave retired blank) as `data/qa_map.xlsx`, or upload **`data/4.1_2ai_match_prompt.txt`** to AI to **download a ready-to-drop `qa_map.xlsx`**.
-4. **Apply mapping & verify:** Set `QA_MAP_FILE = "qa_map.xlsx"` in `0_4history.py` and re-run `survey run --through 4`.
+4. **Apply mapping & verify (zero config edits):** Just drop **`qa_map.xlsx`** into **`data/`** and re-run `survey run --through 4` — default **`QA_MAP_FILE = "auto"`** picks it up automatically (strictly ignoring `4.1_2qa_map_template.xlsx` and `4.1_2map_fullqa.xlsx`) and logs it in `output/execution_log.md` and `survey check`. (Set an explicit filename or `None` in `0_4history.py` only if needed.)
 
 <details>
 <summary><strong>Click to expand: Step 4 Troubleshooting (Missed Recodes, Same-Year Collisions, Duplicate Source Rows, Percentage Scale)</strong></summary>
 
 | Error / Diagnostic Flag | Root Cause | Exact Fix |
 |---|---|---|
-| **Stage `4.1_2` flag: `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>(exports `data/4.1_2ai_recode_prompt.txt`) | Prior year collapsed this item to binary (`... enroll here Yes`), while this year still has uncollapsed options (`Definitely` + `Probably`). | **Do NOT force-map multiple rows in `qa_map.xlsx`!** Upload **`data/4.1_2ai_recode_prompt.txt`** to AI to download **`recode_patch.xlsx`**, drop into `data/` (or `local_overrides/recode_map.xlsx`), set `RECODE_MAP_FILE = "recode_patch.xlsx"`, and re-run `survey run --through 4`. |
+| **Stage `4.1_2` flag: `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>(exports `data/4.1_2ai_recode_prompt.txt`) | Prior year collapsed this item to binary (`... enroll here Yes`), while this year still has uncollapsed options (`Definitely` + `Probably`). | **Do NOT force-map multiple rows in `qa_map.xlsx`!** Upload **`data/4.1_2ai_recode_prompt.txt`** to AI to download **`recode_patch.xlsx`**, drop into `data/` (or `local_overrides/recode_map.xlsx`), and re-run `survey run --through 4` (`RECODE_MAP_FILE = "auto"` picks it up automatically). |
 | **Stage `4.2` error: Same-year many-to-one collision**<br/>(`ERROR: DUPLICATE_TARGET_SAME_YEAR` in `4.1_2map_fullqa.xlsx`) | 2+ `history_qa` rows **from the same year** mapped to the same `current_qa`. *Note: Different years mapping to the same `current_qa` is valid.* | Open **`data/4.1_2map_fullqa.xlsx`**:<br/>1. **Extra/retired item:** Keep 1 true 1-to-1 match in `qa_map.xlsx`, leave colliding rows **blank**.<br/>2. **Uncollapsed prior-year single-select levels:** Combine inside the source history file first only if identical `total_n` (sum `count`, recompute `percent`); otherwise leave blank. |
 | **Stage `4.1_1` error: duplicate `(year, history_qa)` in source** | Source `HISTORY_FILE` has duplicate rows in the same year (often demographic-expanded `4.4full_pct.xlsx` / `7.1tableau.xlsx`). | Use an overall-by-year summary file (such as last year's `data/4.3merged.csv`), or deduplicate first. |
 | **`ERROR: INVALID_MAPPED_CURRENT_QA`** or **duplicate `history_qa` in `QA_MAP_FILE`** | Target not in `data/4.0current.xlsx`, or duplicate `history_qa` rows in `qa_map.xlsx`. | Follow `suggestion` in `4.1_2map_fullqa.xlsx` to fix exact verbatim string (or leave blank) and remove duplicates. |
@@ -394,15 +395,16 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 ### Step 5–8: Export Tableau Tables, Grouped Chart Books & Auto-Draft Reports (`5.*`–`8.*`, `output/`)
 
 ```bash
-survey run --through 7    # Step 5–7: order, format & export output/7.1tableau.xlsx (masked + Wilson 95% CI + Fisher fallback)
-survey run --through 8    # Step 8: export grouped PNGs + Word chart books + auto-generate Step 9/10 report draft & AI prompts
-survey status             # Inspect completed milestones, last auto-decision audit, *_prep.xlsx checklist & next step
+survey run --through 7    # Step 5–7: export output/7.1tableau.xlsx (MASK_N=5 + Wilson CI + Fisher + BH-FDR) & output/7.2group_effects.xlsx (Δpp + 95% CI + OR)
+survey run --through 8    # Step 8: APA N=/n= sorted PNGs + multi-item Δpp Forest Plots + two-part report_for_siggroup.docx + Step 9/10 drafts
+survey status             # Inspect completed milestones, last execution log, pending Needs Review majors & next step
 ```
 
-- **What Step 8 produces automatically** (`CHARTS = True`, `AUTO_CHART_DEMO_GROUPS = True`, `CHART_DOC = True` by default):
-  - **Overall, trend & consolidated `siggroup` chart books:** `output/overall/`, `output/year/` (defaults to recent 5 years via `HISTORY_RECENT_YEARS = 5` in `0_4history.py`), and **`output/siggroup/`** containing **one master Word chart book (`output/siggroup/report_for_siggroup.docx`)** plus per-group subfolders `output/siggroup/<group>/`.
-  - **Step 9/10 Starter Kit (100% pure Python):** `output/9.0_report_draft.ipynb` (auto-populates `src/9pdf/9.1_2dynamic.ipynb` if still untouched), `data/9.0_ai_report_prompt.txt`, and `data/10.0_ai_ppt_prompt.txt`.
-- **Next:** Spot-check key numbers in `output/7.1tableau.xlsx` and Word chart books. If Tableau + chart books are your deliverables, you are done; otherwise proceed to **Step 9–11**.
+- **What Steps 7–8 produce automatically** (`CHARTS = True`, `AUTO_CHART_DEMO_GROUPS = True`, `FOREST_PLOT = True`, `CHART_DOC = True` by default):
+  - **Stage 7 Tables:** `output/7.1tableau.xlsx` (privacy mask `MASK_N = 5`, 95% Wilson CIs, chi-square/Fisher exact + BH-FDR `q_value_fdr`) and **`output/7.2group_effects.xlsx`** (3-sheet subgroup effect-size workbook: `diff_pp` + 95% Newcombe-Wilson CI, BH-FDR `q_value_fdr`, Haldane-Anscombe OR, optional G-computation covariate adjustment, and `Unstable / Small n` guardrails).
+  - **Overall, trend & two-part `siggroup` chart books:** `output/overall/`, `output/year/` (recent 5 years via `HISTORY_RECENT_YEARS = 5`), **`output/siggroup/_forest/`** (multi-item `Δpp` + 95% CI Forest Plots), **`output/siggroup/report_for_siggroup.docx`** (**Part 1: Executive Forest Plot Overview** + **Part 2: Selected Subgroup Breakdowns** passing `SIGGROUP_RULE = "both"` & `n >= 10`), and per-group folders `output/siggroup/<group>/`.
+  - **Step 9/10 Starter Kit (100% pure Python):** `output/9.0_report_draft.ipynb` (embeds `Δpp [95% CI]` highlights & forest plots; auto-populates `src/9pdf/9.1_2dynamic.ipynb` if untouched), `data/9.0_ai_report_prompt.txt`, and `data/10.0_ai_ppt_prompt.txt`.
+- **Next:** Spot-check key numbers in `output/7.1tableau.xlsx`, `output/7.2group_effects.xlsx`, and Word chart books. If Tableau + chart books are your deliverables, you are done; otherwise proceed to **Step 9–11**.
 
 <details>
 <summary><strong>Click to expand: Group Comparison Analysis Guide (Significance &amp; Practical Tests → Grouped Chart Books &amp; <code>SIG_CHARTS_ONLY</code>)</strong></summary>
@@ -556,7 +558,7 @@ survey reg-prep   # Round 1: review Encoding_Audit / PCA_Loadings / output/12_re
 - [ ] **Step 0:** Fixed integer `YEAR`; ran `survey inspect` and `survey check` with zero `[FAIL]` items.
 - [ ] **Step 1–3:** Reviewed `1.1_0`–`1.4_0`, `2.1_2_0`, `3.0_0` prep workbooks; verified `dropped_to_na_n` in `1.3_0recode_prep.xlsx` (non-applicable options excluded from denominators) and zero `ERROR: PARTIAL_BINARY_RECODE`; verified deduplicated `N`.
 - [ ] **Step 4** (if using history): Complete `QA_MAP_FILE`, zero same-year collisions, expected year range.
-- [ ] **Step 5–8:** Spot-checked `output/7.1tableau.xlsx` (`N < MASK_N` masked, Wilson CIs and significance verified) and grouped Word chart books.
+- [ ] **Step 5–8:** Verified `local_overrides/major_to_school.xlsx` has no unverified `Needs Review` rows; spot-checked `output/7.1tableau.xlsx` (`n < MASK_N` masked), `output/7.2group_effects.xlsx` (`Δpp [95% CI]`, `Unstable / Small n`), APA `N=`/`n=` labels, and two-part `output/siggroup/report_for_siggroup.docx`.
 - [ ] **Step 9–11** (if rendering reports/slides): All cited numbers match `7.1tableau.xlsx`; open-ended quotes de-identified (no names, emails, or identifying subgroup combinations).
 - [ ] **Step 12** (if modeling): Verified `Encoding_Audit` direction, `Dimension_Reliability` (α), and `Variable_Dictionary` (VIF < 5); merged using `dtype={"ppid": str}` and `how="left", validate="one_to_one"`.
 
@@ -598,7 +600,7 @@ Precedence is strictly **Project `src/0.setup/` & `step_options.py` > `local_ove
 | **PowerPoint Slide Master** | `local_overrides/assets/reference.pptx` | `REFERENCE_PPTX` in `step_options.py` |
 | **Institutional Recode Rules & Persistent Map** | **`local_overrides/recode_map.xlsx`** (no-code Excel) or `local_overrides/recode_rules.py` | `RECODE_MAP_FILE` / `RECODE` in `0_1.3recode_options.py` |
 | **Private Internal Notes & Prompts** | `local_overrides/notes/` (never tracked by Git) | Public neutral notes live in `helperfunction/` |
-| **Grow Persistent Major-to-School Map** | Institutional private map in `local_overrides/major_to_school.xlsx` (gitignored, auto-loaded everywhere); shared baseline in `helperfunction/0.setup/major_to_school.csv` | `LOOKUP_FILE` in project `src/0.setup/0_2population.py` |
+| **Grow Persistent Major-to-School & Program Group Map** | Append-only institutional master in `local_overrides/major_to_school.xlsx` (gitignored, constrains guessing to your schools, auto-appends new curricula as `Needs Review`, supports two-tier `program_group`); generic fallback in `helperfunction/0.setup/major_to_school.csv` | `LOOKUP_FILE` in project `src/0.setup/0_2population.py` |
 | **Extend Default Answer & Group Display Orders** | `ANSWER_ORDER` / `GROUP_ORDER` / `SUBANSWER_ORDER` in `helperfunction/0.setup/0_5.1nameOrder_sec.py` (instant under `-e`) | Comment out import in project `0_5.1nameOrder_sec.py` and override |
 | **Override Any Single Pipeline Step** | Create `src/<step_path>.py` in a project defining `def run(p): ...` | Runs automatically with a `[local]` tag |
 
@@ -626,10 +628,10 @@ Precedence is strictly **Project `src/0.setup/` & `step_options.py` > `local_ove
 |---|---|---|
 | ID regex, sparse row/col thresholds, metadata drops | `0_1.1kept_col.py` | `PPID_VALUE_PATTERN`, `MIN_ROW_VALUES`, `MIN_COL_VALUES` |
 | Open-ended max length threshold | `0_1.2name_qual.py` | `MAX_ANSWER_LENGTH` |
-| Shared recode rules & Adaptive Auto-NA patterns | `0_1.3recode_options.py` | `USE_DEFAULT_RECODE`, `FIS_RULES`, `USE_AUTO_NA`, `DEFAULT_NA_PATTERNS` |
-| Roster default demographic labels | `0_2population.py` | `USE_POP_DEFAULTS` |
+| Shared recode rules, drop-in `RECODE_MAP_FILE="auto"` & Adaptive Auto-NA | `0_1.3recode_options.py` | `USE_DEFAULT_RECODE`, `RECODE_MAP_FILE`, `FIS_RULES`, `USE_AUTO_NA`, `DEFAULT_NA_PATTERNS` |
+| Roster defaults, strict institutional schools, append-only major map & `program_group` | `0_2population.py` | `USE_POP_DEFAULTS`, `STRICT_INSTITUTIONAL_SCHOOLS`, `AUTO_APPEND_MAJOR_MAP`, `INCLUDE_PROGRAM_GROUP`, `PROGRAM_GROUP_MIN_N` |
 | Unchecked-as-No / auto options / dedup keep | `0_3.0setup_questions.py` | `FILL_UNCHECKED`, `AUTO_OPTIONS`, `DEDUP_KEEP` |
-| Default history year range & exclusions | `0_4history.py` | `HISTORY_RECENT_YEARS`, `HISTORY_EXCLUDE_YEARS` |
+| Default history year range, exclusions & drop-in `QA_MAP_FILE="auto"` | `0_4history.py` | `QA_MAP_FILE`, `HISTORY_RECENT_YEARS`, `HISTORY_EXCLUDE_YEARS` |
 | Global answer, group & subanswer display orders | `0_5.1nameOrder_sec.py` | `ANSWER_ORDER`, `GROUP_ORDER`, `SUBANSWER_ORDER` |
 | Context-safe answer shortening | `0_6.2renameRegp_Q.py` | `SHORTEN_ANSWERS` |
 | Privacy mask, Wilson CI, Fisher fallback, siggroup & forest modeling | `0_7tableau.py` | `MASK_N`, `WILSON_UNSTABLE_PP`, `USE_FISHER_FALLBACK`, `SIGGROUP_SOURCE`, `SIGGROUP_MIN_SUBGROUP_N`, `SIGGROUP_USE_FDR`, `FOREST_ADJUST_COVARIATES` |
@@ -728,7 +730,7 @@ If you use `survey-assess` in institutional assessment reports, conference prese
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.5.0},
+  version      = {1.6.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

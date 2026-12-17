@@ -231,7 +231,7 @@ survey inspect
 | `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | 选项重编码、补丁表、NA 豁免与重名题干改名 | 按需填 `RECODE` / `RECODE_BY_QUESTION`、`RECODE_MAP_FILE`、`NA_KEEP_VALUES`、`RECODE_EXCLUDE`、`COLUMN_RENAME`、`LOGIC_PATTERNS`。 |
 | `src/0.setup/0_2population.py` | Step 2 | *可选*：按 `ppid` 自动发现/识别名册与问卷内分组变量 | 默认 **`POP_FILE = "auto"`**（拖入 `data/population_*.xlsx` 或 `survey new --population` 即可零硬编码自动识别 `^P0000`、人口列与 3 层 `major_to_school`）；Step 2.3 自动打印问卷内 `GROUP_COLUMNS` 建议，也支持 `GROUP_COLUMNS = "auto"`。 |
 | `src/0.setup/0_3.0setup_questions.py` | Step 3 | 指定多选题组与连续数值题（其余自动作单选） | 对照草稿与 `data/3.0numeric_candidates.csv` 填写 `MULTI` 与 `NUMERIC`。 |
-| `src/0.setup/0_4history.py` | Step 4 | *可选*：往年历史数据、年份筛选与题干映射 | 默认 **`HISTORY_FILE = "auto"`**（通过 `survey new --history` 导入或拖入 `data/history_*.csv` 自动识别；无历史则跳过）；按需配 `QA_MAP_FILE`、`HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS`。 |
+| `src/0.setup/0_4history.py` | Step 4 | *可选*：往年历史数据、年份筛选与题干映射 | 默认 **`HISTORY_FILE = "auto"`** 与 **`QA_MAP_FILE = "auto"`**（拖入 `data/history_*.csv` 或 `data/qa_map.xlsx` 即放即用、无文件自动跳过）；按需调整 `HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS`。 |
 | `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | 划分报告章节 `SECTIONS` 与自定义选项顺序 | 填 `SECTIONS` 关键词归类；答案/分组顺序默认继承共享配置。 |
 | `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | 缩短过长题干/选项标签、正则替换显示名 | 图表或 Tableau 标签过长时填 `QUESTION_PATTERNS`、`ANSWER_PATTERNS`。 |
 | `src/0.setup/0_7tableau.py` | Step 7 | 小样本隐私掩码、显著性/实际差异检验与展示分组 | 默认 `TEST_GROUPS = "auto"`、`PRACTICAL_GROUPS = "auto"` 与 `USE_DEFAULT_GROUP_LABELS = True`（大小写及 `_`/空格不敏感）；如含非互斥分组可改为显式列表，`MASK_N` 默认 `5`。 |
@@ -295,7 +295,7 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    - **想把某个自动去 NA 的选项留在分母里？** 在项目 `src/0.setup/0_1.3recode_options.py` 填入 `NA_KEEP_VALUES = ["Unsure"]`（或设 `USE_AUTO_NA = False` 关闭自动去 NA）。
 2. **用 AI 一键补齐漏网选项**：把 **`data/1.3_0ai_recode_prompt.txt`** 上传给 AI，直接下载生成的 **`recode_patch.xlsx`**（列：`question`、`raw_value`、`new_value`、`notes`；`question` 留空=全局生效，`new_value` 留空=剔除）。
 3. **选择作用范围**：
-   - **仅对本项目生效**：把 `recode_patch.xlsx` 放入 **`data/`**，在 `0_1.3recode_options.py` 设 `RECODE_MAP_FILE = "recode_patch.xlsx"`，重跑 `survey run --through 1`。
+   - **仅对本项目生效（零改配置即放即用）**：直接把 `recode_patch.xlsx` 拖进 **`data/`** 重跑 `survey run --through 1` 即可——默认 **`RECODE_MAP_FILE = "auto"`** 会自动识别 `recode_patch*` / `recode_map*`（自动忽略 `1.3_0recode_prep.xlsx`），并在 `output/execution_log.md` 透明记录。
    - **让以后所有本机项目自动 Pickup（推荐）**：将通用规则行放入仓库根目录 **`local_overrides/recode_map.xlsx`**（gitignored、免写代码、全机新旧项目自动加载）。
 
 </details>
@@ -336,12 +336,13 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    - **`data/2.1_1_0pop_prep.xlsx`（四页签前置诊断 + 动态识别 + `major_to_school` 闭环，报错前必写）**：
      - **`Pop_Diagnostics`**：置顶列出所有 `ERROR` / `WARN`（如重名列 `DUPLICATE_POP_COLUMN`、多候选名册、缺 `POP_KEY` 等）与 step-by-step 修复指引；全部 `OK` 再往下跑。
      - **`Column_Auto_Detect`**：确认 `ppid_key`、`auto_demo` 列识别准确，且 `First Name` / `Email` 等已标 `skipped_pii`。
-     - **`Unmapped_Majors` + 只追加不覆盖自动扩充（`AUTO_APPEND_MAJOR_MAP = True`）**：当存在 `local_overrides/major_to_school.xlsx` 时，自动严格限定猜测范围为贵校真实学院名（`STRICT_INSTITUTIONAL_SCHOOLS = "auto"`，绝不编造校外学院名），并将新出现的未映射专业**只追加、绝不覆盖旧行**地自动写入 `local_overrides/major_to_school.xlsx`（自动带 `program_group`、`review_status = "Needs Review"`、`added_date`、`added_by_project`、`notes`）。只需直接打开 `local_overrides/major_to_school.xlsx` 筛选 `Needs Review` 确认或修改后改为 `Approved`，下次运行即刻生效。表内含 `program_group` 列时还会自动生成二级学科组 `demo_program_group`（内置 `PROGRAM_GROUP_MIN_N = 10` 小样本自动折叠至 `{school} - Other`）。
-     - 也可继续在 `2.1_1_0pop_prep.xlsx` 的 `Unmapped_Majors` 查看明细，或维护：
-       - **机构私有持久化（推荐，gitignored、本机所有项目自动复用）**：仓库根目录 **`local_overrides/major_to_school.xlsx`**（两列：`curriculum`、`school`）；
-       - **或工具包内置基线（可编辑 `-e` 安装下直接扩充，全机/打包共用）**：**`helperfunction/0.setup/major_to_school.csv`**。
-       补完重跑 `survey run --through 3`，直到 `Unmapped_Majors` 为空（100% 覆盖）！
-     - **`Active_Major_Sources`**：查看生效优先级（① 项目 `LOOKUP_FILE` > ② `local_overrides/major_to_school.xlsx` > ③ 包内置 `helperfunction/0.setup/major_to_school.csv`）与学生覆盖率。
+     - **`Unmapped_Majors` 与只追加不覆盖的 `local_overrides/major_to_school.xlsx`（Step-by-Step 维护闭环）**：
+       - **机构主表放在哪里（升级永不覆盖、永不推送到公开 GitHub）**：仓库根目录 **`local_overrides/major_to_school.xlsx`**（默认已被 `.gitignore` 忽略，本机全部问卷自动复用）。推荐 8 列结构：`curriculum`、`school`、`program_group`（可选二级学科组）、`school_num`、`review_status`（`Approved` / `Needs Review`）、`added_date`、`added_by_project`、`notes`（另可附带 `School_Reference` 参考页签）。
+       - **第 A 步 · 严格限定本校学院猜测（`STRICT_INSTITUTIONAL_SCHOOLS = "auto"`）**：一旦 `local_overrides/major_to_school.xlsx` 含贵校完整对照（`>= 10` 行或 `>= 3` 个学院或含 `review_status` 列），Step 2.1 自动跳过通用内置 CSV，仅从贵校已有映射中动态学习学科归属，**绝不编造校外学院名**（无法匹配时标为 `Unknown (please review)`）。
+       - **第 B 步 · 只追加、绝不覆盖（`AUTO_APPEND_MAJOR_MAP = True`）**：每次跑新问卷遇到未收录专业，代码自动按大小写不敏感去重后**仅在表尾追加新行**（**绝不覆盖或改动你已手改/审阅过的旧行与附表**），自动填好日期、来源问卷名、建议 `school`/`program_group`、浅黄高亮 `review_status = "Needs Review"`，并默认当次即刻启用（`AUTO_APPEND_USE_GUESSED_IMMEDIATELY = True`）。
+       - **第 C 步 · 30 秒人工审阅签核**：直接用 Excel 打开 **`local_overrides/major_to_school.xlsx`** → 筛选 `review_status == "Needs Review"`（浅黄行）→ 核对或直接手改 `school` / `program_group` → 改为 `Approved` 保存 → 重跑 `survey run --through 3`（下次所有问卷自动继承；只要仍有活跃行处于 `Needs Review`，`output/execution_log.md` 与 `survey check` 均会持续温和提醒）。
+       - **第 D 步 · 二级学科组与小样本护栏（`INCLUDE_PROGRAM_GROUP = True`）**：主表含 `program_group` 列时，自动在 `demo_school` 之外同步生成二级 `demo_program_group`，并在某子学科人数 `< PROGRAM_GROUP_MIN_N`（默认 `10`）时自动折叠为 `"{School} - Other"`，兼顾院内细粒度洞察与统计稳健性。
+     - **`Active_Major_Sources`**：查看生效优先级（① 项目 `LOOKUP_FILE` > ② `local_overrides/major_to_school.xlsx` > ③ 包内置 `helperfunction/0.setup/major_to_school.csv`，严格本校模式下自动跳过第 3 层）与学生覆盖率。
    - **`data/2.1_2_0merge_gp_prep.xlsx`（主键合并质量核查）**：
      - 核对 `column_overlap`（零重名）、`roster_key_uniqueness`（名册主键唯一）、`key_format_normalization`（自动清理的浮点 `.0`/空白计数，以及是否触发 `WARN: LEADING_ZERO_MISMATCH` 前导零位数不一致预警）和 `survey_roster_match_rate`（匹配率与未匹配样例）。
    - **`data/2.3_0crosstab_gp_prep.xlsx`（问卷内分组候选自动发现 + 终端一键复制建议）**：
@@ -362,7 +363,7 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    ```python
    HISTORY_FILE = "auto"               # 默认自动发现 data/ 下的 history*/prior*/prev*；也可填具体文件名或 None
    HISTORY_LAYOUT = "auto"             # 自动识别 long / item / wide
-   QA_MAP_FILE = None                  # 第 1 轮留 None，先跑自动匹配
+   QA_MAP_FILE = "auto"                # 默认自动发现 data/qa_map* / history_map*（无文件时自动跳过；拖入 qa_map.xlsx 直接重跑即生效）
    HISTORY_RECENT_YEARS = 5            # 默认 5 = 展示最近 5 年（含本年）；设为 None = 显示全部历史年份
    HISTORY_EXCLUDE_YEARS = []          # 可选：显式剔除指定年份，例如 [2022]
    ```
@@ -371,14 +372,14 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    - **提示漏 Recode 或未匹配（在 `4.2` 安全暂停）**：
      - 标为漏重编码：传 **`data/4.1_2ai_recode_prompt.txt`** 给 AI 下载 `recode_patch.xlsx` 回填 Step 1.3 后重跑。
      - 题干改写/停用：少量手工改 **`data/4.1_2qa_map_template.xlsx`**（停用题留空）另存为 `data/qa_map.xlsx`；大量直接上传 **`data/4.1_2ai_match_prompt.txt`** 给 AI，**直接下载生成的 `qa_map.xlsx` 拖进 `data/`**。
-4. **回填并验收**：在 `0_4history.py` 设 `QA_MAP_FILE = "qa_map.xlsx"`，重跑 `survey run --through 4` 通过即可。
+4. **即放即用并验收（零改配置）**：直接把 **`qa_map.xlsx`** 拖进 **`data/`** 重跑 `survey run --through 4` 即可——默认 **`QA_MAP_FILE = "auto"`** 会自动识别（严格跳过 `4.1_2qa_map_template.xlsx` 与 `4.1_2map_fullqa.xlsx`），并在 `output/execution_log.md` 与 `survey check` 中记录命中文件名。（仅需强制指定或关闭时才改 `0_4history.py`。）
 
 <details>
 <summary><strong>点击展开：Step 4 常见报错与一键排错（漏 Recode、同年多对一冲突、源表重复、百分比越界等）</strong></summary>
 
 | 报错 / 诊断标志 | 常见原因 | 一步到位处理方式 |
 |---|---|---|
-| **`4.1_2` 标为 `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>（自动生成 `data/4.1_2ai_recode_prompt.txt`） | 往年已合并为二元标签（如 `... enroll here Yes`），但本年同题漏重编码仍保留多级选项（如 `Definitely` + `Probably`）。 | **勿在 `qa_map.xlsx` 硬映射多行！**传 **`data/4.1_2ai_recode_prompt.txt`** 给 AI 下载 **`recode_patch.xlsx`**，拖入 `data/`（或 `local_overrides/recode_map.xlsx` 永久生效），在 `0_1.3recode_options.py` 设 `RECODE_MAP_FILE = "recode_patch.xlsx"` 后重跑 `survey run --through 4`。 |
+| **`4.1_2` 标为 `ERROR: RECODE_MISMATCH_WITH_HISTORY`**<br/>（自动生成 `data/4.1_2ai_recode_prompt.txt`） | 往年已合并为二元标签（如 `... enroll here Yes`），但本年同题漏重编码仍保留多级选项（如 `Definitely` + `Probably`）。 | **勿在 `qa_map.xlsx` 硬映射多行！**传 **`data/4.1_2ai_recode_prompt.txt`** 给 AI 下载 **`recode_patch.xlsx`**，拖入 `data/`（或 `local_overrides/recode_map.xlsx` 永久生效），直接重跑 `survey run --through 4` 即可（默认 `RECODE_MAP_FILE = "auto"` 自动加载）。 |
 | **`4.2` 报错：`同年多个历史行映射到相同题答`**<br/>（`4.1_2map_fullqa.xlsx` 置顶 `ERROR: DUPLICATE_TARGET_SAME_YEAR`） | **同一历史年份** 2+ 条 `history_qa` 指向同一 `current_qa`（撞上了同年已自动占用的题，或往年拆分多级量表而今年合并）。*注：不同年份映射到同一 `current_qa` 完全合法。* | 打开 **`data/4.1_2map_fullqa.xlsx`** 查看冲突年份与项：<br/>1. **多余/停用旧子项**：在 `qa_map.xlsx` 仅保留 1 条匹配，其余冲突行 `current_qa` **留空**排除。<br/>2. **往年未折叠单选题想合并**：确认同题且分母 `total_n` 一致后，先在源历史表合并为一行（`count` 相加、重算 `percent`）；否则留空排除。 |
 | **`4.1_1` 报错：`历史源文件自身存在重复的 (年份, history_qa) 行`** | 历史源表自身同年度重复（常见：误传含人口分组的 `4.4full_pct.xlsx` / `7.1tableau.xlsx`）。 | 换用仅含年度总体的汇总表（如去年 `data/4.3merged.csv`）或先去重。 |
 | **`4.1_2` 标为 `ERROR: INVALID_MAPPED_CURRENT_QA`** 或 **映射表重复 `history_qa`** | 填了不存在于本年 `data/4.0current.xlsx` 的字符串，或同一 `history_qa` 写了多行。 | 对照 `4.1_2map_fullqa.xlsx` 的 `suggestion` 改为本年精确原文（或留空排除）并删去重复行。 |
@@ -392,15 +393,16 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 ### Step 5–8：导出 Tableau 宽表、分组图册与自动预备报告草稿（`5.*`–`8.*`、`output/`）
 
 ```bash
-survey run --through 7    # Step 5–7：排序、格式化并产出 output/7.1tableau.xlsx（掩码 + Wilson 95% CI + Fisher 回退）
-survey run --through 8    # Step 8：导出各分组 PNG + Word 图册，并自动预备 Step 9/10 报告初稿与 AI 提示词
-survey status             # 随时查看已完成阶段、最近动态识别摘要、待核查 *_prep.xlsx 与下一步建议
+survey run --through 7    # Step 5–7：产出 output/7.1tableau.xlsx（MASK_N=5 + Wilson CI + Fisher + BH-FDR）与 output/7.2group_effects.xlsx（Δpp + 95% CI + OR）
+survey run --through 8    # Step 8：APA N=/n= 统一排序图册 + 多题 Δpp 森林图 + 双层 report_for_siggroup.docx + Step 9/10 初稿与提示词
+survey status             # 随时查看已完成阶段、执行日志、待审阅 major_to_school 行数与下一步建议
 ```
 
-- **Step 8 一键产出全部可视化与报告起跑包**（默认已开 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True`、`CHART_DOC = True`）：
-  - **总体 / 趋势 / 显著差异总图册**：`output/overall/`、`output/year/`（默认展示最近 5 年，可在 `0_4history.py` 调整 `HISTORY_RECENT_YEARS`）以及统一收纳全部显著差异分组的 **`output/siggroup/`**（内含**一览全部分组显著差异的总图册 `output/siggroup/report_for_siggroup.docx`** 与各分组子目录 `output/siggroup/<group>/`）。
-  - **Step 9/10 自动起跑包（纯 Python 自动生成）**：`output/9.0_report_draft.ipynb`（若 `src/9pdf/9.1_2dynamic.ipynb` 尚未手改则自动同步预填）、`data/9.0_ai_report_prompt.txt` 与 `data/10.0_ai_ppt_prompt.txt`。
-- **下一步**：核对 `output/7.1tableau.xlsx` 与 Word 图册数字无误后，如只需 Tableau 与图册即可交付；如需正式 PDF/DOCX 报告、汇报 PPT 或质性整合，直接进入 **Step 9–11**。
+- **Step 7–8 一键产出全部统计表、森林图与双层图册**（默认已开 `CHARTS = True`、`AUTO_CHART_DEMO_GROUPS = True`、`FOREST_PLOT = True`、`CHART_DOC = True`）：
+  - **Step 7 统计表**：`output/7.1tableau.xlsx`（`MASK_N = 5` 掩码、95% Wilson 区间、卡方/Fisher 精确检验 + BH-FDR `q_value_fdr`）与 **`output/7.2group_effects.xlsx`**（3 页签效应量工作簿：`diff_pp` + 95% Newcombe-Wilson CI、BH-FDR `q_value_fdr`、Haldane-Anscombe OR、可选 G-computation 协变量调整及 `Unstable / Small n` 护栏）。
+  - **总体 / 趋势 / 双层 `siggroup` 总图册**：`output/overall/`、`output/year/`（默认近 5 年趋势）、**`output/siggroup/_forest/`**（出版级多题 `Δpp` + 95% CI 森林图）、**`output/siggroup/report_for_siggroup.docx`**（**Part 1: Executive Forest Plot Overview** + **Part 2: Selected Subgroup Breakdowns**，仅收录通过 `SIGGROUP_RULE = "both"` 且 `n >= 10` 的精选图）以及各分组子目录 `output/siggroup/<group>/`。
+  - **Step 9/10 自动起跑包（纯 Python 自动生成）**：`output/9.0_report_draft.ipynb`（自动嵌入森林图与 `Δpp [95% CI]` 摘要；若 `src/9pdf/9.1_2dynamic.ipynb` 未手改则自动预填）、`data/9.0_ai_report_prompt.txt` 与 `data/10.0_ai_ppt_prompt.txt`。
+- **下一步**：核对 `output/7.1tableau.xlsx`、`output/7.2group_effects.xlsx` 与 Word 图册数字无误后，如只需 Tableau 与图册即可交付；如需正式 PDF/DOCX 报告、汇报 PPT 或质性整合，直接进入 **Step 9–11**。
 
 <details>
 <summary><strong>点击展开：Group Comparison Analysis 实操指南（显著性/实际差异检验 → 分组图册与 <code>SIG_CHARTS_ONLY</code>）</strong></summary>
@@ -552,7 +554,7 @@ survey reg-prep   # 第 1 轮：查看 Encoding_Audit / PCA_Loadings / output/12
 - [ ] **Step 0**：已固定整数 `YEAR`，运行 `survey inspect` 与 `survey check` 且零 `[FAIL]`。
 - [ ] **Step 1–3**：已查看 `1.1_0`–`1.4_0`、`2.1_2_0`、`3.0_0` 诊断表；核对 `1.3_0recode_prep.xlsx` 的 `dropped_to_na_n` 确认 `Not Applicable` 等已移出分母且无 `ERROR: PARTIAL_BINARY_RECODE`；核对去重后有效样本量 `N`。
 - [ ] **Step 4**（如有历史）：`QA_MAP_FILE` 映射完整、同年份无冲突、年份范围符合预期。
-- [ ] **Step 5–8**：抽检 `output/7.1tableau.xlsx`（`N < MASK_N` 已标 `masked`、Wilson 区间与显著性一致）及各分组 Word 图册标题/标签无截断。
+- [ ] **Step 5–8**：确认 `local_overrides/major_to_school.xlsx` 中无遗漏的 `Needs Review` 行；抽检 `output/7.1tableau.xlsx`（`n < MASK_N` 掩码）、`output/7.2group_effects.xlsx`（`Δpp [95% CI]`、`Unstable / Small n`）、APA `N=`/`n=` 标注及双层 `output/siggroup/report_for_siggroup.docx`。
 - [ ] **Step 9–11**（如有报告/PPT）：所有引用数字与 `7.1tableau.xlsx` 严格一致；开放题引用已完成去标识化（不含姓名、邮箱或可反推个人的小群体组合）。
 - [ ] **Step 12**（如有建模）：核对 `Encoding_Audit` 方向、`Dimension_Reliability`（α）与 `Variable_Dictionary`（VIF < 5），与官方表合并时使用 `dtype={"ppid": str}` 与 `how="left", validate="one_to_one"`。
 
@@ -594,7 +596,7 @@ print(res["pca_loadings"].head())
 | **PPT 幻灯片母版** | `local_overrides/assets/reference.pptx` | `step_options.py` 设 `REFERENCE_PPTX` |
 | **机构专属重编码 / 持久化映射表** | **`local_overrides/recode_map.xlsx`**（免代码 Excel）或 `local_overrides/recode_rules.py` | 项目 `0_1.3recode_options.py` 设 `RECODE_MAP_FILE` / `RECODE` |
 | **内部操作笔记 / 机构专属 Prompt** | `local_overrides/notes/`（永不被 Git 追踪） | 通用脱敏笔记在 `helperfunction/` |
-| **持续积累专业→学院对照表** | 机构私有放 `local_overrides/major_to_school.xlsx`（gitignored、免代码自动生效）；通用基线在 `helperfunction/0.setup/major_to_school.csv` | 项目 `src/0.setup/0_2population.py` 填 `LOOKUP_FILE` |
+| **持续积累专业→学院与二级学科组对照表** | 只追加不覆盖的机构主表放 `local_overrides/major_to_school.xlsx`（gitignored、限定本校学院名、自动追加 `Needs Review` 新专业、支持二级 `program_group`）；通用基线在 `helperfunction/0.setup/major_to_school.csv` | 项目 `src/0.setup/0_2population.py` 填 `LOOKUP_FILE` |
 | **扩展默认答案与分组显示顺序** | `helperfunction/0.setup/0_5.1nameOrder_sec.py` 的 `ANSWER_ORDER` / `GROUP_ORDER` / `SUBANSWER_ORDER`（`-e` 安装即刻生效） | 项目 `0_5.1nameOrder_sec.py` 注释导入后覆写 |
 | **单步覆写算法** | 项目内新建 `src/<对应步骤路径>.py` 定义 `def run(p): ...` | 管线自动优先执行并标注 `[local]` |
 
@@ -622,10 +624,10 @@ print(res["pca_loadings"].head())
 |---|---|---|
 | 主键正则、空行/空列阈值、平台元数据自动剔除 | `0_1.1kept_col.py` | `PPID_VALUE_PATTERN`、`MIN_ROW_VALUES`、`MIN_COL_VALUES` |
 | 开放题长度阈值 | `0_1.2name_qual.py` | `MAX_ANSWER_LENGTH` |
-| 共享重编码规则与自适应 Auto-NA 规则 | `0_1.3recode_options.py` | `USE_DEFAULT_RECODE`、`FIS_RULES`、`USE_AUTO_NA`、`DEFAULT_NA_PATTERNS` |
-| 名册默认标签映射 | `0_2population.py` | `USE_POP_DEFAULTS` |
+| 共享重编码规则、即放即用 `RECODE_MAP_FILE="auto"` 与自适应 Auto-NA | `0_1.3recode_options.py` | `USE_DEFAULT_RECODE`、`RECODE_MAP_FILE`、`FIS_RULES`、`USE_AUTO_NA`、`DEFAULT_NA_PATTERNS` |
+| 名册默认标签、严格本校学院、只追加主表与二级学科组 | `0_2population.py` | `USE_POP_DEFAULTS`、`STRICT_INSTITUTIONAL_SCHOOLS`、`AUTO_APPEND_MAJOR_MAP`、`INCLUDE_PROGRAM_GROUP`、`PROGRAM_GROUP_MIN_N` |
 | 多选未勾选补 No / 自动识别选项 / 去重策略 | `0_3.0setup_questions.py` | `FILL_UNCHECKED`、`AUTO_OPTIONS`、`DEDUP_KEEP` |
-| 历史年份默认范围与剔除年份 | `0_4history.py` | `HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS` |
+| 历史年份默认范围、剔除年份与即放即用 `QA_MAP_FILE="auto"` | `0_4history.py` | `QA_MAP_FILE`、`HISTORY_RECENT_YEARS`、`HISTORY_EXCLUDE_YEARS` |
 | 答案、分组与子答案显示顺序 | `0_5.1nameOrder_sec.py` | `ANSWER_ORDER`、`GROUP_ORDER`、`SUBANSWER_ORDER` |
 | 语境安全缩写开关 | `0_6.2renameRegp_Q.py` | `SHORTEN_ANSWERS` |
 | 隐私掩码、Wilson 区间、Fisher 回退、siggroup 门槛与协变量调整 | `0_7tableau.py` | `MASK_N`、`WILSON_UNSTABLE_PP`、`USE_FISHER_FALLBACK`、`SIGGROUP_SOURCE`、`SIGGROUP_MIN_SUBGROUP_N`、`SIGGROUP_USE_FDR`、`FOREST_ADJUST_COVARIATES` |
@@ -724,7 +726,7 @@ survey-assess/
   author       = {Zhou, Linli},
   title        = {survey-assess: End-to-End Institutional Research Survey Pipeline and Retention Modeling Toolkit},
   year         = {2026},
-  version      = {1.5.0},
+  version      = {1.6.0},
   url          = {https://github.com/ZhouLinli/survey-assess},
   license      = {MIT}
 }

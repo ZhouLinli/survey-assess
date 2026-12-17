@@ -11,9 +11,9 @@ RECODE_PROFILE = None       # Optional named profile, e.g., "example_student_sat
 # Per-question exact value replacements (highest precedence, locked against lower-layer regex rules)
 RECODE_BY_QUESTION = {}     # {raw_question_header: {raw_option: new_option}}
 
-# Optional Excel/CSV recode patch table inside data/ (e.g., "recode_patch.xlsx")
+# Optional Excel/CSV recode patch table inside data/ (defaults to "auto": drops like recode_patch.xlsx are picked up automatically)
 # Required columns: raw_value, new_value (optional `question` blank = global; blank `new_value` = drop to NA)
-RECODE_MAP_FILE = None
+RECODE_MAP_FILE = "auto"   # "auto" discovers data/recode_patch* / recode_map*; or set explicit filename / None
 
 # Non-substantive values (Not Applicable, N/A, Not used, Prefer not to say, Don't know) are auto-converted to NA.
 # List any option text here to explicitly retain it in the denominator (5-point "Neutral" is already retained).

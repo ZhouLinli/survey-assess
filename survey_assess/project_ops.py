@@ -768,6 +768,13 @@ def check_project(project: str | Path = ".") -> int:
         active_overrides = helperfunction.describe_active_local_overrides()
         if active_overrides:
             oks.append("Loaded local private overrides (local_overrides/, gitignored): " + "; ".join(active_overrides))
+        loc_m2s_df, loc_m2s_path = helperfunction.load_local_major_to_school()
+        if loc_m2s_df is not None and not loc_m2s_df.empty and "review_status" in loc_m2s_df.columns:
+            nr_cnt = int(loc_m2s_df["review_status"].astype(str).str.strip().str.casefold().eq("needs review").sum())
+            if nr_cnt:
+                oks.append(
+                    f"Institutional major map ({loc_m2s_path.name}): {len(loc_m2s_df)} rows ({nr_cnt} marked 'Needs Review' — filter in Excel to verify & set 'Approved')"
+                )
     except Exception as exc:
         errors.append(f"Failed to import helperfunction: {exc}")
 
@@ -892,19 +899,53 @@ def check_project(project: str | Path = ".") -> int:
             p = _resolve_data_file(proj, hist_file_cfg)
             if p is not None and not p.is_file():
                 errors.append(f"HISTORY_FILE in 0_4history.py not found: {p}")
-        if qa_map_cfg:
+        if isinstance(qa_map_cfg, str) and qa_map_cfg.strip().lower() == "auto":
+            try:
+                from helperfunction import discover_auto_qa_map_file
+                found_qa = discover_auto_qa_map_file(
+                    proj,
+                    raw_file=raw_fname,
+                    exclude_files=(hist_file_cfg, pop_file_cfg),
+                )
+                if found_qa:
+                    oks.append(f"0_4history.py (QA_MAP_FILE='auto') auto-detected QA map: data/{found_qa}")
+                else:
+                    oks.append("0_4history.py (QA_MAP_FILE='auto'): no drop-in qa_map* found in data/; will use exact + normalized auto-match")
+            except ValueError as exc:
+                errors.append(str(exc))
+        elif qa_map_cfg:
             p = _resolve_data_file(proj, qa_map_cfg)
             if p is not None and not p.is_file():
                 errors.append(f"QA_MAP_FILE in 0_4history.py not found: {p}")
+
+    rec_cfg = loaded.get("0_1.3recode_options.py")
+    if rec_cfg is not None:
+        rmap_cfg = getattr(rec_cfg, "RECODE_MAP_FILE", None)
+        if isinstance(rmap_cfg, str) and rmap_cfg.strip().lower() == "auto":
+            try:
+                from helperfunction import discover_auto_recode_map_file
+                found_rmap = discover_auto_recode_map_file(
+                    proj,
+                    raw_file=raw_fname,
+                    exclude_files=(pop_file_cfg, hist_file_cfg, qa_map_cfg),
+                )
+                if found_rmap:
+                    oks.append(f"0_1.3recode_options.py (RECODE_MAP_FILE='auto') auto-detected recode map: data/{found_rmap}")
+            except ValueError as exc:
+                errors.append(str(exc))
+        elif rmap_cfg:
+            p = _resolve_data_file(proj, rmap_cfg)
+            if p is not None and not p.is_file():
+                errors.append(f"RECODE_MAP_FILE in 0_1.3recode_options.py not found: {p}")
 
     setup_type_rules = [
         ("0_1.1kept_col.py", {"KEEP": list, "EXCLUDE": list, "RENAME": dict, "PROTECTED": list}),
         ("0_1.2name_qual.py", {"QUAL_COLUMNS": list, "QUANT_COLUMNS": list, "QUAL_PATTERNS": list}),
         ("0_1.3recode_options.py", {"RECODE": dict, "RECODE_EXCLUDE": list, "COLUMN_RENAME": dict, "RECODE_BY_QUESTION": dict}),
-        ("0_2population.py", {"POP_RENAME": dict, "POP_COLUMNS": list, "POP_VALUES": dict, "GROUP_COLUMNS": (list, str), "SKIP_QUESTIONS": list}),
+        ("0_2population.py", {"POP_RENAME": dict, "POP_COLUMNS": list, "POP_VALUES": dict, "GROUP_COLUMNS": (list, str), "SKIP_QUESTIONS": list, "AUTO_APPEND_MAJOR_MAP": bool, "INCLUDE_PROGRAM_GROUP": bool}),
         ("0_3.0setup_questions.py", {"MULTI": dict, "NUMERIC": list}),
         ("0_5.1nameOrder_sec.py", {"SECTIONS": dict}),
-        ("0_7tableau.py", {"TEST_GROUPS": (list, str), "PRACTICAL_GROUPS": (list, str), "INCLUDE_GROUPS": list, "GROUP_LABELS": dict}),
+        ("0_7tableau.py", {"TEST_GROUPS": (list, str), "PRACTICAL_GROUPS": (list, str), "INCLUDE_GROUPS": list, "GROUP_LABELS": dict, "SIGGROUP_SOURCE": str, "SIGGROUP_BLOCK_DEMO_CROSS": bool, "SIGGROUP_USE_FDR": bool}),
         ("0_8viz.py", {"CHART_GROUPS": dict, "SIG_CHARTS_ONLY": (list, str), "SIGGROUP_DIR": str, "SIGGROUP_RULE": str, "SHOW_COUNT_ON_BAR": bool, "FOREST_PLOT": bool, "FOREST_EFFECT_METRIC": str}),
     ]
     for fname, rules in setup_type_rules:
@@ -916,6 +957,23 @@ def check_project(project: str | Path = ".") -> int:
             if val is not None and not isinstance(val, expected):
                 exp_label = "/".join(t.__name__ for t in expected) if isinstance(expected, tuple) else expected.__name__
                 errors.append(f"{attr} in src/0.setup/{fname} must be {exp_label}, got {type(val).__name__}.")
+
+    enum_rules = [
+        ("0_7tableau.py", "SIGGROUP_SOURCE", {"roster_only", "all"}),
+        ("0_7tableau.py", "FOREST_MULTICLASS_MODE", {"auto", "one_vs_rest", "ordinal"}),
+        ("0_8viz.py", "SIGGROUP_RULE", {"both", "either", "stat", "practical"}),
+        ("0_8viz.py", "FOREST_EFFECT_METRIC", {"diff_pp", "or"}),
+        ("0_8viz.py", "STACKED_FULL_SORT_MODE", {"tail_anchor_asc", "top_anchor_desc"}),
+    ]
+    for fname, attr, allowed_vals in enum_rules:
+        mod = loaded.get(fname)
+        if mod is None:
+            continue
+        val = getattr(mod, attr, None)
+        if isinstance(val, str) and val.strip().lower() not in allowed_vals:
+            errors.append(
+                f"{attr} in src/0.setup/{fname} must be one of {sorted(allowed_vals)}, got {val!r}."
+            )
 
     opts = loaded.get("step_options.py")
     if opts is not None:
@@ -1024,6 +1082,11 @@ def project_status(project: str | Path = ".") -> int:
     has_s3 = (data_dir / "3.6sum_pospct.xlsx").is_file() or (data_dir / "3.3full_pct.xlsx").is_file()
     has_s4 = (data_dir / "4.4full_pct.xlsx").is_file() or (data_dir / "4.3merged.csv").is_file()
     has_s7 = (out_dir / "7.1tableau.xlsx").is_file()
+    has_s7_effects = (out_dir / "7.2group_effects.xlsx").is_file()
+    forest_pngs = sorted(
+        p for p in (out_dir / "siggroup" / "_forest").glob("*.png")
+        if p.is_file() and not p.name.startswith("._")
+    ) if (out_dir / "siggroup" / "_forest").is_dir() else []
 
     stage8_data = sorted(
         p for p in data_dir.glob("8.*.xlsx")
@@ -1066,7 +1129,7 @@ def project_status(project: str | Path = ".") -> int:
     if has_s4:
         milestones.append("4:History ✓")
     if has_s7:
-        milestones.append("7:Tableau ✓")
+        milestones.append("7:Tableau+Effects ✓" if has_s7_effects else "7:Tableau ✓")
     if has_s8_out:
         milestones.append(f"8:Charts ✓ ({len(chart_pngs)} PNG / {len(chart_docs)} Word)")
     elif stage8_data:
@@ -1115,6 +1178,8 @@ def project_status(project: str | Path = ".") -> int:
                     badges.append(f"Unmapped Majors: {item['unmapped_majors_n']}")
                 if item["n_suggest"]:
                     badges.append(f"SUGGEST: {item['n_suggest']}")
+                if item.get("needs_review_majors_n"):
+                    badges.append("Needs Review in major_to_school.xlsx")
                 top_part = f" ({item['top_flag']})" if item["top_flag"] else ""
                 print(f"  • {item['rel_path']}  [{', '.join(badges)}]{top_part} — Edit: {item['edit_where']}")
             if len(attn) > 5:
@@ -1162,7 +1227,8 @@ def project_status(project: str | Path = ".") -> int:
             "Check Steps 8.2-8.6 for errors (or verify CHART_GROUPS / SIG_CHARTS_ONLY in 0_8viz.py), then re-run `survey run --through 8`."
         )
     elif has_s7:
-        print("[NEXT]   Generated output/7.1tableau.xlsx. Run `survey run --through 8` (charts & Word chartbook) or `survey reg-prep` (Stage 12).")
+        eff_note = " & output/7.2group_effects.xlsx" if has_s7_effects else ""
+        print(f"[NEXT]   Generated output/7.1tableau.xlsx{eff_note}. Run `survey run --through 8` (charts, forest plots & two-part Word chartbook) or `survey reg-prep` (Stage 12).")
     elif has_s4:
         print("[NEXT]   Completed Stage 4 historical alignment. Run `survey run --through 7` to generate output/7.1tableau.xlsx.")
     elif has_s3:
@@ -1474,7 +1540,8 @@ GROUP_LABELS = {"Res Comm": "Residency", "Class": "Class Level"}
         run_reg_prep(project)
         print("\n=== 10-Second Demo Complete! Key Outputs ===")
         print(f"  - Raw column profile : {project / 'output' / '0_raw_profile.csv'}")
-        print(f"  - Tableau workbook   : {project / 'output' / '7.1tableau.xlsx'} (Wilson 95% CI + Fisher fallback)")
+        print(f"  - Tableau workbook   : {project / 'output' / '7.1tableau.xlsx'} (Wilson 95% CI + Fisher fallback + BH-FDR)")
+        print(f"  - Group effects      : {project / 'output' / '7.2group_effects.xlsx'} (Δpp + 95% Newcombe-Wilson CI + OR)")
         print(f"  - Reg-prep guide     : {project / 'output' / '12_reg_prep_guide.txt'}")
         print(f"  - Regression Excel   : {project / 'output' / '12_student_regression_ready.xlsx'}")
         print(f"  - Regression CSV     : {project / 'output' / '12_student_features.csv'}")

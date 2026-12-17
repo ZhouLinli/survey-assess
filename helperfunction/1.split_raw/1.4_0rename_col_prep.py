@@ -105,6 +105,12 @@ def diagnose_rename_columns(df, rename=None, protected=()):
         })
 
     from helperfunction import annotate_prep_impacts
+    if not out_rows:
+        return pd.DataFrame(columns=[
+            "col_index", "old_name", "after_exact_rename", "new_name", "is_protected",
+            "non_null_n", "unique_n", "sample_values", "flag", "suggestion",
+            "impact_if_ignored", "impact_if_fixed",
+        ])
     diag = pd.DataFrame(out_rows).sort_values(["_sev", "new_name", "col_index"], kind="stable").drop(columns="_sev")
     return annotate_prep_impacts(diag, "1.4_0rename_col_prep.xlsx")
 

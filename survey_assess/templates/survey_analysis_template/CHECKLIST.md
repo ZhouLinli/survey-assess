@@ -15,16 +15,16 @@ Complete each checkpoint before delivering survey tables, chartbooks, reports, o
 - [ ] Checked `data/1.4_0rename_col_prep.xlsx`: zero duplicate or blank question stems.
 
 ## 3. Roster Merge, Derived Variables & Current Stats (`survey run --through 3`)
-- [ ] If using a roster: reviewed `data/2.1_1_0pop_prep.xlsx` (incl. `Unmapped_Majors`) and `data/2.1_2_0merge_gp_prep.xlsx`.
+- [ ] If using a roster: reviewed `data/2.1_1_0pop_prep.xlsx` and `data/2.1_2_0merge_gp_prep.xlsx`; opened `local_overrides/major_to_school.xlsx` to confirm any `Needs Review` rows (setting `review_status` to `Approved`) and checked `demo_school` / `demo_program_group`.
 - [ ] Reviewed `data/2.3_0crosstab_gp_prep.xlsx` for in-survey `GROUP_COLUMNS` candidates.
 - [ ] Checked `data/3.0_0setup_prep.xlsx` and verified deduplicated respondent `N`.
 
 ## 4. Historical Alignment, Ordering & Tableau (`survey run --through 4` -> `--through 7`)
 - [ ] Resolved any `ERROR` rows in `data/4.1_1_0history_prep.xlsx` and `data/4.1_2map_fullqa.xlsx`.
-- [ ] Verified `MASK_N`, `TEST_GROUPS`, `PRACTICAL_GROUPS`, and `output/7.1tableau.xlsx` masking/CIs/p-values.
+- [ ] Verified `MASK_N=5` in `output/7.1tableau.xlsx` and reviewed `output/7.2group_effects.xlsx` (`diff_pp`, 95% Newcombe-Wilson CI, BH-FDR `q_value_fdr`, OR, and `Unstable / Small n` flags).
 
 ## 5. Chartbooks, Reports & Qualitative Synthesis (`survey run --through 8` & Stages 9-11)
-- [ ] Reviewed `output/overall/`, `output/year/`, and `output/siggroup/report_for_siggroup.docx`.
+- [ ] Reviewed `output/overall/`, `output/year/`, `output/siggroup/_forest/` (Δpp Forest Plots), and two-part `output/siggroup/report_for_siggroup.docx` (Part 1 Forest Plots + Part 2 Selected Breakdowns; APA `N=` vs `n=`).
 - [ ] De-identified open-ended quotes (Step 11) before embedding into reports or slides.
 - [ ] Cross-checked all cited numbers against `output/7.1tableau.xlsx`.
 

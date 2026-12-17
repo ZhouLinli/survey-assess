@@ -9,7 +9,7 @@ def update_history(history, fullmap):
     if not missing.empty:
         raise ValueError(
             f"{len(missing)} historical question-answer key(s) unmatched. Review data/4.1_2map_fullqa.xlsx, "
-            "edit data/4.1_2qa_map_template.xlsx (or use data/4.1_2ai_match_prompt.txt to generate data/qa_map.xlsx), and set QA_MAP_FILE in src/0.setup/0_4history.py."
+            "edit data/4.1_2qa_map_template.xlsx (or use data/4.1_2ai_match_prompt.txt) and drop data/qa_map.xlsx into data/ (auto-detected when QA_MAP_FILE='auto', or set QA_MAP_FILE in src/0.setup/0_4history.py)."
         )
 
     hist = history.copy()

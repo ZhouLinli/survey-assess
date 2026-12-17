@@ -6,6 +6,7 @@ scipy
 # Stages 8-10 optional charting and report rendering
 altair>=5
 vl-convert-python
+matplotlib>=3.6
 python-docx
 PyYAML
 jupyter

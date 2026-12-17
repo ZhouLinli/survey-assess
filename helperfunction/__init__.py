@@ -377,6 +377,12 @@ _MODULES['PROGRAM_GROUP_MIN_N'] = '0.setup/0_2population.py'
 _MODULES['guess_program_group_for_major'] = '2.add_var/2.1_1pop_gp.py'
 _MODULES['append_unmapped_majors_to_map'] = '2.add_var/2.1_1pop_gp.py'
 
+
+# Zero-edit drop-in auto-discovery helpers for QA_MAP_FILE and RECODE_MAP_FILE
+_MODULES['QA_MAP_FILE'] = '0.setup/0_4history.py'
+_MODULES['discover_auto_qa_map_file'] = '4.add_pct/4.1_2prep_fullmap.py'
+_MODULES['discover_auto_recode_map_file'] = '1.split_raw/1.3recode_value.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

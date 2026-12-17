@@ -53,9 +53,14 @@ def plot_group_forest(
     if effects_subset is None or effects_subset.empty:
         return None
 
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise ImportError(
+            'Exporting Stage 8 Forest Plots requires matplotlib. Install via: pip install "survey-assess[viz]"'
+        ) from exc
 
     df = effects_subset.copy()
     metric_mode = str(metric or "diff_pp").strip().lower()

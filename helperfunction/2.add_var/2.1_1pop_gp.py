@@ -57,6 +57,14 @@ _SCHOOL_HEURISTICS = (
 _UNKNOWN_SCHOOL = "Unknown (please review)"
 
 
+def _is_placeholder_school(val) -> bool:
+    """Return True if a school cell is an unresolved placeholder (must not leak into demo_school or allowed_schools)."""
+    if pd.isna(val):
+        return True
+    s = str(val).strip().lower()
+    return s in {"", "unknown", "unknown (please review)", "tbd", "needs review", "unmapped", "none", "n/a", "na"}
+
+
 def _clean_text_cell(value):
     if pd.isna(value):
         return value
@@ -302,15 +310,21 @@ def _normalize_lookup_frame(df: pd.DataFrame, lookup_key: str) -> pd.DataFrame:
     rev_col = col_low.get("review_status")
     notes_col = col_low.get("notes") or col_low.get("note")
 
+    raw_school = m[school_col].map(_clean_text_cell)
+    clean_school = raw_school.map(lambda v: pd.NA if _is_placeholder_school(v) else v)
+    raw_pg = m[pg_col].map(_clean_text_cell) if pg_col else pd.Series([pd.NA] * len(m), index=m.index)
+    clean_pg = raw_pg.map(lambda v: pd.NA if _is_placeholder_school(v) else v)
+
     out = pd.DataFrame({
         lookup_key: m[key_col].map(_clean_text_cell),
-        "school": m[school_col].map(_clean_text_cell),
-        "program_group": m[pg_col].map(_clean_text_cell) if pg_col else pd.NA,
+        "school": clean_school,
+        "program_group": clean_pg,
         "school_num": pd.to_numeric(m[snum_col], errors="coerce") if snum_col else pd.NA,
         "review_status": m[rev_col].map(_clean_text_cell) if rev_col else pd.NA,
         "notes": m[notes_col].map(_clean_text_cell) if notes_col else pd.NA,
     })
-    out = out.dropna(subset=[lookup_key, "school"]).reset_index(drop=True)
+    # Retain placeholder rows (with school=NA) so Needs Review alerts stay active while preventing fake school bars
+    out = out.dropna(subset=[lookup_key]).reset_index(drop=True)
     return out
 
 
@@ -1180,7 +1194,7 @@ def discover_auto_pop_file(project_dir: Path, raw_file: str | None = None, exclu
         low = item.name.lower()
         if low in excluded or low.startswith(("~$", ".")) or re.match(r"^\d+\.\d+", low):
             continue
-        if re.search(r"(?:^|[_\-\s])(?:hist(?:ory|orical)?|qa[_\-\s]?map|recode|major[_\-\s]?to[_\-\s]?school|map[_\-\s]?curriculum)", low):
+        if re.search(r"(?:^|[_\-\s])(?:hist(?:ory|orical)?|qa[_\-\s]?map|map[_\-\s]?qa|history[_\-\s]?map|question[_\-\s]?map|fullmap|recode|major[_\-\s]?to[_\-\s]?school|map[_\-\s]?curriculum)", low):
             continue
         if re.search(r"(?:^|[_\-\s])(?:pop|population|roster|student[_\-\s]?list|demo(?:graphic)?s?)", low):
             candidates.append(item.name)

@@ -606,7 +606,7 @@ def recode_value_with_audit(
                 flag = "ERROR: PARTIAL_BINARY_RECODE"
                 suggestion = (
                     f"Step 1 [OPEN]: data/1.3_0recode_prep.xlsx (unrecoded residual values: {non_bin_vals}; prompt ready at data/1.3_0ai_recode_prompt.txt). "
-                    "Step 2 [EDIT]: Save data/recode_patch.xlsx and set RECODE_MAP_FILE = 'recode_patch.xlsx' in src/0.setup/0_1.3recode_options.py (or add to local_overrides/recode_map.xlsx; or add column to RECODE_EXCLUDE). "
+                    "Step 2 [EDIT]: Drop data/recode_patch.xlsx into data/ (auto-detected by RECODE_MAP_FILE='auto'; or add to local_overrides/recode_map.xlsx; or add column to RECODE_EXCLUDE). "
                     "Step 3 [RERUN]: survey run --through 1."
                 )
                 sev = 0
@@ -617,7 +617,7 @@ def recode_value_with_audit(
                 flag = "WARN: UNCOLLAPSED_SCALE"
                 suggestion = (
                     f"Step 1 [OPEN]: data/1.3_0recode_prep.xlsx (detected uncollapsed scale labels: {scale_hits}). "
-                    "Step 2 [EDIT]: Collapse via data/1.3_0ai_recode_prompt.txt -> data/recode_patch.xlsx (RECODE_MAP_FILE), or add column to RECODE_EXCLUDE in src/0.setup/0_1.3recode_options.py to keep multi-level scale. "
+                    "Step 2 [EDIT]: Collapse via data/1.3_0ai_recode_prompt.txt -> drop data/recode_patch.xlsx into data/ (auto-detected by RECODE_MAP_FILE='auto'), or add column to RECODE_EXCLUDE in src/0.setup/0_1.3recode_options.py. "
                     "Step 3 [RERUN]: survey run --through 1."
                 )
                 sev = 1
@@ -642,13 +642,20 @@ def recode_value_with_audit(
         })
 
     from helperfunction import annotate_prep_impacts
-    audit_df = annotate_prep_impacts(
-        pd.DataFrame(audit_rows)
-        .sort_values(["_sev", "column"], kind="stable")
-        .drop(columns="_sev")
-        .reset_index(drop=True),
-        "1.3_0recode_prep.xlsx",
-    )
+    if audit_rows:
+        audit_df = annotate_prep_impacts(
+            pd.DataFrame(audit_rows)
+            .sort_values(["_sev", "column"], kind="stable")
+            .drop(columns="_sev")
+            .reset_index(drop=True),
+            "1.3_0recode_prep.xlsx",
+        )
+    else:
+        audit_df = pd.DataFrame(columns=[
+            "column", "role", "raw_n_unique", "recoded_n_unique", "dropped_to_na_n",
+            "raw_unique_values", "recoded_unique_values", "value_mapping", "flag",
+            "suggestion", "impact_if_ignored", "impact_if_fixed",
+        ])
 
     from helperfunction import FIS_RULES, EARLIER_ADDITIONS
     local_regex, local_profiles = load_local_recode_overrides()
@@ -812,9 +819,64 @@ def _save_multi_sheet_excel(path: Path, sheets: dict[str, pd.DataFrame]) -> None
         temp.unlink(missing_ok=True)
 
 
+def discover_auto_recode_map_file(
+    project_dir: Path,
+    raw_file: str | None = None,
+    exclude_files=(),
+) -> str | None:
+    """When RECODE_MAP_FILE == 'auto', auto-discover a drop-in recode patch table in data/ (e.g. recode_patch.xlsx).
+
+    Matches recode_patch* / recode_map* / recode_rules* (.xlsx/.xls/.xlsm/.csv),
+    strictly ignoring pipeline-numbered files (e.g. 1.3_0recode_prep.xlsx), lockfiles, raw_file, rosters, history, and qa_map*.
+    """
+    data_dir = Path(project_dir) / "data"
+    if not data_dir.is_dir():
+        return None
+    excluded = {
+        Path(str(f)).name.lower()
+        for f in (raw_file, *(exclude_files or ()))
+        if f and str(f).strip().lower() != "auto"
+    }
+    candidates = []
+    for item in sorted(data_dir.iterdir()):
+        if not item.is_file() or item.suffix.lower() not in {".xlsx", ".xls", ".xlsm", ".csv"}:
+            continue
+        low = item.name.lower()
+        if low in excluded or low.startswith(("~$", ".")) or re.match(r"^\d+\.\d+", low):
+            continue
+        if re.search(r"(?:^|[_\-\s])(?:pop|population|roster|hist(?:ory|orical)?|qa[_\-\s]?map|map[_\-\s]?qa|major[_\-\s]?to[_\-\s]?school)", low):
+            continue
+        if re.search(r"(?:^|[_\-\s])(?:recode[_\-\s]?patch|recode[_\-\s]?map|recode[_\-\s]?rules)", low):
+            candidates.append(item.name)
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        raise ValueError(
+            f"RECODE_MAP_FILE='auto' found multiple candidate recode map files in data/: {candidates}. "
+            "Keep only one recode patch file in data/ or set an explicit RECODE_MAP_FILE filename (or None) in src/0.setup/0_1.3recode_options.py."
+        )
+    return None
+
+
 def run_recode_value(p):
-    """由项目 src/1.split_raw/1.3recode_value.py 调用。p 为本次项目状态。"""
+    """Pipeline runner for Step 1.3: supports RECODE_MAP_FILE='auto' drop-in discovery and logs recode audit."""
     map_file = getattr(p, "RECODE_MAP_FILE", None)
+    auto_detected_recode_map = False
+    if isinstance(map_file, str) and map_file.strip().lower() == "auto":
+        map_file = discover_auto_recode_map_file(
+            p.PROJECT,
+            raw_file=getattr(p, "RAW_FILE", None),
+            exclude_files=(
+                getattr(p, "POP_FILE", None),
+                getattr(p, "HISTORY_FILE", None),
+                getattr(p, "QA_MAP_FILE", None),
+                getattr(p, "LOOKUP_FILE", None),
+            ),
+        )
+        p.RECODE_MAP_FILE = map_file
+        auto_detected_recode_map = bool(map_file)
+        if map_file:
+            print(f" [Auto-detected recode map: {map_file}]", end="", flush=True)
     proj_map_df = p.read(map_file, preserve_answers=True) if map_file else None
     inst_map_df, inst_map_path = load_local_recode_map()
 
@@ -860,7 +922,10 @@ def run_recode_value(p):
 
     if hasattr(p, "add_note"):
         cnt_cols = audit_df.loc[audit_df["role"].eq("count_distribution"), "column"].tolist()
-        parts = [f"Auto-NA excluded {n_auto_na} non-substantive cell(s) from denominators"]
+        parts = []
+        if map_file:
+            parts.append(f"Loaded project recode map data/{map_file}" + (" (auto-detected)" if auto_detected_recode_map else ""))
+        parts.append(f"Auto-NA excluded {n_auto_na} non-substantive cell(s) from denominators")
         if cnt_cols:
             preview = ", ".join(repr(c) for c in cnt_cols[:3]) + (f" ({len(cnt_cols)} total)" if len(cnt_cols) > 3 else "")
             parts.append(f"Protected {len(cnt_cols)} count/bucket item(s) from binary collapse ({preview})")

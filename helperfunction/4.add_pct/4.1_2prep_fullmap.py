@@ -1,4 +1,5 @@
 from difflib import SequenceMatcher, get_close_matches
+from pathlib import Path
 import re
 import pandas as pd
 
@@ -191,7 +192,7 @@ def build_history_recode_prompt(mismatches: list[dict]) -> str:
         "Task: The survey questions below were collapsed to binary labels in prior years (e.g., `Yes` / `Agree` / `Satisfied`), "
         "but this year's responses are still uncollapsed (e.g., `Definitely`, `Probably`, `Probably not`). "
         "Generate a ready-to-download Excel file named `recode_patch.xlsx` so I can drop it into `data/` "
-        "(and set `RECODE_MAP_FILE = 'recode_patch.xlsx'` in `src/0.setup/0_1.3recode_options.py`), "
+        "(auto-detected automatically when `RECODE_MAP_FILE = 'auto'`), "
         "OR drop it into `local_overrides/recode_map.xlsx` to apply permanently across all future projects.\n\n"
         "Output format (REQUIRED):\n"
         "- Generate and provide a downloadable Excel file named `recode_patch.xlsx` (first sheet).\n"
@@ -357,18 +358,18 @@ def prep_fullmap(current, history, mapping=None):
                     flags.append("ERROR: RECODE_MISMATCH_WITH_HISTORY")
                     suggestions.append(
                         f"Step 1 [OPEN]: data/4.1_2ai_recode_prompt.txt (prior year used binary {hist_target!r}, current year is uncollapsed {cur_ans}). "
-                        "Step 2 [EDIT]: Save data/recode_patch.xlsx and set RECODE_MAP_FILE = 'recode_patch.xlsx' in src/0.setup/0_1.3recode_options.py (or add to local_overrides/recode_map.xlsx). "
+                        "Step 2 [EDIT]: Drop data/recode_patch.xlsx into data/ (auto-detected by RECODE_MAP_FILE='auto'; or add to local_overrides/recode_map.xlsx). "
                         "Step 3 [RERUN]: survey run --through 4."
                     )
                 else:
                     flags.append("ERROR: UNMATCHED_HISTORY_QA")
                     if near:
                         suggestions.append(
-                            f"Step 1 [OPEN]: data/4.1_2qa_map_template.xlsx. Step 2 [EDIT]: Set current_qa to {top!r} (other close: {near[1:]}; leave blank if retired), save as data/qa_map.xlsx, and set QA_MAP_FILE in src/0.setup/0_4history.py. Step 3 [RERUN]: survey run --through 4."
+                            f"Step 1 [OPEN]: data/4.1_2qa_map_template.xlsx. Step 2 [EDIT]: Set current_qa to {top!r} (other close: {near[1:]}; leave blank if retired), save as data/qa_map.xlsx (auto-detected by QA_MAP_FILE='auto'; no config edit needed). Step 3 [RERUN]: survey run --through 4."
                         )
                     else:
                         suggestions.append(
-                            "Step 1 [OPEN]: data/4.0current.xlsx or data/4.1_2ai_match_prompt.txt (no close auto-match). Step 2 [EDIT]: Save data/qa_map.xlsx (leave retired items blank) and set QA_MAP_FILE in src/0.setup/0_4history.py. Step 3 [RERUN]: survey run --through 4."
+                            "Step 1 [OPEN]: data/4.0current.xlsx or data/4.1_2ai_match_prompt.txt (no close auto-match). Step 2 [EDIT]: Save data/qa_map.xlsx (leave retired items blank; auto-detected by QA_MAP_FILE='auto'). Step 3 [RERUN]: survey run --through 4."
                         )
             sevs.append(0)
         elif hqa in collisions:
@@ -424,9 +425,67 @@ def _lookup_raw_options_from_quan(project_dir, question_stem: str) -> list[str]:
     return []
 
 
+def discover_auto_qa_map_file(
+    project_dir: Path,
+    raw_file: str | None = None,
+    exclude_files=(),
+) -> str | None:
+    """When QA_MAP_FILE == 'auto', auto-discover a drop-in QA mapping file in data/ (e.g. qa_map.xlsx).
+
+    Matches qa_map* / qa-map* / map_qa* / history_map* / question_map* / fullmap* (.xlsx/.xls/.xlsm/.csv),
+    strictly ignoring pipeline-numbered artifacts (e.g. 4.1_2qa_map_template.xlsx, 4.1_2map_fullqa.xlsx),
+    Excel lockfiles (~$*), raw_file, rosters, and recode patch maps.
+    """
+    data_dir = Path(project_dir) / "data"
+    if not data_dir.is_dir():
+        return None
+    excluded = {
+        Path(str(f)).name.lower()
+        for f in (raw_file, *(exclude_files or ()))
+        if f and str(f).strip().lower() != "auto"
+    }
+    candidates = []
+    for item in sorted(data_dir.iterdir()):
+        if not item.is_file() or item.suffix.lower() not in {".xlsx", ".xls", ".xlsm", ".csv"}:
+            continue
+        low = item.name.lower()
+        if low in excluded or low.startswith(("~$", ".")) or re.match(r"^\d+\.\d+", low):
+            continue
+        if re.search(r"(?:^|[_\-\s])(?:pop|population|roster|recode|major[_\-\s]?to[_\-\s]?school|map[_\-\s]?curriculum)", low):
+            continue
+        if re.search(r"(?:^|[_\-\s])(?:qa[_\-\s]?map|map[_\-\s]?qa|history[_\-\s]?map|question[_\-\s]?map|fullmap)", low):
+            candidates.append(item.name)
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        raise ValueError(
+            f"QA_MAP_FILE='auto' found multiple candidate QA map files in data/: {candidates}. "
+            "Keep only one QA map file in data/ or set an explicit QA_MAP_FILE filename (or None) in src/0.setup/0_4history.py."
+        )
+    return None
+
+
 def run_prep_fullmap(p):
-    """由项目 src/4.add_pct/4.1_2prep_fullmap.py 调用。p 为本次项目状态。"""
+    """Pipeline runner for Step 4.1_2: supports QA_MAP_FILE='auto' drop-in discovery and logs alignment audit."""
     if p.HISTORY_FILE:
+        qa_map_cfg = getattr(p, "QA_MAP_FILE", None)
+        auto_detected_qa_map = False
+        if isinstance(qa_map_cfg, str) and qa_map_cfg.strip().lower() == "auto":
+            qa_map_cfg = discover_auto_qa_map_file(
+                p.PROJECT,
+                raw_file=getattr(p, "RAW_FILE", None),
+                exclude_files=(
+                    getattr(p, "HISTORY_FILE", None),
+                    getattr(p, "POP_FILE", None),
+                    getattr(p, "RECODE_MAP_FILE", None),
+                    getattr(p, "LOOKUP_FILE", None),
+                ),
+            )
+            p.QA_MAP_FILE = qa_map_cfg
+            auto_detected_qa_map = bool(qa_map_cfg)
+            if qa_map_cfg:
+                print(f" [Auto-detected QA map: {qa_map_cfg}]", end="", flush=True)
+
         mapping = p.read(p.QA_MAP_FILE) if p.QA_MAP_FILE else None
         p.fullmap = p.record("4.1_2map_fullqa.xlsx", prep_fullmap(p.current, p.history, mapping))
         unmatched = p.fullmap.loc[p.fullmap["match_status"].eq("unmatched")]
@@ -505,3 +564,25 @@ def run_prep_fullmap(p):
             notices.append(f"{n_collision} same-year collision(s) -> data/4.1_2map_fullqa.xlsx")
         if notices:
             print(f" [Stage 4.1_2: {'; '.join(notices)}]", end="", flush=True)
+
+        if hasattr(p, "add_note"):
+            n_matched = int(p.fullmap["match_status"].eq("matched").sum())
+            n_excl = int(p.fullmap["match_status"].eq("excluded").sum())
+            map_src = (
+                f"QA_MAP_FILE={p.QA_MAP_FILE}" + (" (auto-detected from data/)" if auto_detected_qa_map else "")
+                if p.QA_MAP_FILE
+                else "QA_MAP_FILE='auto' (no drop-in qa_map* in data/; exact + normalized auto-match)"
+            )
+            detail_parts = [f"{map_src}; matched={n_matched}, excluded={n_excl}, unmatched={n_unmatched}"]
+            if n_recode_mis:
+                detail_parts.append(f"missed recode(s)={n_recode_mis} -> data/4.1_2ai_recode_prompt.txt")
+            if n_collision:
+                detail_parts.append(f"same-year collision(s)={n_collision}")
+            p.add_note(
+                "4.1_2",
+                "Historical QA Alignment & QA Map",
+                "; ".join(detail_parts),
+                review_file="data/4.1_2map_fullqa.xlsx",
+                edit_where="Drop data/qa_map.xlsx (auto-detected by QA_MAP_FILE='auto') or edit src/0.setup/0_4history.py",
+                severity="warn" if (n_unmatched or n_recode_mis or n_collision) else "info",
+            )

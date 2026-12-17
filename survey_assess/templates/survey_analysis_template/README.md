@@ -22,8 +22,8 @@ survey run --through 3        # Steps 2-3: roster merge, derived vars & current-
 survey run --through 4        # Missed recodes -> 4.1_2ai_recode_prompt.txt; wording -> 4.1_2ai_match_prompt.txt
 
 # Steps 5-8: Export Tableau workbook, grouped chartbooks & starter report drafts
-survey run --through 7        # Writes output/7.1tableau.xlsx (mask + Wilson 95% CI + Fisher fallback)
-survey run --through 8        # Exports PNGs, Word chartbooks, output/siggroup/report_for_siggroup.docx & prompts
+survey run --through 7        # Writes output/7.1tableau.xlsx & output/7.2group_effects.xlsx (Δpp + 95% CI + OR)
+survey run --through 8        # Exports APA N=/n= PNGs, _forest/ plots, two-part report_for_siggroup.docx & prompts
 survey status                 # Check milestones, last execution log & priority *_prep.xlsx items
 
 # Steps 9-11 (Optional): Formal reports / slides / qualitative synthesis (Quarto required for 9-10)

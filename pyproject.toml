@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "survey-assess"
-version = "1.5.0"
+version = "1.6.0"
 description = "End-to-end Institutional Research survey analysis pipeline, privacy-aware statistical testing (Wilson 95% CI + Fisher fallback), and student-level regression feature preparation."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -45,6 +45,7 @@ dependencies = [
 viz = [
     "altair>=5",
     "vl-convert-python",
+    "matplotlib>=3.6",
     "python-docx",
     "PyYAML",
     "jupyter",

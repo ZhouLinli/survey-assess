@@ -1,7 +1,6 @@
-# 共享设置（对应模板 src/0.setup/0_4history.py）。
-# 默认展示最近 5 年（含本年）；可在项目 src/0.setup/0_4history.py 中覆盖（设为 None 显示全部历史年份）。
+# Shared Stage 4 defaults (mirrored in template src/0.setup/0_4history.py).
 HISTORY_FILE = None
 HISTORY_LAYOUT = "auto"
-QA_MAP_FILE = None
-HISTORY_RECENT_YEARS = 5         # 默认 5 = 仅保留最近 5 年（含本年）；设为 None = 显示历史表中的全部年份
-HISTORY_EXCLUDE_YEARS = []       # 可选：显式剔除指定历史年份，例如 [2020, 2021]
+QA_MAP_FILE = "auto"             # "auto" discovers data/qa_map* / history_map* / map_qa* (skips cleanly if absent); or set explicit filename / None
+HISTORY_RECENT_YEARS = 5         # Default 5 = recent 5 years incl. current YEAR; set None to show all historical years
+HISTORY_EXCLUDE_YEARS = []       # Optional explicit year exclusions, e.g., [2020, 2021]

@@ -391,7 +391,7 @@ def discover_auto_history_file(
         low = item.name.lower()
         if low in excluded or low.startswith(("~$", ".")) or re.match(r"^\d+\.\d+", low):
             continue
-        if re.search(r"(?:^|[_\-\s])(?:pop|population|roster|qa[_\-\s]?map|recode|major[_\-\s]?to[_\-\s]?school|map[_\-\s]?curriculum)", low):
+        if re.search(r"(?:^|[_\-\s])(?:pop|population|roster|qa[_\-\s]?map|map[_\-\s]?qa|history[_\-\s]?map|question[_\-\s]?map|fullmap|recode|major[_\-\s]?to[_\-\s]?school|map[_\-\s]?curriculum)", low):
             continue
         if re.search(r"(?:^|[_\-\s])(?:hist(?:ory|orical)?|prior|prev(?:ious)?|past|trend|multi[_\-\s]?year|archived?)", low):
             candidates.append(item.name)

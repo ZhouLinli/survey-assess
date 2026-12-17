@@ -336,7 +336,12 @@ def _fit_gcomp_adjusted_effect(
     covariate_cols: list[str], min_subgroup_n: int,
     max_abs_beta: float, max_se: float,
 ) -> dict:
-    import statsmodels.api as sm
+    try:
+        import statsmodels.api as sm
+    except ImportError as exc:
+        raise ImportError(
+            'Covariate-adjusted G-computation (FOREST_ADJUST_COVARIATES) requires statsmodels. Install via: pip install "survey-assess[modeling]"'
+        ) from exc
 
     result = {
         "diff_pp_adj": np.nan, "ci_low_pp_adj": np.nan, "ci_high_pp_adj": np.nan,
