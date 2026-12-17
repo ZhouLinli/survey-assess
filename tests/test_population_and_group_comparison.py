@@ -690,3 +690,152 @@ def test_survey_new_with_pop_and_history_and_default_auto_discovery(tmp_path: Pa
     assert {"Class Level", "Residency", "Year", "Overall"}.issubset(set(tab2b["group_sec"].unique()))
     yr_details2 = set(tab2b.loc[tab2b["group_sec"] == "Year", "group_detail"].astype(str).str.replace(r"\.0$", "", regex=True))
     assert {"2025", "2026"}.issubset(yr_details2)
+
+
+def test_duplicate_curriculum_collision_fixed_and_prep_written_before_error(tmp_path: Path):
+    import helperfunction as hf
+
+    # Case 1: Roster has BOTH "Major" AND "Curriculum" (exact real-world trigger of Grouper for 'curriculum' not 1-dimensional!)
+    roster_both = pd.DataFrame({
+        "PPID": ["P000001", "P000002", "P000003", "P000004"],
+        "Major": ["Finance", "Biology", "Nursing", "Robotics"],
+        "Curriculum": ["Finance", "Biology", "Nursing", "Robotics"],
+        "Class Level": ["FR", "SO", "JR", "SR"],
+        "Class": ["FR", "SO", "JR", "SR"],
+    })
+    pop_df, eff_key, diag_df, col_audit, unmapped, _ = hf.prepare_population_with_audit(
+        roster_both, key="ppid", columns=[], rename={}, replacements={}
+    )
+    assert pop_df is not None
+    assert not diag_df["flag"].str.startswith("ERROR:").any()
+    assert eff_key == "ppid"
+    assert pop_df.columns.is_unique
+    assert "demo_school" in pop_df.columns
+    assert (col_audit["flag"] == "INFO: DUPLICATE_SEMANTIC_SKIPPED").any()
+
+    # Case 2: Explicit POP_RENAME collision (or duplicate raw headers) MUST write 2.1_1_0pop_prep.xlsx BEFORE raising!
+    roster_dup = pd.DataFrame(
+        [["P000001", "Finance", "Finance"], ["P000002", "Nursing", "Nursing"]],
+        columns=["PPID", "Curriculum", "Curriculum "],
+    )
+    proj = tmp_path / "dup_pop_proj"
+    (proj / "data").mkdir(parents=True)
+    roster_dup.to_csv(proj / "data" / "population_2026.csv", index=False)
+
+    class _P(SimpleNamespace):
+        def read(self, fn):
+            return pd.read_csv(self.PROJECT / "data" / fn, dtype=str)
+        def record(self, fn, df):
+            return df
+
+    p_obj = _P(
+        PROJECT=proj,
+        POP_FILE="population_2026.csv",
+        POP_KEY="ppid",
+        POP_COLUMNS=[],
+        POP_RENAME={"Major 1": "curriculum", "Major 2": "curriculum"},
+        POP_VALUES={},
+        LOOKUP_FILE=None,
+        LOOKUP_KEY="curriculum",
+        USE_POP_DEFAULTS=True,
+        POP_DERIVED={},
+        AUTO_DETECT_POP=True,
+        USE_BUILTIN_MAJOR_MAP=True,
+        PPID_VALUE_PATTERN=hf.PPID_VALUE_PATTERN,
+    )
+    # Build explicit colliding roster
+    pd.DataFrame({
+        "PPID": ["P000001", "P000002"],
+        "Major 1": ["Finance", "Nursing"],
+        "Major 2": ["Economics", "Biology"],
+    }).to_csv(proj / "data" / "population_2026.csv", index=False)
+
+    with pytest.raises(ValueError, match="2.1_1_0pop_prep.xlsx"):
+        hf.run_prepare_population(p_obj)
+
+    prep_file = proj / "data" / "2.1_1_0pop_prep.xlsx"
+    assert prep_file.is_file()
+    diag_saved = pd.read_excel(prep_file, sheet_name="Pop_Diagnostics")
+    col_saved = pd.read_excel(prep_file, sheet_name="Column_Auto_Detect")
+    assert diag_saved.iloc[0]["flag"] == "ERROR: DUPLICATE_POP_COLUMN"
+    assert "Step 1:" in diag_saved.iloc[0]["suggestion"]
+    assert (col_saved["flag"].str.startswith("ERROR: DUPLICATE_POP_COLUMN")).sum() == 2
+
+
+def test_history_prep_crosstab_error_prep_and_group_compare_prep(tmp_path: Path):
+    import helperfunction as hf
+
+    # 1) 4.1_1_0history_prep.xlsx written BEFORE prep_history raises on duplicate source rows
+    proj = tmp_path / "hist_prep_proj"
+    (proj / "data").mkdir(parents=True)
+    bad_hist = pd.DataFrame([
+        {"question": "Q1", "answer": "Agree", "group": "year:2025", "percent": 0.65},
+        {"question": "Q1", "answer": "Agree", "group": "year:2025", "percent": 0.70},
+        {"question": "Q2", "answer": "Agree", "group": "year:2026", "percent": 0.55},
+    ])
+    bad_hist.to_csv(proj / "data" / "history_2025.csv", index=False)
+
+    class _HP(SimpleNamespace):
+        def read(self, fn):
+            return pd.read_csv(self.PROJECT / "data" / fn, dtype=str)
+        def record(self, fn, df):
+            out_p = self.PROJECT / "data" / fn
+            if fn.endswith(".csv"):
+                df.to_csv(out_p, index=False)
+            else:
+                df.to_excel(out_p, index=False)
+            return df
+
+    hp = _HP(
+        PROJECT=proj,
+        HISTORY_FILE="history_2025.csv",
+        HISTORY_LAYOUT="auto",
+        YEAR=2026,
+        HISTORY_RECENT_YEARS=None,
+        HISTORY_EXCLUDE_YEARS=[],
+    )
+    with pytest.raises(ValueError, match="4.1_1_0history_prep.xlsx"):
+        hf.run_prep_history(hp)
+    h_prep = proj / "data" / "4.1_1_0history_prep.xlsx"
+    assert h_prep.is_file()
+    h_diag = pd.read_excel(h_prep)
+    assert h_diag.iloc[0]["flag"] == "ERROR: DUPLICATE_HISTORY_SOURCE_ROWS"
+    assert (h_diag["flag"] == "WARN: CURRENT_YEAR_IN_HISTORY").any()
+    assert "Step 1:" in h_diag.iloc[0]["suggestion"]
+
+    # 2) 2.3_0crosstab_gp_prep.xlsx logs ERROR: MISSING_GROUP_COLUMN before raising
+    cp = _HP(
+        PROJECT=proj,
+        df=pd.DataFrame({"ppid": ["1", "2"], "First gen status": ["Yes", "No"]}),
+        ID="ppid",
+        SURVEY_KEY="ppid",
+        GROUP_COLUMNS=["First gen stat"],
+        SKIP_QUESTIONS=[],
+        MASK_N=5,
+        AUTO_SUGGEST_GROUP_COLUMNS=True,
+    )
+    with pytest.raises(ValueError, match="2.3_0crosstab_gp_prep.xlsx"):
+        hf.run_crosstab_gp(cp)
+    ct_diag = pd.read_excel(proj / "data" / "2.3_0crosstab_gp_prep.xlsx")
+    assert ct_diag.iloc[0]["flag"] == "ERROR: MISSING_GROUP_COLUMN"
+    assert "First gen status" in ct_diag.iloc[0]["suggestion"]
+
+    # 3) 7.1_0group_compare_prep.xlsx flags unmatched TEST_GROUPS typo & single unmasked subgroup
+    tbl = pd.DataFrame([
+        {"ORIGIONAL_question": "Q1", "question": "Q1", "original_answer": "Agree", "answer": "Agree",
+         "subanswer": np.nan, "group_sec": "Class", "group_detail": "Freshman", "group_detail_num": 1,
+         "question_type": "Regular question", "count": 20.0, "total_n": 30.0, "percent": 0.67, "percent_txt": "67%"},
+        {"ORIGIONAL_question": "Q1", "question": "Q1", "original_answer": "Agree", "answer": "Agree",
+         "subanswer": np.nan, "group_sec": "Class", "group_detail": "Senior", "group_detail_num": 2,
+         "question_type": "Regular question", "count": np.nan, "total_n": 2.0, "percent": np.nan, "percent_txt": "masked"},
+    ])
+    g_diag = hf.diagnose_group_comparison(
+        tbl,
+        test_groups=["Clas_typo", "Class"],
+        practical_groups=["Class"],
+        include_groups=[],
+        group_labels={},
+    )
+    assert g_diag.iloc[0]["flag"] == "WARN: UNMATCHED_TEST_GROUPS"
+    assert "Class" in g_diag.iloc[0]["suggestion"]
+    assert (g_diag["flag"] == "INFO: INSUFFICIENT_UNMASKED_SUBGROUPS").any()

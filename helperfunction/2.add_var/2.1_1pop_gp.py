@@ -1,4 +1,5 @@
-from difflib import SequenceMatcher
+from collections import Counter
+from difflib import SequenceMatcher, get_close_matches
 import os
 from pathlib import Path
 import re
@@ -146,6 +147,9 @@ def guess_school_for_major(
 def _normalize_lookup_frame(df: pd.DataFrame, lookup_key: str) -> pd.DataFrame:
     m = df.copy()
     m.columns = [str(c).strip() for c in m.columns]
+    # 防止对照表自身含重名列导致 2D DataFrame
+    if not m.columns.is_unique:
+        m = m.loc[:, ~m.columns.duplicated(keep="first")].copy()
     col_low = {c.lower(): c for c in m.columns}
 
     key_col = (
@@ -165,13 +169,13 @@ def _normalize_lookup_frame(df: pd.DataFrame, lookup_key: str) -> pd.DataFrame:
         or col_low.get("division")
         or col_low.get("academic_unit")
     )
-    if not key_col or not school_col:
+    if not key_col or not school_col or key_col == school_col:
         if len(m.columns) >= 2:
-            key_col = key_col or m.columns[0]
-            school_col = school_col or m.columns[1]
+            key_col = m.columns[0]
+            school_col = m.columns[1]
         else:
             raise ValueError(
-                f"专业对照表需包含 {lookup_key!r} 与 'school' 列（当前列：{list(m.columns)}）。"
+                f"专业对照表需至少包含 {lookup_key!r} 与 'school' 两列（当前列：{list(m.columns)}）。"
             )
 
     out = m.loc[:, [key_col, school_col]].copy()
@@ -259,6 +263,23 @@ def load_merged_major_lookup(
     return combined, pd.DataFrame(source_rows)
 
 
+def _detect_ppid_by_position(df: pd.DataFrame, pattern: str, skip_indices: set[int]) -> int | None:
+    """按列位置扫描匹配 PPID_VALUE_PATTERN（默认 ^P0000）的列，免疫重复列名干扰。"""
+    if not pattern:
+        return None
+    regex = re.compile(pattern)
+    for idx in range(df.shape[1]):
+        if idx in skip_indices:
+            continue
+        s = df.iloc[:, idx].dropna().astype(str).str.strip()
+        s = s[s != ""]
+        if len(s) < 2:
+            continue
+        if s.map(lambda v: bool(regex.match(v))).mean() >= 0.80:
+            return idx
+    return None
+
+
 def auto_detect_population_schema(
     roster: pd.DataFrame,
     pop_key: str | None = "ppid",
@@ -270,66 +291,117 @@ def auto_detect_population_schema(
     has_major_lookup: bool = False,
     lookup_key: str = "curriculum",
 ) -> tuple[str, dict, list[str], pd.DataFrame]:
-    """动态识别人口名册的主键（如 P0000 开头自动判为 ppid）与常见人口列，严防 PII 列混入。"""
+    """动态识别人口名册的主键（如 P0000 开头自动判为 ppid）与常见人口列，严防 PII 列与重名列冲突。
+    - 优先按精确（大小写不敏感）名称认领标准字段（例如同时有 'Curriculum' 与 'Major' 时，'Curriculum' 优先对应 curriculum，
+      'Major' 保持原名不冲突，彻底避免产生双 'curriculum' 列引发 Grouper not 1-dimensional 报错）。
+    - 全程使用位置索引 iloc，即便原始 Excel 表头含重复列名也能安全完成审计而不崩溃。
+    """
     df = roster.copy()
-    df.columns = [str(c).strip() for c in df.columns]
+    raw_cols = [str(c).strip() for c in df.columns]
+    df.columns = raw_cols
+
     explicit_rename = {str(k).strip(): str(v).strip() for k, v in (pop_rename or {}).items()}
     effective_rename = dict(explicit_rename)
-    used_targets = set(effective_rename.values())
 
     raw_pop_key = str(pop_key).strip() if pop_key is not None else ""
     target_key = "ppid" if (not raw_pop_key or raw_pop_key.lower() == "auto") else raw_pop_key
 
-    key_source_col = None
-    for orig, tgt in effective_rename.items():
-        if tgt == target_key and orig in df.columns:
-            key_source_col = orig
+    # 1) 按位置查找或自动识别主键列
+    key_source_idx: int | None = None
+    for idx, col in enumerate(raw_cols):
+        if explicit_rename.get(col) == target_key:
+            key_source_idx = idx
             break
-    if key_source_col is None and target_key in df.columns:
-        key_source_col = target_key
+    if key_source_idx is None:
+        for idx, col in enumerate(raw_cols):
+            if col == target_key:
+                key_source_idx = idx
+                break
 
     key_detect_reason = "explicit"
-    if key_source_col is None and auto_detect:
+    explicit_source_indices = {idx for idx, col in enumerate(raw_cols) if col in explicit_rename}
+    if key_source_idx is None and auto_detect:
         if target_key.lower() == "ppid" or "id" in target_key.lower():
-            val_hit = detect_ppid_column(df, id_col=target_key, pattern=ppid_pattern, rename=effective_rename)
-            if val_hit:
-                key_source_col = val_hit
-                effective_rename[val_hit] = target_key
-                used_targets.add(target_key)
+            val_idx = _detect_ppid_by_position(df, pattern=ppid_pattern, skip_indices=explicit_source_indices)
+            if val_idx is not None:
+                key_source_idx = val_idx
+                if raw_cols[val_idx] != target_key:
+                    effective_rename[raw_cols[val_idx]] = target_key
                 key_detect_reason = f"auto_value_pattern({ppid_pattern})"
-        if key_source_col is None:
+        if key_source_idx is None:
             hdr_re = _EMAIL_HEADER_RE if "email" in target_key.lower() else _PPID_HEADER_RE
-            for col in df.columns:
-                if col in effective_rename:
+            for idx, col in enumerate(raw_cols):
+                if idx in explicit_source_indices:
                     continue
                 if hdr_re.search(col):
-                    key_source_col = col
-                    effective_rename[col] = target_key
-                    used_targets.add(target_key)
+                    key_source_idx = idx
+                    if col != target_key:
+                        effective_rename[col] = target_key
                     key_detect_reason = "auto_header_match"
                     break
 
-    auto_renamed_cols: dict[str, str] = {}
+    # 2) 动态自动识别常见人口列（两轮无冲突认领：先精确大小写匹配，再正则匹配）
+    auto_renamed_indices: dict[int, str] = {}
+    semantic_skipped_reason: dict[int, str] = {}
+    claimed_canonicals: dict[str, str] = {}  # canonical -> winning raw column name
+
+    # 记录已被显式 rename 或精确同名占用的目标名（区分原始精确同名与改名后目标）
+    for idx, col in enumerate(raw_cols):
+        if idx == key_source_idx:
+            claimed_canonicals[target_key.lower()] = col
+        elif col in explicit_rename:
+            claimed_canonicals[explicit_rename[col].lower()] = col
+
     if auto_detect:
-        occupied_targets = set(used_targets) | {c for c in df.columns if c not in effective_rename}
-        for col in df.columns:
-            if col == key_source_col or col in effective_rename:
+        # 2a) 第一轮：精确（大小写不敏感）命中标准名（如 "Curriculum" 优先赢得 "curriculum"，早于 "Major"）
+        for idx, col in enumerate(raw_cols):
+            if idx == key_source_idx or col in explicit_rename:
+                continue
+            if _PII_BLOCKLIST_RE.search(col):
+                continue
+            c_low = col.lower()
+            for canonical, _ in POP_AUTO_RENAME_PATTERNS:
+                if c_low == canonical.lower():
+                    if canonical.lower() in claimed_canonicals:
+                        semantic_skipped_reason[idx] = (
+                            f"标准名 {canonical!r} 已被列 {claimed_canonicals[canonical.lower()]!r} 占用，已保留原名避免重名冲突"
+                        )
+                    else:
+                        if col != canonical:
+                            effective_rename[col] = canonical
+                        auto_renamed_indices[idx] = canonical
+                        claimed_canonicals[canonical.lower()] = col
+                    break
+
+        # 2b) 第二轮：正则命中标准名（仅当该 canonical 尚未被任何列占用时认领）
+        occupied_final_names = {effective_rename.get(c, c).lower() for c in raw_cols} | set(claimed_canonicals.keys())
+        for idx, col in enumerate(raw_cols):
+            if idx == key_source_idx or col in explicit_rename or idx in auto_renamed_indices:
                 continue
             if _PII_BLOCKLIST_RE.search(col):
                 continue
             for canonical, pat in POP_AUTO_RENAME_PATTERNS:
-                if canonical in occupied_targets and col.lower() != canonical:
-                    continue
                 if re.search(pat, col):
-                    if col != canonical:
-                        effective_rename[col] = canonical
-                    auto_renamed_cols[col] = canonical
-                    occupied_targets.add(canonical)
-                    used_targets.add(canonical)
+                    if canonical.lower() in occupied_final_names:
+                        winner = claimed_canonicals.get(canonical.lower(), canonical)
+                        semantic_skipped_reason[idx] = (
+                            f"同样匹配 {canonical!r}，但 {canonical!r} 已由 {winner!r} 占用，已跳过自动改名以防重名冲突"
+                        )
+                    else:
+                        if col != canonical:
+                            effective_rename[col] = canonical
+                        auto_renamed_indices[idx] = canonical
+                        claimed_canonicals[canonical.lower()] = col
+                        occupied_final_names.add(canonical.lower())
                     break
 
+    # 计算每一列改名后的最终列名，检查是否存在重名（例如原始 Excel 有两个相同表头，或 POP_RENAME 映射冲突）
+    final_names_by_idx = [effective_rename.get(col, col) for col in raw_cols]
+    final_counts = Counter(final_names_by_idx)
+    dup_final_names = {name for name, cnt in final_counts.items() if cnt > 1}
+
+    # 3) 确定有效 POP_COLUMNS
     explicit_cols = list(dict.fromkeys(pop_columns or []))
-    renamed_cols_after = [effective_rename.get(c, c) for c in df.columns]
     if explicit_cols:
         effective_columns = explicit_cols
         auto_cols_mode = False
@@ -337,17 +409,17 @@ def auto_detect_population_schema(
         auto_cols_mode = True
         canonical_names = {c for c, _ in POP_AUTO_RENAME_PATTERNS}
         auto_picked = []
-        for c in renamed_cols_after:
-            if c == target_key or c in _AUXILIARY_CANONICAL_COLS:
+        for name in final_names_by_idx:
+            if name == target_key or name in _AUXILIARY_CANONICAL_COLS:
                 continue
-            if c in canonical_names and c not in auto_picked:
-                auto_picked.append(c)
-        will_have_school = ("school" in auto_picked) or (has_major_lookup and lookup_key in renamed_cols_after)
+            if name in canonical_names and name not in auto_picked:
+                auto_picked.append(name)
+        will_have_school = ("school" in auto_picked) or (has_major_lookup and lookup_key in final_names_by_idx)
         if will_have_school and "school" not in auto_picked:
             auto_picked.append("school")
         if lookup_key in auto_picked and will_have_school:
-            raw_lk_col = next((orig for orig in df.columns if effective_rename.get(orig, orig) == lookup_key), None)
-            if raw_lk_col is not None and int(df[raw_lk_col].dropna().nunique()) > 15:
+            lk_idx = next((i for i, nm in enumerate(final_names_by_idx) if nm == lookup_key), None)
+            if lk_idx is not None and int(df.iloc[:, lk_idx].dropna().nunique()) > 15:
                 auto_picked.remove(lookup_key)
         for d_name in (derived or {}).keys():
             if d_name != target_key and d_name not in auto_picked:
@@ -357,12 +429,24 @@ def auto_detect_population_schema(
         effective_columns = []
         auto_cols_mode = False
 
+    # 4) 生成 Column_Auto_Detect 逐列审计表（ERROR 置顶）
     audit_rows = []
-    for col in df.columns:
-        final_name = effective_rename.get(col, col)
+    for idx, col in enumerate(raw_cols):
+        series = df.iloc[:, idx]
+        final_name = final_names_by_idx[idx]
         is_pii = bool(_PII_BLOCKLIST_RE.search(col))
-        uniq_n = int(df[col].dropna().astype("string").str.strip().replace("", pd.NA).dropna().nunique())
-        if col == key_source_col:
+        uniq_n = int(series.dropna().astype("string").str.strip().replace("", pd.NA).dropna().nunique())
+        sev = 2
+        if final_name in dup_final_names:
+            role = "duplicate_collision"
+            included = final_name in effective_columns
+            flag = f"ERROR: DUPLICATE_POP_COLUMN ({final_name})"
+            suggestion = (
+                f"名册中有 {final_counts[final_name]} 列在改名后同为 {final_name!r}，会导致 pandas 报错（如 Grouper not 1-dimensional）。"
+                f"Step 1: 检查原始名册是否含重复表头；Step 2: 若是 POP_RENAME 冲突，在 src/0.setup/0_2population.py 仅保留 1 列映射到 {final_name!r}。"
+            )
+            sev = 0
+        elif idx == key_source_idx:
             role = "ppid_key"
             included = False
             flag = f"OK ({key_detect_reason})"
@@ -373,9 +457,9 @@ def auto_detect_population_schema(
             flag = "OK (PII skipped)"
             suggestion = "隐私列已自动忽略，不会并入分组分析。"
         elif final_name in effective_columns:
-            role = "auto_demo" if (auto_cols_mode or col in auto_renamed_cols) else "explicit_pop_col"
+            role = "auto_demo" if (auto_cols_mode or idx in auto_renamed_indices) else "explicit_pop_col"
             included = True
-            flag = "OK (auto-detected)" if (auto_cols_mode or col in auto_renamed_cols) else "OK (explicit)"
+            flag = "OK (auto-detected)" if (auto_cols_mode or idx in auto_renamed_indices) else "OK (explicit)"
             suggestion = ""
         elif final_name == lookup_key and has_major_lookup:
             role = "lookup_key_for_school"
@@ -387,24 +471,54 @@ def auto_detect_population_schema(
             included = False
             flag = "OK (auxiliary)"
             suggestion = "可用于 POP_DERIVED 构造派生分组。"
+        elif idx in semantic_skipped_reason:
+            role = "skipped_semantic_duplicate"
+            included = False
+            flag = "INFO: DUPLICATE_SEMANTIC_SKIPPED"
+            suggestion = (
+                f"{semantic_skipped_reason[idx]}。若你更希望使用 {col!r} 而不是已选列，"
+                f"请在 src/0.setup/0_2population.py 显式设置 POP_RENAME。"
+            )
+            sev = 1
         else:
             role = "ignored"
             included = False
             flag = "INFO: NOT_SELECTED"
             suggestion = f"未自动纳入分组；如需按 {col!r} 对比，请将其加入 0_2population.py 的 POP_RENAME 与 POP_COLUMNS。"
+            sev = 1
 
         audit_rows.append({
+            "col_index": idx + 1,
             "raw_column": col,
             "detected_role": role,
             "renamed_to": final_name,
             "included_in_pop_columns": included,
             "unique_n": uniq_n,
-            "sample_values": _sample_values(df[col]),
+            "sample_values": _sample_values(series),
             "flag": flag,
             "suggestion": suggestion,
+            "_sev": sev,
         })
 
-    return target_key, effective_rename, effective_columns, pd.DataFrame(audit_rows)
+    col_audit_df = (
+        pd.DataFrame(audit_rows)
+        .sort_values(["_sev", "col_index"], kind="stable")
+        .drop(columns="_sev")
+        .reset_index(drop=True)
+    )
+    return target_key, effective_rename, effective_columns, col_audit_df
+
+
+def _build_diag_df(rows: list[dict]) -> pd.DataFrame:
+    cols = ["check_item", "target", "metric_value", "flag", "suggestion"]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    return (
+        pd.DataFrame(rows)
+        .sort_values(["_sev", "check_item", "target"], kind="stable")
+        .drop(columns="_sev")
+        .reset_index(drop=True)
+    )
 
 
 def prepare_population_with_audit(
@@ -422,17 +536,42 @@ def prepare_population_with_audit(
     use_builtin_major_map=USE_BUILTIN_MAJOR_MAP,
     lookup_label=None,
 ):
+    """动态识别名册字段 + 3 层 major_to_school 映射 + 生成完整 4 页签前置诊断表。
+    注意：发生任何配置/重名/缺列错误时，不再半途崩溃丢失诊断表，而是把所有 ERROR 与 step-by-step suggestion
+    写入返回的 diag_df（并设 pop_df=None），由调用方先保存 data/2.1_1_0pop_prep.xlsx 再统一报错。
+    返回 (pop_df_or_None, effective_key, diag_df, col_audit_df, unmapped_majors_df, major_sources_df)。
+    """
     out = roster.copy()
-    out.columns = [str(c).strip() for c in out.columns]
+    raw_cols = [str(c).strip() for c in out.columns]
+    out.columns = raw_cols
     lookup_key = str(lookup_key or "curriculum").strip()
 
-    merged_lookup, major_sources_df = load_merged_major_lookup(
-        project_lookup_df=lookup,
-        project_lookup_label=lookup_label,
-        lookup_key=lookup_key,
-        use_builtin=use_builtin_major_map,
-    )
+    diag_rows: list[dict] = []
 
+    # 1) 加载并校验 3 层专业对照表
+    merged_lookup = None
+    major_sources_df = pd.DataFrame(columns=["priority", "layer", "location", "active", "mapping_count", "notes"])
+    try:
+        merged_lookup, major_sources_df = load_merged_major_lookup(
+            project_lookup_df=lookup,
+            project_lookup_label=lookup_label,
+            lookup_key=lookup_key,
+            use_builtin=use_builtin_major_map,
+        )
+    except Exception as exc:
+        diag_rows.append({
+            "check_item": "lookup_table_check",
+            "target": str(lookup_label or "LOOKUP_FILE"),
+            "metric_value": str(exc),
+            "flag": "ERROR: INVALID_LOOKUP_FILE",
+            "suggestion": (
+                f"Step 1: 打开对照表 {lookup_label or 'LOOKUP_FILE'} 确认包含 {lookup_key!r} 与 'school' 两列；"
+                "Step 2: 确认无多余空表头行后重跑 survey run --through 3。"
+            ),
+            "_sev": 0,
+        })
+
+    # 2) 动态识别主键、重命名与分析列（免疫重复表头）
     eff_key, eff_rename, eff_columns, col_audit_df = auto_detect_population_schema(
         out,
         pop_key=key,
@@ -446,20 +585,77 @@ def prepare_population_with_audit(
     )
 
     out = out.rename(columns=eff_rename)
+    col_counts = Counter(out.columns)
+    dup_cols = sorted(name for name, cnt in col_counts.items() if cnt > 1)
+    if dup_cols:
+        for dc in dup_cols:
+            sources = col_audit_df.loc[col_audit_df["renamed_to"] == dc, "raw_column"].tolist()
+            diag_rows.append({
+                "check_item": "duplicate_renamed_columns",
+                "target": dc,
+                "metric_value": f"{col_counts[dc]} columns mapped to {dc!r} (from {sources})",
+                "flag": "ERROR: DUPLICATE_POP_COLUMN",
+                "suggestion": (
+                    f"Step 1: 查看本工作簿 [Column_Auto_Detect] 页签置顶行，确认哪几列同时变成了 {dc!r}；"
+                    f"Step 2: 若原始名册本身有重复表头请先删去或改名多余列；若是 POP_RENAME 冲突，打开 src/0.setup/0_2population.py 仅保留 1 列映射到 {dc!r} 后重跑。"
+                ),
+                "_sev": 0,
+            })
+    else:
+        diag_rows.append({
+            "check_item": "duplicate_renamed_columns",
+            "target": "(all roster columns)",
+            "metric_value": f"{len(out.columns)} unique columns",
+            "flag": "OK",
+            "suggestion": "",
+            "_sev": 2,
+        })
+
+    # 3) 主键存在性检查
     if eff_key not in out.columns:
-        raise ValueError(
-            f"名册中找不到主键 POP_KEY={eff_key!r}；请在 src/0.setup/0_2population.py 核对 POP_KEY 与 POP_RENAME"
-            f"（当前名册列：{list(out.columns)}）。"
-        )
+        near = get_close_matches(str(eff_key), list(out.columns), n=3, cutoff=0.35)
+        diag_rows.append({
+            "check_item": "pop_key_check",
+            "target": str(eff_key),
+            "metric_value": f"missing (available: {list(out.columns)[:8]})",
+            "flag": "ERROR: MISSING_POP_KEY",
+            "suggestion": (
+                f"Step 1: 打开 [Column_Auto_Detect] 页签查看名册真实列名（相近列：{near or list(out.columns)[:4]}）；"
+                f"Step 2: 在 src/0.setup/0_2population.py 的 POP_RENAME 中把主键列映射为 {eff_key!r}（如 {{'Student ID': {eff_key!r}}}），或修改 POP_KEY 后重跑。"
+            ),
+            "_sev": 0,
+        })
+    else:
+        diag_rows.append({
+            "check_item": "pop_key_check",
+            "target": str(eff_key),
+            "metric_value": "found",
+            "flag": "OK",
+            "suggestion": "",
+            "_sev": 2,
+        })
 
     cols = list(dict.fromkeys(eff_columns or []))
     if eff_key in cols:
-        raise ValueError(
-            f"POP_COLUMNS 不应包含主键 {eff_key!r}（主键仅用于合并，不应转为 demo_{eff_key} 分组）；"
-            "请从 src/0.setup/0_2population.py 的 POP_COLUMNS 中移除该字段。"
-        )
+        diag_rows.append({
+            "check_item": "pop_columns_check",
+            "target": str(eff_key),
+            "metric_value": f"POP_KEY {eff_key!r} found inside POP_COLUMNS",
+            "flag": "ERROR: POP_KEY_IN_POP_COLUMNS",
+            "suggestion": (
+                f"Step 1: 打开 src/0.setup/0_2population.py；"
+                f"Step 2: 从 POP_COLUMNS 中移除主键 {eff_key!r}（主键仅用于合并，不应生成 demo_{eff_key} 分组）后重跑。"
+            ),
+            "_sev": 0,
+        })
 
-    unmapped_rows = []
+    unmapped_rows: list[dict] = []
+    has_blocking_err = any(r["flag"].startswith("ERROR:") for r in diag_rows)
+    if has_blocking_err:
+        unmapped_df = pd.DataFrame(columns=[lookup_key, "guessed_school", "confidence", "match_basis", "student_count", "action"])
+        return None, eff_key, _build_diag_df(diag_rows), col_audit_df, unmapped_df, major_sources_df
+
+    # 4) 专业 -> 学院映射（此时已保证 out.columns 唯一，绝不会出现 Grouper not 1-dimensional）
     if merged_lookup is not None and not merged_lookup.empty and lookup_key in out.columns:
         lk = merged_lookup.copy()
         out["_lookup_join_key"] = email_keys(out[lookup_key], local_part=False)
@@ -507,8 +703,31 @@ def prepare_population_with_audit(
                     "action": "核对 guessed_school 后，直接复制前两列粘贴到 local_overrides/major_to_school.xlsx（或 helperfunction/0.setup/major_to_school.csv）并重跑。",
                 })
 
+        cov_rate = (mapped_curr_rows / total_curr_rows) if total_curr_rows else 1.0
+        if unmapped_rows:
+            diag_rows.append({
+                "check_item": "major_school_coverage",
+                "target": lookup_key,
+                "metric_value": f"{mapped_curr_rows}/{total_curr_rows} students ({cov_rate:.1%}), {len(unmapped_rows)} unmapped majors",
+                "flag": "WARN: UNMAPPED_MAJORS",
+                "suggestion": (
+                    "Step 1: 切到本工作簿 [Unmapped_Majors] 页签，核对 guessed_school 列；"
+                    "Step 2: 复制前两列（curriculum, guessed_school）粘贴到仓库 local_overrides/major_to_school.xlsx（或 helperfunction/0.setup/major_to_school.csv）保存；"
+                    "Step 3: 重跑 survey run --through 3 直至覆盖率 100%。"
+                ),
+                "_sev": 1,
+            })
+        else:
+            diag_rows.append({
+                "check_item": "major_school_coverage",
+                "target": lookup_key,
+                "metric_value": f"{mapped_curr_rows}/{total_curr_rows} students (100.0%)",
+                "flag": "OK",
+                "suggestion": "",
+                "_sev": 2,
+            })
+
         if not major_sources_df.empty:
-            cov_rate = (mapped_curr_rows / total_curr_rows) if total_curr_rows else 1.0
             major_sources_df = pd.concat(
                 [
                     major_sources_df,
@@ -525,25 +744,76 @@ def prepare_population_with_audit(
             )
         out = out.drop(columns=["_lookup_join_key"])
     elif lookup is not None and lookup_key not in out.columns:
-        raise ValueError(
-            f"名册中找不到对照键 LOOKUP_KEY={lookup_key!r}；请检查 POP_RENAME 与 LOOKUP_KEY。"
-        )
+        near = get_close_matches(lookup_key, list(out.columns), n=3, cutoff=0.35)
+        diag_rows.append({
+            "check_item": "lookup_table_check",
+            "target": lookup_key,
+            "metric_value": f"missing LOOKUP_KEY {lookup_key!r} in roster",
+            "flag": "ERROR: MISSING_LOOKUP_KEY",
+            "suggestion": (
+                f"Step 1: 打开 [Column_Auto_Detect] 核对名册专业列（相近列：{near or list(out.columns)[:5]}）；"
+                f"Step 2: 在 src/0.setup/0_2population.py 的 POP_RENAME 中将其改名为 {lookup_key!r}，或修改 LOOKUP_KEY 后重跑。"
+            ),
+            "_sev": 0,
+        })
 
     unmapped_majors_df = pd.DataFrame(
         unmapped_rows,
         columns=[lookup_key, "guessed_school", "confidence", "match_basis", "student_count", "action"],
     )
 
+    # 5) 执行 POP_DERIVED
     for name, transform in (derived or {}).items():
-        out[name] = transform(out)
+        try:
+            out[name] = transform(out)
+        except Exception as exc:
+            diag_rows.append({
+                "check_item": "pop_derived_check",
+                "target": str(name),
+                "metric_value": str(exc),
+                "flag": "ERROR: POP_DERIVED_FAILED",
+                "suggestion": f"Step 1: 检查 src/0.setup/0_2population.py 中 POP_DERIVED[{name!r}] 引用的列名是否存在于 [Column_Auto_Detect] 的 renamed_to 列。",
+                "_sev": 0,
+            })
 
+    # 6) 校验 POP_COLUMNS
     missing_cols = [c for c in cols if c not in out.columns]
     if missing_cols:
-        raise ValueError(
-            f"名册中找不到 POP_COLUMNS 指定的列：{missing_cols}；"
-            f"请检查 src/0.setup/0_2population.py 的 POP_RENAME / LOOKUP_FILE / POP_DERIVED"
-            f"（可用列：{list(out.columns)}）。"
-        )
+        for mc in missing_cols:
+            near = get_close_matches(str(mc), list(out.columns), n=3, cutoff=0.4)
+            diag_rows.append({
+                "check_item": "pop_columns_check",
+                "target": str(mc),
+                "metric_value": f"missing column (closest: {near})",
+                "flag": "ERROR: MISSING_POP_COLUMN",
+                "suggestion": (
+                    f"Step 1: 查看 [Column_Auto_Detect] 的 renamed_to 列（相近列：{near or list(out.columns)[:6]}）；"
+                    f"Step 2: 打开 src/0.setup/0_2population.py，修正 POP_COLUMNS 中的 {mc!r} 或补齐 POP_RENAME / LOOKUP_FILE / POP_DERIVED 后重跑。"
+                ),
+                "_sev": 0,
+            })
+    elif not cols:
+        diag_rows.append({
+            "check_item": "pop_columns_check",
+            "target": "(POP_COLUMNS)",
+            "metric_value": "0 analysis columns selected",
+            "flag": "WARN: EMPTY_POP_COLUMNS",
+            "suggestion": "Step 1: 查看 [Column_Auto_Detect] 页签选择要对比的人口列；Step 2: 填入 src/0.setup/0_2population.py 的 POP_RENAME 与 POP_COLUMNS。",
+            "_sev": 1,
+        })
+    else:
+        diag_rows.append({
+            "check_item": "pop_columns_check",
+            "target": ", ".join(cols),
+            "metric_value": f"{len(cols)} analysis columns ready",
+            "flag": "OK",
+            "suggestion": "",
+            "_sev": 2,
+        })
+
+    diag_df = _build_diag_df(diag_rows)
+    if diag_df["flag"].str.startswith("ERROR:").any():
+        return None, eff_key, diag_df, col_audit_df, unmapped_majors_df, major_sources_df
 
     out = out.loc[:, [eff_key, *cols]].copy()
     replacements = replacements or {}
@@ -553,7 +823,7 @@ def prepare_population_with_audit(
         if rules:
             out[col] = out[col].replace(rules)
     pop_df = out.rename(columns={c: "demo_" + c for c in cols})
-    return pop_df, eff_key, col_audit_df, unmapped_majors_df, major_sources_df
+    return pop_df, eff_key, diag_df, col_audit_df, unmapped_majors_df, major_sources_df
 
 
 def prepare_population(
@@ -571,7 +841,7 @@ def prepare_population(
     use_builtin_major_map=USE_BUILTIN_MAJOR_MAP,
 ):
     """先自动识别或按显式规则改名，再按 3 层 major_to_school 对照表映射 school（如存在 curriculum 列）。"""
-    pop_df, _, _, _, _ = prepare_population_with_audit(
+    pop_df, _, diag_df, _, _, _ = prepare_population_with_audit(
         roster=roster,
         key=key,
         columns=columns,
@@ -585,6 +855,13 @@ def prepare_population(
         ppid_pattern=ppid_pattern,
         use_builtin_major_map=use_builtin_major_map,
     )
+    if pop_df is None:
+        errs = diag_df.loc[diag_df["flag"].str.startswith("ERROR:")]
+        first = errs.iloc[0]
+        raise ValueError(
+            f"名册准备存在 {len(errs)} 处错误（首个：[{first['flag']}] {first['target']} — {first['metric_value']}）；"
+            f"请打开 data/2.1_1_0pop_prep.xlsx 查看置顶 ERROR 行与修复步骤。建议：{first['suggestion']}"
+        )
     return pop_df
 
 
@@ -616,7 +893,7 @@ def discover_auto_pop_file(
     if len(candidates) > 1:
         raise ValueError(
             f"POP_FILE='auto' 在 data/ 下检测到多个疑似名册文件：{candidates}；"
-            "请在 src/0.setup/0_2population.py 明确填写 POP_FILE 文件名（或设 None 跳过）。"
+            "请打开 data/2.1_1_0pop_prep.xlsx 查看 suggestion，并在 src/0.setup/0_2population.py 明确填写 POP_FILE 文件名（或设 None 跳过）。"
         )
     return None
 
@@ -638,20 +915,40 @@ def _save_multi_sheet_excel(path: Path, sheets: dict[str, pd.DataFrame]) -> None
 
 
 def run_prepare_population(p):
-    """由项目 src/2.add_var/2.1_1pop_gp.py 调用。p 为本次项目状态。"""
+    """由项目 src/2.add_var/2.1_1pop_gp.py 调用。p 为本次项目状态。
+    无论成功还是报错，均先写出 4 页签诊断表 data/2.1_1_0pop_prep.xlsx（Pop_Diagnostics + Column_Auto_Detect + Unmapped_Majors + Active_Major_Sources），
+    确保遇到任何问题都能直接打开该 Excel 按 flag 与 step-by-step suggestion 排查。
+    """
+    prep_path = p.PROJECT / "data" / "2.1_1_0pop_prep.xlsx"
     pop_file = getattr(p, "POP_FILE", None)
     auto_discovered_pop = False
     if isinstance(pop_file, str) and pop_file.strip().lower() == "auto":
-        pop_file = discover_auto_pop_file(
-            p.PROJECT,
-            raw_file=getattr(p, "RAW_FILE", None),
-            exclude_files=(
-                getattr(p, "HISTORY_FILE", None),
-                getattr(p, "QA_MAP_FILE", None),
-                getattr(p, "RECODE_MAP_FILE", None),
-                getattr(p, "LOOKUP_FILE", None),
-            ),
-        )
+        try:
+            pop_file = discover_auto_pop_file(
+                p.PROJECT,
+                raw_file=getattr(p, "RAW_FILE", None),
+                exclude_files=(
+                    getattr(p, "HISTORY_FILE", None),
+                    getattr(p, "QA_MAP_FILE", None),
+                    getattr(p, "RECODE_MAP_FILE", None),
+                    getattr(p, "LOOKUP_FILE", None),
+                ),
+            )
+        except ValueError as exc:
+            err_df = _build_diag_df([{
+                "check_item": "pop_file_discovery",
+                "target": "POP_FILE='auto'",
+                "metric_value": str(exc),
+                "flag": "ERROR: MULTIPLE_AUTO_POP_FILES",
+                "suggestion": (
+                    "Step 1: 检查项目 data/ 目录下有哪些名册文件；"
+                    "Step 2: 打开 src/0.setup/0_2population.py 将 POP_FILE 设为明确文件名（如 POP_FILE = 'population_2026.xlsx'）或移走多余旧文件后重跑。"
+                ),
+                "_sev": 0,
+            }])
+            _save_multi_sheet_excel(prep_path, {"Pop_Diagnostics": err_df})
+            print(" [名册自动发现冲突 -> 详见 data/2.1_1_0pop_prep.xlsx]", end="", flush=True)
+            raise
         p.POP_FILE = pop_file
         auto_discovered_pop = bool(pop_file)
     if not pop_file:
@@ -663,7 +960,7 @@ def run_prepare_population(p):
     use_builtin_major = getattr(p, "USE_BUILTIN_MAJOR_MAP", USE_BUILTIN_MAJOR_MAP)
     ppid_pattern = getattr(p, "PPID_VALUE_PATTERN", PPID_VALUE_PATTERN)
 
-    pop_df, eff_key, col_audit_df, unmapped_df, sources_df = prepare_population_with_audit(
+    pop_df, eff_key, diag_df, col_audit_df, unmapped_df, sources_df = prepare_population_with_audit(
         roster=p.read(pop_file),
         key=getattr(p, "POP_KEY", "ppid"),
         columns=getattr(p, "POP_COLUMNS", []),
@@ -679,18 +976,30 @@ def run_prepare_population(p):
         lookup_label=lookup_file,
     )
 
-    p.POP_KEY = eff_key
-    prep_path = p.PROJECT / "data" / "2.1_1_0pop_prep.xlsx"
+    # 无论是否报错，先保存 4 页签前置诊断表 data/2.1_1_0pop_prep.xlsx！
     _save_multi_sheet_excel(
         prep_path,
         {
+            "Pop_Diagnostics": diag_df,
             "Column_Auto_Detect": col_audit_df,
             "Unmapped_Majors": unmapped_df,
             "Active_Major_Sources": sources_df,
         },
     )
+    p.pop_diag = diag_df
     p.pop_prep = col_audit_df
     p.unmapped_majors = unmapped_df
+
+    errs = diag_df.loc[diag_df["flag"].str.startswith("ERROR:")]
+    if pop_df is None or not errs.empty:
+        first = errs.iloc[0]
+        print(f" [发现 {len(errs)} 处名册配置/重名错误 -> 详见 data/2.1_1_0pop_prep.xlsx]", end="", flush=True)
+        raise ValueError(
+            f"名册准备发现 {len(errs)} 处错误（首个：[{first['flag']}] {first['target']} — {first['metric_value']}）；"
+            f"请打开 data/2.1_1_0pop_prep.xlsx 查看置顶 ERROR 行与 step-by-step suggestion。"
+        )
+
+    p.POP_KEY = eff_key
     p.pop = p.record("2.1_1pop_gp.csv", pop_df)
 
     demo_cols = [c.removeprefix("demo_") for c in pop_df.columns if c.startswith("demo_")]

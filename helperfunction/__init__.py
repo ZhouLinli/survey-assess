@@ -303,6 +303,10 @@ _MODULES['discover_auto_pop_file'] = '2.add_var/2.1_1pop_gp.py'
 _MODULES['suggest_crosstab_groups'] = '2.add_var/2.3crosstab_gp.py'
 _MODULES['discover_auto_history_file'] = '4.add_pct/4.1_1prep_history.py'
 
+# 4.1_1 & 7.1 前置诊断函数
+_MODULES['diagnose_history_prep'] = '4.add_pct/4.1_1prep_history.py'
+_MODULES['diagnose_group_comparison'] = '7.tableau/7.1_1sigtest.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

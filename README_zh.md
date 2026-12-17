@@ -272,11 +272,13 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
 | **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | 记录定性/定量分流依据（`decision`、`reason`、`unique_n`、`unique_ratio`）；所有含 `Please specify` / `Write In` / `::` 的选项与自由文本自动归入 `1.2qual.csv`（如需保留定量可加 `QUANT_COLUMNS`），同时保护普通勾选列与数值题。 |
 | **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 三页签重编码全透明审计（`Column_Recode_Audit` 含 `dropped_to_na_n` 自动移出分母计数 + `Active_Rule_Sources` + `Active_Rules_Detail`）；置顶标出**半残二元重编码**（`ERROR: PARTIAL_BINARY_RECODE`）与**疑似未合并量表**（`WARN: UNCOLLAPSED_SCALE`），并导出 `data/1.3_0ai_recode_prompt.txt`。 |
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` 之前 | 展示 `old_name` → `after_exact_rename` → `new_name` 与 `sample_values`；标出重名题干（如多个 `Other`）或空列名，直接给出 `QUAL_COLUMNS` / `COLUMN_RENAME` 修复代码。 |
-| **`2.1_1_0pop_prep.xlsx`** | `2.1_1pop_gp` | 三页签动态名册审计（`Column_Auto_Detect` 自动识别 `ppid` 与人口列并跳过 PII + **`Unmapped_Majors` 列出未覆盖专业及猜测学院，复制前两列粘贴到 `major_to_school` 持续完善** + `Active_Major_Sources` 覆盖率）。 |
+| **`2.1_1_0pop_prep.xlsx`** | `2.1_1pop_gp`（报错前必写） | 四页签动态名册诊断（**`Pop_Diagnostics`** 置顶标出重名列 `DUPLICATE_POP_COLUMN`、多候选名册 `MULTIPLE_AUTO_POP_FILES`、缺主键/列及对照表异常与 step-by-step 修复步骤 + `Column_Auto_Detect` 自动识别与 PII 跳过 + **`Unmapped_Majors`** 列出未覆盖专业与猜测学院 + `Active_Major_Sources` 覆盖率）。 |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` 之前 | 检查名册重名字段、主键重复、缺失合并键、Excel 浮点 `.0`/空白清理计数、纯数字前导零错位（`LEADING_ZERO_MISMATCH`）、`EMAIL_KEY` 误开及匹配率/未匹配样例（配置 `POP_FILE` 时自动运行）。 |
-| **`2.3_0crosstab_gp_prep.xlsx`** | `2.3crosstab_gp` | 自动扫描问卷内人口/场景切面题（排除态度量表、数值题与名册已覆盖的 `demo_*` 列），并在终端打印可直接复制的 `GROUP_COLUMNS` / `SKIP_QUESTIONS` 建议（也支持 `GROUP_COLUMNS = "auto"`）。 |
+| **`2.3_0crosstab_gp_prep.xlsx`** | `2.3crosstab_gp`（报错前必写） | 置顶拦截 `GROUP_COLUMNS` 拼写缺失/重名冲突并给出模糊推荐；同时自动扫描问卷内人口/场景切面题（自动排除态度量表、数值题与名册已覆盖的 `demo_*` 列），在终端打印可复制的 `GROUP_COLUMNS` / `SKIP_QUESTIONS` 建议（支持 `"auto"`）。 |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` 之前 | 检查 `MULTI`/`NUMERIC` 拼写错误（模糊推荐 `1.5clear_q.csv` 中最相近列名）、数值列非法文本、`ID` 空值及重复提交去重提示。 |
+| **`4.1_1_0history_prep.xlsx`** | `4.1_1prep_history`（报错前必写） | 置顶检查 `HISTORY_FILE = "auto"` 多候选冲突、历史源表格式/缺列（`long`/`item`/`wide`）、重复 `(year, history_qa)`、非数字或越界百分比及历史表混入本年 `YEAR`，逐项给出 step-by-step 修复指引。 |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history` 之前 | 置顶标出本年漏重编码（`RECODE_MISMATCH_WITH_HISTORY`）、未匹配历史题答（`UNMATCHED_HISTORY_QA`）、映射拼写错误（`INVALID_MAPPED_CURRENT_QA`）及同年份多对一冲突（`DUPLICATE_TARGET_SAME_YEAR`）。 |
+| **`7.1_0group_compare_prep.xlsx`** | `7.1_1sigtest` 之前 | 检查 `TEST_GROUPS` / `PRACTICAL_GROUPS` / `INCLUDE_GROUPS` 是否存在未命中拼写（模糊推荐可用分组名），并汇总各分组最终显示名与掩码前后有效亚组数（解释 `Not tested` / `Not compared` 原因）。 |
 
 > **隐私与剔除列最佳实践**：多余系统 ID（`Response ID`）、直接个资列（`First Name`、`Last Name`，以及未配名册 `POP_FILE` 时的 `Email`）和平台元数据会在 Step 1.1 直接剔除，**不会**写入 `1.2qual.csv`（仅存放开放题评论），也不会另存个资副本。
 
@@ -329,7 +331,8 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    survey run --through 3
    ```
 4. **打开两张前置诊断表核查识别与匹配质量（零 `ERROR` 再往下跑）**：
-   - **`data/2.1_1_0pop_prep.xlsx`（动态识别 + `major_to_school` 持续完善闭环）**：
+   - **`data/2.1_1_0pop_prep.xlsx`（四页签前置诊断 + 动态识别 + `major_to_school` 闭环，报错前必写）**：
+     - **`Pop_Diagnostics`**：置顶列出所有 `ERROR` / `WARN`（如重名列 `DUPLICATE_POP_COLUMN`、多候选名册、缺 `POP_KEY` 等）与 step-by-step 修复指引；全部 `OK` 再往下跑。
      - **`Column_Auto_Detect`**：确认 `ppid_key`、`auto_demo` 列识别准确，且 `First Name` / `Email` 等已标 `skipped_pii`。
      - **`Unmapped_Majors`（免手写，直接复制粘贴）**：所有尚未被 3 层专业→学院对照表覆盖的专业按学生人数降序列出，前两列为 **`curriculum` | `guessed_school`**（自动优先学习你已有字典中的本机构学院命名如 `School of Business`，再回退至通用学科规则）。核对后**直接复制前两列**粘贴到：
        - **机构私有持久化（推荐，gitignored、本机所有项目自动复用）**：仓库根目录 **`local_overrides/major_to_school.xlsx`**（两列：`curriculum`、`school`）；

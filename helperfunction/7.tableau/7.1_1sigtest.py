@@ -124,10 +124,159 @@ def test_groups(table, group_sections, use_fisher_fallback=USE_FISHER_FALLBACK):
     return out
 
 
+def diagnose_group_comparison(
+    table,
+    test_groups=(),
+    practical_groups=(),
+    include_groups=(),
+    group_labels=None,
+    use_default_labels=True,
+):
+    """第 7.1 步前置诊断表：核查 TEST_GROUPS / PRACTICAL_GROUPS / INCLUDE_GROUPS / GROUP_LABELS 配置是否全部命中，
+    并汇总每个分组的未屏蔽亚组数、掩码亚组数与最终展示名，导出 data/7.1_0group_compare_prep.xlsx。
+    """
+    from difflib import get_close_matches
+    from helperfunction import DEFAULT_GROUP_LABELS
+
+    rows = []
+    available_secs = [str(v) for v in table.group_sec.dropna().unique().tolist()]
+    avail_by_norm = {_norm_group_sec(v): v for v in available_secs}
+    non_base_norms = {k for k in avail_by_norm if k not in {"", "overall", "year"}}
+
+    def _resolve_targets(cfg, label_name):
+        if isinstance(cfg, str):
+            if cfg.strip().lower() == "auto":
+                return set(non_base_norms), []
+            items = [cfg] if cfg.strip() else []
+        else:
+            items = [str(x) for x in (cfg or ()) if x is not None and str(x).strip()]
+        norms = set()
+        unmatched = []
+        for item in items:
+            nk = _norm_group_sec(item)
+            if nk in avail_by_norm:
+                norms.add(nk)
+            else:
+                unmatched.append((label_name, item))
+        return norms, unmatched
+
+    test_norms, bad_test = _resolve_targets(test_groups, "TEST_GROUPS")
+    prac_norms, bad_prac = _resolve_targets(practical_groups, "PRACTICAL_GROUPS")
+    inc_norms, bad_inc = _resolve_targets(include_groups, "INCLUDE_GROUPS")
+
+    base_labels = dict(DEFAULT_GROUP_LABELS) if use_default_labels else {}
+    merged_labels = {**base_labels, **(group_labels or {})}
+    label_norm_map = {_norm_group_sec(k): v for k, v in merged_labels.items()}
+
+    # 1) 标出配置中拼写错误/未命中的分组名
+    for cfg_name, bad_val in [*bad_test, *bad_prac, *bad_inc]:
+        near = get_close_matches(str(bad_val), available_secs, n=3, cutoff=0.35)
+        rows.append({
+            "group_sec": str(bad_val),
+            "display_label": "",
+            "total_subgroups": 0,
+            "unmasked_subgroups": 0,
+            "masked_subgroups": 0,
+            "in_test_groups": cfg_name == "TEST_GROUPS",
+            "in_practical_groups": cfg_name == "PRACTICAL_GROUPS",
+            "flag": f"WARN: UNMATCHED_{cfg_name}",
+            "suggestion": (
+                f"Step 1: 核对本表下方可用 group_sec 列表（最相近分组：{near or available_secs}）；"
+                f"Step 2: 打开 src/0.setup/0_7tableau.py 更正 {cfg_name} 中的 {bad_val!r}（或改为 'auto'）后重跑 survey run --through 7。"
+            ),
+            "_sev": 0,
+        })
+
+    # 2) 逐个可用分组汇报亚组数、掩码情况与检验就绪状态
+    unmasked_col = (
+        table.percent_txt.astype("string").ne("masked").fillna(True)
+        if "percent_txt" in table.columns
+        else pd.Series(True, index=table.index)
+    )
+    for sec in available_secs:
+        nk = _norm_group_sec(sec)
+        sub = table.loc[table.group_sec.astype(str).eq(sec)]
+        total_g = int(sub["group_detail"].dropna().nunique())
+        unmasked_g = int(sub.loc[unmasked_col.loc[sub.index], "group_detail"].dropna().nunique())
+        masked_g = max(0, total_g - unmasked_g)
+        disp = merged_labels.get(sec, label_norm_map.get(nk, sec))
+        in_test = nk in test_norms
+        in_prac = nk in prac_norms
+
+        if nk in {"overall", "year"}:
+            flag = "OK (base group)"
+            suggestion = ""
+            sev = 3
+        elif (in_test or in_prac) and unmasked_g < 2:
+            flag = "INFO: INSUFFICIENT_UNMASKED_SUBGROUPS"
+            suggestion = (
+                f"该分组未屏蔽亚组仅 {unmasked_g} 个（被 MASK_N 屏蔽 {masked_g} 个），需 >=2 个未屏蔽亚组才执行统计/实际差异检验，"
+                "故在 7.1tableau.xlsx 显示 Not tested / Not compared。"
+            )
+            sev = 1
+        elif not in_test and not in_prac:
+            flag = "INFO: NOT_IN_TEST_OR_PRACTICAL"
+            suggestion = (
+                f"该分组未开启显著性或实际差异检验；如需对比，请在 src/0.setup/0_7tableau.py 将 {sec!r} 加入 TEST_GROUPS / PRACTICAL_GROUPS（或设为 'auto'）。"
+            )
+            sev = 2
+        else:
+            flag = "OK (ready)"
+            suggestion = ""
+            sev = 3
+
+        rows.append({
+            "group_sec": sec,
+            "display_label": disp,
+            "total_subgroups": total_g,
+            "unmasked_subgroups": unmasked_g,
+            "masked_subgroups": masked_g,
+            "in_test_groups": in_test,
+            "in_practical_groups": in_prac,
+            "flag": flag,
+            "suggestion": suggestion,
+            "_sev": sev,
+        })
+
+    cols = [
+        "group_sec",
+        "display_label",
+        "total_subgroups",
+        "unmasked_subgroups",
+        "masked_subgroups",
+        "in_test_groups",
+        "in_practical_groups",
+        "flag",
+        "suggestion",
+    ]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    return (
+        pd.DataFrame(rows)
+        .sort_values(["_sev", "group_sec"], kind="stable")
+        .drop(columns="_sev")
+        .reset_index(drop=True)
+    )
+
+
 def run_test_groups(p):
     """由项目 src/7.tableau/7.1_1sigtest.py 调用。p 为本次项目状态。
-    下列调用使用项目设置，并按所示文件名保存中间表或更新 p，返回 None。
-    各算法参数、注意事项和原始文件见本模块的 test_groups 说明。
+    先导出前置诊断表 data/7.1_0group_compare_prep.xlsx（检查 TEST_GROUPS/PRACTICAL_GROUPS/GROUP_LABELS 命中情况与有效亚组数），再执行检验。
     """
+    from helperfunction import USE_DEFAULT_GROUP_LABELS
+
+    diag = diagnose_group_comparison(
+        p.table,
+        test_groups=getattr(p, "TEST_GROUPS", ()),
+        practical_groups=getattr(p, "PRACTICAL_GROUPS", ()),
+        include_groups=getattr(p, "INCLUDE_GROUPS", ()),
+        group_labels=getattr(p, "GROUP_LABELS", None),
+        use_default_labels=getattr(p, "USE_DEFAULT_GROUP_LABELS", USE_DEFAULT_GROUP_LABELS),
+    )
+    p.group_compare_prep = p.record("7.1_0group_compare_prep.xlsx", diag)
+    n_warn = int(diag["flag"].str.startswith("WARN:").sum()) if not diag.empty else 0
+    if n_warn:
+        print(f" [发现 {n_warn} 处分组检验配置未命中 -> 详见 data/7.1_0group_compare_prep.xlsx]", end="", flush=True)
+
     use_fisher = getattr(p, "USE_FISHER_FALLBACK", USE_FISHER_FALLBACK)
     p.table = p.record("7.1_1sigtest.xlsx", test_groups(p.table, p.TEST_GROUPS, use_fisher))

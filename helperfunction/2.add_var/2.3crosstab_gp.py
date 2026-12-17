@@ -84,6 +84,47 @@ def suggest_crosstab_groups(
             existing_demo_map[_norm_demo_name(c)] = str(c)
 
     rows = []
+
+    # 先校验显式配置的 GROUP_COLUMNS 是否存在或与已有 demo_ 冲突（置顶标为 ERROR，确保报错前已写入 2.3_0crosstab_gp_prep.xlsx）
+    col_list = [str(c) for c in df.columns]
+    col_set = set(col_list)
+    for cfg_col in configured or ():
+        cfg_s = str(cfg_col)
+        if cfg_s not in col_set:
+            near = get_close_matches(cfg_s, [c for c in col_list if not c.startswith("demo_")], n=3, cutoff=0.45)
+            rows.append({
+                "column": cfg_s,
+                "suggested_group_type": "configured_error",
+                "confidence": "error",
+                "n_subgroups": 0,
+                "valid_subgroups_ge_mask_n": 0,
+                "sample_counts": "",
+                "covered_by_roster": "",
+                "recommended_for_auto": False,
+                "flag": "ERROR: MISSING_GROUP_COLUMN",
+                "suggestion": (
+                    f"Step 1: 打开 data/1.5clear_q.csv 核对清理后的准确列名（最相近列：{near or col_list[:5]}）；"
+                    f"Step 2: 打开 src/0.setup/0_2population.py 修改 GROUP_COLUMNS 中的 {cfg_s!r} 后重跑。"
+                ),
+                "_sev": -1,
+            })
+        elif f"demo_{cfg_s}" in col_set:
+            rows.append({
+                "column": cfg_s,
+                "suggested_group_type": "configured_error",
+                "confidence": "error",
+                "n_subgroups": 0,
+                "valid_subgroups_ge_mask_n": 0,
+                "sample_counts": "",
+                "covered_by_roster": f"demo_{cfg_s}",
+                "recommended_for_auto": False,
+                "flag": "ERROR: DUPLICATE_DEMO_COLUMN",
+                "suggestion": (
+                    f"Step 1: 名册已存在 demo_{cfg_s}；Step 2: 打开 src/0.setup/0_2population.py 从 GROUP_COLUMNS 中移除 {cfg_s!r} 后重跑。"
+                ),
+                "_sev": -1,
+            })
+
     for col in df.columns:
         col_s = str(col)
         if col_s.startswith("demo_") or col_s in excluded_meta:
@@ -256,7 +297,8 @@ def crosstab_gp(df, columns):
             near = get_close_matches(str(column), list(out.columns), n=3, cutoff=0.45)
             hint = f"最相近列名：{near}" if near else "请核对 data/1.5clear_q.csv 表头"
             raise ValueError(
-                f"GROUP_COLUMNS 中的列 {column!r} 不存在；请检查 src/0.setup/0_2population.py 的 GROUP_COLUMNS（需填 Step 1.5 清理后的列名）。{hint}"
+                f"GROUP_COLUMNS 中的列 {column!r} 不存在；请打开 data/2.3_0crosstab_gp_prep.xlsx 查看置顶 ERROR 与 suggestion，"
+                f"并在 src/0.setup/0_2population.py 更正 GROUP_COLUMNS（需填 Step 1.5 清理后的列名）。{hint}"
             )
         target = "demo_" + column
         if target in out:
@@ -277,7 +319,7 @@ def run_crosstab_gp(p):
     min_n = getattr(p, "MASK_N", MASK_N)
 
     prep_df = None
-    if auto_suggest or is_auto_mode:
+    if auto_suggest or is_auto_mode or explicit_cols:
         prep_df = suggest_crosstab_groups(
             p.df,
             id_col=getattr(p, "ID", "ppid"),
