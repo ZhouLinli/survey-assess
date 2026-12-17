@@ -73,3 +73,10 @@ DEFAULT_POP_VALUES = {
         'R': 'Resident',
     },
 }
+
+# Append-only institutional major_to_school automation & two-tier program_group support
+STRICT_INSTITUTIONAL_SCHOOLS = "auto"   # "auto" (strict when institutional map has >=10 rows or >=3 schools) | True | False
+AUTO_APPEND_MAJOR_MAP = True            # Append-only: auto-adds unmapped curricula to local_overrides/major_to_school.xlsx as "Needs Review" (never overwrites existing rows)
+AUTO_APPEND_USE_GUESSED_IMMEDIATELY = True  # Use constrained guessed school/program_group immediately on the same run (except Unknown)
+INCLUDE_PROGRAM_GROUP = True            # Automatically create demo_program_group alongside demo_school when lookup contains program_group
+PROGRAM_GROUP_MIN_N = 10                # Small-cell rollup threshold for demo_program_group (<10 collapses to "{school} - Other"); set None/0 to disable

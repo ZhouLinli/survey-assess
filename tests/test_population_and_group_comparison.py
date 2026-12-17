@@ -841,7 +841,10 @@ def test_history_prep_crosstab_error_prep_and_group_compare_prep(tmp_path: Path)
     assert (g_diag["flag"] == "INFO: INSUFFICIENT_UNMASKED_SUBGROUPS").any()
 
 
-def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: Path, capsys):
+def test_post_run_summary_failure_guidance_and_enhanced_survey_status(tmp_path: Path, capsys, monkeypatch):
+    empty_lo = tmp_path / 'isolated_local_overrides'
+    empty_lo.mkdir()
+    monkeypatch.setenv('SURVEY_ASSESS_LOCAL_DIR', str(empty_lo))
     import survey_assess as sa
 
     proj = sa.new_project("2026_transparent_ux", year=2026, dest=tmp_path)

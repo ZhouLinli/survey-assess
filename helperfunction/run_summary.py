@@ -256,6 +256,18 @@ ISSUE_PLAYBOOK = {
         ],
         "if_solved": "Produces tighter, cleaner chart titles and Tableau labels.",
     },
+    "INFO: MAJOR_MAP_NEEDS_REVIEW": {
+        "title": "Auto-added or flagged major mappings awaiting review",
+        "current_handling": "New curricula were auto-appended to `local_overrides/major_to_school.xlsx` with `review_status = 'Needs Review'` (existing rows are never overwritten) and mapped using the institution's constrained school vocabulary.",
+        "if_ignored": "Pipeline runs with 100% coverage using the constrained guesses, but unverified guesses may remain until reviewed.",
+        "where_to_review": "Filter `review_status == 'Needs Review'` in `local_overrides/major_to_school.xlsx` (or inspect `Unmapped_Majors` in `data/2.1_1_0pop_prep.xlsx`).",
+        "solution": [
+            "Open `local_overrides/major_to_school.xlsx` directly in Excel.",
+            "Verify or edit `school` and `program_group` on amber-highlighted `Needs Review` rows, change `review_status` to `Approved`, and save.",
+            "Re-run `survey run --through 3` — your edits take effect immediately and will never be overwritten.",
+        ],
+        "if_solved": "Locks in institutional ground truth across all current and future surveys.",
+    },
     "WARN: UNMAPPED_MAJORS": {
         "title": "Unmapped majors in school lookup",
         "current_handling": "Students with unmapped majors are kept in `Overall`/`Year` and other groups, but coded `NA` under `demo_school` (excluded from `School / College` denominators and tests).",

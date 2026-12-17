@@ -336,7 +336,8 @@ survey run --through 3    # Step 2–3：名册拼接、衍生变量与本年全
    - **`data/2.1_1_0pop_prep.xlsx`（四页签前置诊断 + 动态识别 + `major_to_school` 闭环，报错前必写）**：
      - **`Pop_Diagnostics`**：置顶列出所有 `ERROR` / `WARN`（如重名列 `DUPLICATE_POP_COLUMN`、多候选名册、缺 `POP_KEY` 等）与 step-by-step 修复指引；全部 `OK` 再往下跑。
      - **`Column_Auto_Detect`**：确认 `ppid_key`、`auto_demo` 列识别准确，且 `First Name` / `Email` 等已标 `skipped_pii`。
-     - **`Unmapped_Majors`（免手写，直接复制粘贴）**：所有尚未被 3 层专业→学院对照表覆盖的专业按学生人数降序列出，前两列为 **`curriculum` | `guessed_school`**（自动优先学习你已有字典中的本机构学院命名如 `School of Business`，再回退至通用学科规则）。核对后**直接复制前两列**粘贴到：
+     - **`Unmapped_Majors` + 只追加不覆盖自动扩充（`AUTO_APPEND_MAJOR_MAP = True`）**：当存在 `local_overrides/major_to_school.xlsx` 时，自动严格限定猜测范围为贵校真实学院名（`STRICT_INSTITUTIONAL_SCHOOLS = "auto"`，绝不编造校外学院名），并将新出现的未映射专业**只追加、绝不覆盖旧行**地自动写入 `local_overrides/major_to_school.xlsx`（自动带 `program_group`、`review_status = "Needs Review"`、`added_date`、`added_by_project`、`notes`）。只需直接打开 `local_overrides/major_to_school.xlsx` 筛选 `Needs Review` 确认或修改后改为 `Approved`，下次运行即刻生效。表内含 `program_group` 列时还会自动生成二级学科组 `demo_program_group`（内置 `PROGRAM_GROUP_MIN_N = 10` 小样本自动折叠至 `{school} - Other`）。
+     - 也可继续在 `2.1_1_0pop_prep.xlsx` 的 `Unmapped_Majors` 查看明细，或维护：
        - **机构私有持久化（推荐，gitignored、本机所有项目自动复用）**：仓库根目录 **`local_overrides/major_to_school.xlsx`**（两列：`curriculum`、`school`）；
        - **或工具包内置基线（可编辑 `-e` 安装下直接扩充，全机/打包共用）**：**`helperfunction/0.setup/major_to_school.csv`**。
        补完重跑 `survey run --through 3`，直到 `Unmapped_Majors` 为空（100% 覆盖）！

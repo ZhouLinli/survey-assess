@@ -17,7 +17,7 @@ Place any of the following files into `local_overrides/` (no code edits required
 | `local_overrides/assets/reference.pptx` | Stage 10 PowerPoint slide master (replaces neutral `helperfunction/10ppt/assets/reference.pptx`) |
 | `local_overrides/recode_rules.py` | Extends/overrides shared recode rules (`LOCAL_RULES` / `FIS_RULES`) and custom `RECODE_PROFILE` dictionaries (`LOCAL_PROFILES` / `EARLIER_ADDITIONS`) |
 | `local_overrides/recode_map.xlsx` (or `.csv`) | Persistent no-code institutional recode table (`question`, `raw_value`, `new_value`) automatically picked up by **all** survey projects on this machine |
-| `local_overrides/major_to_school.xlsx` (or `.csv`) | Persistent institutional major/curriculum-to-school table (`curriculum`, `school`) extending the built-in `helperfunction/0.setup/major_to_school.csv` across **all** projects |
+| `local_overrides/major_to_school.xlsx` (or `.csv`) | Persistent, append-only institutional major-to-school & `program_group` master (`curriculum`, `school`, `program_group`, `school_num`, `review_status`, `added_date`, `added_by_project`, `notes`); constrains guessing to your institution's exact schools and auto-appends new curricula as `Needs Review` without ever overwriting existing rows |
 | `local_overrides/notes/*.txt` | Private institutional notes, internal runbooks, or institution-specific AI prompts |
 
 ### Optional Environment Variable (Non-Editable Installs)

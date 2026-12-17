@@ -19,5 +19,15 @@ GROUP_COLUMNS = []            # Original item stays as a question unless also li
 SKIP_QUESTIONS = []           # Metadata or group-only columns excluded from standalone question tabulation
 
 # Shared defaults (helperfunction/0.setup/0_2population.py)
-from helperfunction import USE_POP_DEFAULTS, AUTO_DETECT_POP, USE_BUILTIN_MAJOR_MAP, AUTO_SUGGEST_GROUP_COLUMNS
+from helperfunction import (
+    USE_POP_DEFAULTS,
+    AUTO_DETECT_POP,
+    USE_BUILTIN_MAJOR_MAP,
+    AUTO_SUGGEST_GROUP_COLUMNS,
+    STRICT_INSTITUTIONAL_SCHOOLS,
+    AUTO_APPEND_MAJOR_MAP,
+    AUTO_APPEND_USE_GUESSED_IMMEDIATELY,
+    INCLUDE_PROGRAM_GROUP,
+    PROGRAM_GROUP_MIN_N,
+)
 POP_DERIVED = {}              # e.g., {"athlete": lambda r: r["associations"].str.contains("Basketball|Soccer", na=False).map({True: "Athlete", False: "Non-athlete"})}

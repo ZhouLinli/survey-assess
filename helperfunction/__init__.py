@@ -367,6 +367,16 @@ _MODULES['plot_group_forest'] = '8.pdf_viz/8.5_1forest_plot.py'
 _MODULES['generate_forest_plots'] = '8.pdf_viz/8.5_1forest_plot.py'
 _MODULES['run_forest_plots'] = '8.pdf_viz/8.5_1forest_plot.py'
 
+
+# Stage 2.1 append-only institutional major_to_school & program_group exports
+_MODULES['STRICT_INSTITUTIONAL_SCHOOLS'] = '0.setup/0_2population.py'
+_MODULES['AUTO_APPEND_MAJOR_MAP'] = '0.setup/0_2population.py'
+_MODULES['AUTO_APPEND_USE_GUESSED_IMMEDIATELY'] = '0.setup/0_2population.py'
+_MODULES['INCLUDE_PROGRAM_GROUP'] = '0.setup/0_2population.py'
+_MODULES['PROGRAM_GROUP_MIN_N'] = '0.setup/0_2population.py'
+_MODULES['guess_program_group_for_major'] = '2.add_var/2.1_1pop_gp.py'
+_MODULES['append_unmapped_majors_to_map'] = '2.add_var/2.1_1pop_gp.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:
