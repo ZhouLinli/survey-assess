@@ -91,6 +91,7 @@ helperfunction = [
     "*.md",
     "**/*.py",
     "**/*.txt",
+    "**/*.csv",
     "**/*.tex",
     "**/*.png",
     "**/*.pptx",

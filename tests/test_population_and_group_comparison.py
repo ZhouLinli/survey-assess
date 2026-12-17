@@ -358,3 +358,164 @@ GROUP_LABELS = {"class": "Class Level", "res_comm": "Residency"}
     demo_res = demo_tab[demo_tab["group_sec"] == "Residency"]
     assert (demo_res["statistical significance"] != "Not tested").any()
     assert (demo_res["practical significance"] != "Not compared").any()
+
+
+def test_count_question_preserved_from_binary_recode_and_ordered_naturally():
+    import helperfunction as hf
+
+    answers = ["3"] * 10 + ["2"] * 8 + ["4 or more"] * 6 + ["1"] * 5 + ["None"] * 3
+    df = pd.DataFrame({
+        "ppid": [f"P0000{i:03d}" for i in range(len(answers))],
+        "How many faculty or staff members do you know well enough to ask for a recommendation?": answers,
+        "Overall support rating (1-5)": (["1", "2", "3", "4", "5"] * 7)[:len(answers)],
+    })
+
+    recoded, audit, _, _ = hf.recode_value_with_audit(
+        df,
+        protected=["ppid"],
+        overrides={"^(1|2|3)$": "No", "^(4|5|6)$": "Yes"},
+        use_defaults=True,
+    )
+    q_col = "How many faculty or staff members do you know well enough to ask for a recommendation?"
+    assert set(recoded[q_col].dropna().unique()) == {"None", "1", "2", "3", "4 or more"}
+    q_audit = audit.loc[audit["column"] == q_col].iloc[0]
+    assert q_audit["role"] == "count_distribution"
+    assert q_audit["flag"] == "OK (non-scale)"
+
+    assert set(recoded["Overall support rating (1-5)"].dropna().unique()) == {"Yes", "No"}
+
+    pct_tbl = hf.single_pct(recoded, [q_col], "ppid")
+    filtered = hf.filter_pct(pct_tbl)
+    assert set(filtered["answer"].unique()) == {"None", "1", "2", "3", "4 or more"}
+
+    filtered["section"] = "1.Mentoring"
+    ranked = hf.rank_answers(filtered)
+    order_map = ranked.set_index("answer")["ans_num"].to_dict()
+    assert order_map["None"] < order_map["1"] < order_map["2"] < order_map["3"] < order_map["4 or more"]
+
+    custom_tbl = pd.DataFrame({
+        "section": ["S1"] * 4,
+        "question": ["Weekly commuting time"] * 4,
+        "answer": ["7 or more hours", "1-3 hours", "Less than 1 hour", "4-6 hours"],
+        "group": ["overall"] * 4,
+        "percent": [0.10, 0.45, 0.25, 0.20],
+    })
+    ranked_custom = hf.rank_answers(custom_tbl)
+    cmap = ranked_custom.set_index("answer")["ans_num"].to_dict()
+    assert cmap["Less than 1 hour"] < cmap["1-3 hours"] < cmap["4-6 hours"] < cmap["7 or more hours"]
+
+
+def test_please_specify_options_routed_to_qual():
+    import helperfunction as hf
+
+    df = pd.DataFrame({
+        "ppid": [f"P0000{i:03d}" for i in range(10)],
+        "Other (please specify):Which resources did you use?": ["Other (please specify)", None] * 5,
+        "Prefer to self-describe (Please specify):Gender identity": ["Prefer to self-describe (Please specify)"] + [None] * 9,
+        "Tutoring:Which resources did you use?": ["Tutoring", None] * 5,
+    })
+    qual, quan = hf.split_qualquan(df, protected=["ppid"])
+    assert "Other (please specify):Which resources did you use?" in qual.columns
+    assert "Prefer to self-describe (Please specify):Gender identity" in qual.columns
+    assert "Tutoring:Which resources did you use?" in quan.columns
+    assert "Other (please specify):Which resources did you use?" not in quan.columns
+
+
+def test_dynamic_population_auto_detect_major_to_school_and_unmapped_prep(tmp_path: Path, monkeypatch):
+    import survey_assess as sa
+
+    local_dir = tmp_path / "inst_local_overrides"
+    local_dir.mkdir()
+    pd.DataFrame({
+        "curriculum": ["Finance", "Computer Science"],
+        "school": ["School of Business", "College of Engineering"],
+    }).to_excel(local_dir / "major_to_school.xlsx", index=False)
+    monkeypatch.setenv("SURVEY_ASSESS_LOCAL_DIR", str(local_dir))
+
+    proj = sa.new_project("2026_zero_config_pop", year=2026, dest=tmp_path)
+    n = 40
+    ppids = [f"P0000{100 + i}" for i in range(n)]
+
+    survey_df = pd.DataFrame({
+        "Institution ID": ppids,
+        "How many faculty or staff members do you know well enough to ask for advice?": (
+            ["None", "1", "2", "3", "4 or more"] * 8
+        ),
+        "Campus belonging": (["Strongly Agree"] * 18 + ["Disagree"] * 2) + (["Agree"] * 8 + ["Strongly Disagree"] * 12),
+        "Other (please specify):Campus services": ["Other (please specify)", None] * 20,
+    })
+    survey_df.to_excel(proj / "data" / "raw.xlsx", index=False)
+
+    majors = (
+        ["Finance"] * 10
+        + ["Computer Science"] * 10
+        + ["Nursing"] * 10
+        + ["Quantitative Finance & FinTech"] * 6
+        + ["Quantum Robotics Systems"] * 4
+    )
+    roster_df = pd.DataFrame({
+        "Banner Person Key": ppids,
+        "First Name": [f"Student{i}" for i in range(n)],
+        "Student Email": [f"s{i}@university.edu" for i in range(n)],
+        "Class Level": ["FR"] * 20 + ["SR"] * 20,
+        "Gender Identity": ["F", "M"] * 20,
+        "Res Comm": ["R"] * 20 + ["C"] * 20,
+        "Primary Major": majors,
+    })
+    roster_df.to_excel(proj / "data" / "population_2026.xlsx", index=False)
+
+    setup = proj / "src" / "0.setup"
+    (setup / "0_0filepath.py").write_text(
+        (setup / "0_0filepath.py").read_text(encoding="utf-8").replace("CHARTS = True", "CHARTS = False"),
+        encoding="utf-8",
+    )
+    (setup / "0_2population.py").write_text(
+        (setup / "0_2population.py").read_text(encoding="utf-8").replace("POP_FILE = None", 'POP_FILE = "auto"'),
+        encoding="utf-8",
+    )
+
+    assert sa.check_project(proj) == 0
+    sa.run_pipeline(proj, through=7)
+
+    pop_prep = proj / "data" / "2.1_1_0pop_prep.xlsx"
+    assert pop_prep.is_file()
+    col_audit = pd.read_excel(pop_prep, sheet_name="Column_Auto_Detect")
+    unmapped = pd.read_excel(pop_prep, sheet_name="Unmapped_Majors")
+    sources = pd.read_excel(pop_prep, sheet_name="Active_Major_Sources")
+
+    role_map = col_audit.set_index("raw_column")["detected_role"].to_dict()
+    assert role_map["Banner Person Key"] == "ppid_key"
+    assert role_map["First Name"] == "skipped_pii"
+    assert role_map["Student Email"] == "skipped_pii"
+    assert role_map["Class Level"] == "auto_demo"
+    assert role_map["Res Comm"] == "auto_demo"
+
+    assert list(unmapped.columns[:2]) == ["curriculum", "guessed_school"]
+    unmapped_map = unmapped.set_index("curriculum")["guessed_school"].to_dict()
+    assert set(unmapped_map.keys()) == {"Quantitative Finance & FinTech", "Quantum Robotics Systems"}
+    assert unmapped_map["Quantitative Finance & FinTech"] == "School of Business"
+    assert unmapped_map["Quantum Robotics Systems"] == "College of Engineering"
+    assert (sources["layer"] == "Coverage Check").any()
+
+    pop_out = pd.read_csv(proj / "data" / "2.1_1pop_gp.csv")
+    assert "demo_First Name" not in pop_out.columns
+    assert "demo_Student Email" not in pop_out.columns
+    assert {"ppid", "demo_class", "demo_gender", "demo_res_comm", "demo_school"}.issubset(set(pop_out.columns))
+    assert "School of Business" in set(pop_out["demo_school"].dropna())
+    assert "College of Engineering" in set(pop_out["demo_school"].dropna())
+    assert "Health Sciences" in set(pop_out["demo_school"].dropna())
+
+    # Use keep_default_na=False so literal answer "None" is not parsed as NaN by pandas.read_excel
+    tab = pd.read_excel(proj / "output" / "7.1tableau.xlsx", keep_default_na=False, na_values=[""])
+    assert {"Class Level", "Residency", "School / College", "Gender"}.issubset(set(tab["group_sec"].unique()))
+    for grp in ("Class Level", "Residency"):
+        sub = tab[tab["group_sec"] == grp]
+        assert (sub["statistical significance"] != "Not tested").any()
+        assert (sub["practical significance"] != "Not compared").any()
+
+    cnt_rows = tab[
+        tab["question"].str.contains("How many faculty or staff", case=False, na=False)
+        & (tab["group_sec"] == "Overall")
+    ].sort_values("ans_num")
+    assert cnt_rows["answer"].astype(str).tolist() == ["None", "1", "2", "3", "4 or more"]
+    assert not tab["question"].str.contains("please specify", case=False, na=False).any()

@@ -148,6 +148,73 @@ def _is_non_likert_numeric(values: pd.Series, max_unique: int = 10, max_scale_va
     return False
 
 
+_COUNT_STEM_RE = re.compile(
+    r"(?i)(?:\bhow\s+many\b|\bnumber\s+of\b|\bcount\s+of\b|\bhow\s+much\b|\bhow\s+long\b|\bcredits?\b|\bhours?\s+per\b)"
+)
+_BARE_INT_RE = re.compile(r"^\d+(?:\.0+)?$")
+_COUNT_BUCKET_LABEL_RE = re.compile(
+    r"(?i)^(?:"
+    r"none|zero|"
+    r"\d+(?:\.\d+)?\s*(?:or\s+more|or\s+fewer|or\s+less|\+)|"
+    r"(?:more|less|fewer)\s+than\s+\d+(?:\.\d+)?|"
+    r"(?:under|over|at\s+least|up\s+to)\s+\d+(?:\.\d+)?|"
+    r"\d+(?:\.\d+)?\s*[-–—]\s*\d+(?:\.\d+)?(?:\s+\w+)?|"
+    r"\d+(?:\.\d+)?\s+to\s+\d+(?:\.\d+)?(?:\s+\w+)?|"
+    r"\d+(?:\.\d+)?\s*(?:courses?|hours?|days?|weeks?|months?|years?|times?|credits?|faculty|staff|people|students?|friends?|mentors?|advisors?|meetings?|events?)"
+    r")$"
+)
+
+
+def _is_count_or_bucket_column(col: str, values: pd.Series) -> bool:
+    """判断一列是否为计数/数量分段分布题（如 None / 1 / 2 / 3 / 4 or more、0 / 1-2 / 3-5 / 6+、How many...）。
+    此类题项绝不应被盲目折叠为 Yes/No 二元标签（否则 1/2/3 会变成 No 并被 3.5 过滤消失）。
+    """
+    non_null = values.dropna().astype("string").str.strip()
+    non_null = non_null[non_null.ne("")]
+    if non_null.empty:
+        return False
+    uniq = non_null.unique().tolist()
+    bare_ints = []
+    bucket_hits = 0
+    for v in uniq:
+        s = str(v).strip()
+        if _BARE_INT_RE.match(s):
+            bare_ints.append(int(float(s)))
+        elif _COUNT_BUCKET_LABEL_RE.match(s):
+            bucket_hits += 1
+
+    if _COUNT_STEM_RE.search(str(col)) and (len(bare_ints) + bucket_hits) >= max(1, int(len(uniq) * 0.6)):
+        return True
+    if bare_ints and bucket_hits >= 1:
+        return True
+    if bare_ints and 0 in bare_ints and len(bare_ints) == len(uniq):
+        return True
+    return False
+
+
+def _is_pure_likert_numeric_column(col: str, values: pd.Series) -> bool:
+    """仅当整列非空取值 100% 为 1–6 纯整数、非计数题且跨度 >= 4 时，才判定为纯数字李克特量表（1-3->No, 4-6->Yes）。"""
+    if _is_count_or_bucket_column(col, values):
+        return False
+    non_null = values.dropna().astype("string").str.strip()
+    non_null = non_null[non_null.ne("")]
+    if non_null.empty:
+        return False
+    uniq = non_null.unique().tolist()
+    if len(uniq) < 2:
+        return False
+    nums = []
+    for v in uniq:
+        s = str(v).strip()
+        if not _BARE_INT_RE.match(s):
+            return False
+        iv = int(float(s))
+        if iv < 1 or iv > 6:
+            return False
+        nums.append(iv)
+    return max(nums) >= 4
+
+
 def _is_checkbox_col(col: str, raw_non_null: pd.Series) -> bool:
     if raw_non_null.empty:
         return False
@@ -474,23 +541,30 @@ def recode_value_with_audit(
                     locked.at[idx] = True
                     auto_na_mask.at[idx] = True
 
-        # Priority 4: Numeric guard + Regex rules on unlocked cells only
+        # Priority 4: Numeric guard + Count/Bucket distribution guard + Pure 1-6 Likert + Regex rules
         is_num_guarded = bool(
             max_unique_for_numeric_recode and _is_non_likert_numeric(values, max_unique=max_unique_for_numeric_recode)
         )
-        if not is_num_guarded:
+        is_count_guarded = (not is_num_guarded) and _is_count_or_bucket_column(col, values)
+        if (not is_num_guarded) and (not is_count_guarded):
             unlocked_idx = values.index[~locked & values.notna()]
             if len(unlocked_idx) > 0:
-                sub_vals = values.loc[unlocked_idx].copy()
-                for pattern, replacement in rules.items():
-                    if replacement is None:
-                        missing_pattern = re.compile(pattern, re.I)
-                        sub_vals = sub_vals.mask(
-                            sub_vals.map(lambda value: bool(missing_pattern.search(value)) if isinstance(value, str) else False)
-                        )
-                    else:
-                        sub_vals = sub_vals.str.replace(pattern, replacement, flags=re.I, regex=True)
-                values.loc[unlocked_idx] = sub_vals
+                if use_defaults and _is_pure_likert_numeric_column(col, values):
+                    sub_vals = values.loc[unlocked_idx].map(
+                        lambda v: "Yes" if int(float(str(v).strip())) >= 4 else "No"
+                    )
+                    values.loc[unlocked_idx] = sub_vals
+                else:
+                    sub_vals = values.loc[unlocked_idx].copy()
+                    for pattern, replacement in rules.items():
+                        if replacement is None:
+                            missing_pattern = re.compile(pattern, re.I)
+                            sub_vals = sub_vals.mask(
+                                sub_vals.map(lambda value: bool(missing_pattern.search(value)) if isinstance(value, str) else False)
+                            )
+                        else:
+                            sub_vals = sub_vals.str.replace(pattern, replacement, flags=re.I, regex=True)
+                    values.loc[unlocked_idx] = sub_vals
 
         out[col] = values
 
@@ -503,6 +577,8 @@ def recode_value_with_audit(
 
         if is_num_guarded:
             role, flag, suggestion, sev = "numeric_guarded", "OK (numeric guarded)", "", 3
+        elif is_count_guarded:
+            role, flag, suggestion, sev = "count_distribution", "OK (non-scale)", "", 2
         elif _is_checkbox_col(col, raw_non_null):
             role, flag, suggestion, sev = "checkbox", "OK (checkbox)", "", 3
         elif rec_u == 0:

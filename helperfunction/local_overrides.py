@@ -88,6 +88,44 @@ def load_local_recode_map() -> tuple[pd.DataFrame | None, Path | None]:
     return df, path
 
 
+def find_local_major_to_school_path() -> Path | None:
+    """查找 local_overrides/ 下的机构持久化专业→学院对照表（优先 major_to_school.xlsx，其次 .csv）。"""
+    local_dir = get_local_overrides_dir()
+    if local_dir is None:
+        return None
+    for fname in ("major_to_school.xlsx", "major_to_school.csv", "map_curriculum_school.xlsx", "map_curriculum_school.csv"):
+        candidate = local_dir / fname
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def load_local_major_to_school() -> tuple[pd.DataFrame | None, Path | None]:
+    """若存在 local_overrides/major_to_school.xlsx（或 .csv），读取并返回 (DataFrame, Path)；否则 (None, None)。"""
+    path = find_local_major_to_school_path()
+    if path is None:
+        return None, None
+    if path.suffix.lower() == ".csv":
+        df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    else:
+        df = pd.read_excel(path, dtype=object, keep_default_na=False)
+    return df, path
+
+
+def load_builtin_major_to_school() -> tuple[pd.DataFrame | None, Path | None]:
+    """读取工具包内置的通用专业→学院基线对照表 helperfunction/0.setup/major_to_school.csv（或同目录 .xlsx）。"""
+    setup_dir = Path(__file__).resolve().parent / "0.setup"
+    for fname in ("major_to_school.xlsx", "major_to_school.csv"):
+        candidate = setup_dir / fname
+        if candidate.is_file():
+            if candidate.suffix.lower() == ".csv":
+                df = pd.read_csv(candidate, dtype=str, keep_default_na=False)
+            else:
+                df = pd.read_excel(candidate, dtype=object, keep_default_na=False)
+            return df, candidate.resolve()
+    return None, None
+
+
 def describe_active_local_overrides() -> list[str]:
     """列出当前生效的本地覆写项（供 survey check 与 1.3_0recode_prep.xlsx 展示，不暴露任何敏感内容）。"""
     local_dir = get_local_overrides_dir()
@@ -101,6 +139,9 @@ def describe_active_local_overrides() -> list[str]:
         ("recode_rules.py", "Custom Recode Rules/Profiles (local_overrides/recode_rules.py)"),
         ("recode_map.xlsx", "Persistent Institutional Recode Map (local_overrides/recode_map.xlsx)"),
         ("recode_map.csv", "Persistent Institutional Recode Map (local_overrides/recode_map.csv)"),
+        ("major_to_school.xlsx", "Persistent Major-to-School Map (local_overrides/major_to_school.xlsx)"),
+        ("major_to_school.csv", "Persistent Major-to-School Map (local_overrides/major_to_school.csv)"),
+        ("map_curriculum_school.xlsx", "Persistent Major-to-School Map (local_overrides/map_curriculum_school.xlsx)"),
     ]:
         if (local_dir / rel).is_file():
             active.append(label)

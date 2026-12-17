@@ -69,7 +69,17 @@ def test_groups(table, group_sections, use_fisher_fallback=USE_FISHER_FALLBACK):
     out["p_value"] = float("nan")
     out["sig"] = ""
     out["test_method"] = "not_tested"
-    target_norms = {_norm_group_sec(g) for g in (group_sections or ()) if g is not None and str(g).strip()}
+    if isinstance(group_sections, str):
+        if group_sections.strip().lower() == "auto":
+            target_norms = {
+                _norm_group_sec(v)
+                for v in out.group_sec.dropna().unique().tolist()
+                if _norm_group_sec(v) not in {"", "overall", "year"}
+            }
+        else:
+            target_norms = {_norm_group_sec(group_sections)} if group_sections.strip() else set()
+    else:
+        target_norms = {_norm_group_sec(g) for g in (group_sections or ()) if g is not None and str(g).strip()}
     if not target_norms:
         return out
     from scipy.stats import chi2_contingency

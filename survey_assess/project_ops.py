@@ -770,12 +770,18 @@ def check_project(project: str | Path = ".") -> int:
     if pop is not None:
         pop_file = getattr(pop, "POP_FILE", None)
         pop_cols = getattr(pop, "POP_COLUMNS", [])
-        if pop_file:
+        auto_pop = bool(getattr(pop, "AUTO_DETECT_POP", True))
+        if isinstance(pop_file, str) and pop_file.strip().lower() == "auto":
+            oks.append("0_2population.py 已启用 POP_FILE = 'auto'（运行时自动扫描 data/ 下的 population*/roster* 名册）")
+        elif pop_file:
             p = _resolve_data_file(proj, pop_file)
             if not p.is_file():
                 errors.append(f"0_2population.py 的 POP_FILE 不存在：{p}")
             if not pop_cols:
-                warnings.append("0_2population.py 填写了 POP_FILE，但 POP_COLUMNS 为空（不会并入任何名册字段）。")
+                if auto_pop:
+                    oks.append("0_2population.py 启用了 AUTO_DETECT_POP = True，运行时将自动识别名册中的 ppid 与常见人口分组列")
+                else:
+                    warnings.append("0_2population.py 填写了 POP_FILE，但 POP_COLUMNS 为空且关闭了 AUTO_DETECT_POP（不会并入任何名册字段）。")
             pop_key = str(getattr(pop, "POP_KEY", "") or "").strip().lower()
             survey_key = str(getattr(pop, "SURVEY_KEY", "") or "").strip().lower()
             email_key = bool(getattr(pop, "EMAIL_KEY", False))
@@ -802,7 +808,7 @@ def check_project(project: str | Path = ".") -> int:
         ("0_1.3recode_options.py", {"RECODE": dict, "RECODE_EXCLUDE": list, "COLUMN_RENAME": dict, "RECODE_BY_QUESTION": dict}),
         ("0_3.0setup_questions.py", {"MULTI": dict, "NUMERIC": list}),
         ("0_5.1nameOrder_sec.py", {"SECTIONS": dict}),
-        ("0_7tableau.py", {"TEST_GROUPS": list, "PRACTICAL_GROUPS": list, "INCLUDE_GROUPS": list, "GROUP_LABELS": dict}),
+        ("0_7tableau.py", {"TEST_GROUPS": (list, str), "PRACTICAL_GROUPS": (list, str), "INCLUDE_GROUPS": list, "GROUP_LABELS": dict}),
         ("0_8viz.py", {"CHART_GROUPS": dict, "SIG_CHARTS_ONLY": list}),
     ]
     for fname, rules in setup_type_rules:
@@ -812,7 +818,8 @@ def check_project(project: str | Path = ".") -> int:
         for attr, expected in rules.items():
             val = getattr(mod, attr, None)
             if val is not None and not isinstance(val, expected):
-                errors.append(f"src/0.setup/{fname} 中 {attr} 类型应为 {expected.__name__}，当前为 {type(val).__name__}。")
+                exp_label = "/".join(t.__name__ for t in expected) if isinstance(expected, tuple) else expected.__name__
+                errors.append(f"src/0.setup/{fname} 中 {attr} 类型应为 {exp_label}，当前为 {type(val).__name__}。")
 
     opts = loaded.get("step_options.py")
     if opts is not None:

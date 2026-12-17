@@ -309,9 +309,13 @@ def test_enhanced_qual_detection_and_double_colon_cleanup():
         "Prefer to self-describe, e.g., Questioning, Queer or Pansexual (Please specify)::What is your sexual orientation?Definition: An enduring attraction.": [
             "Pansexual", "Queer", "Asexual", *[None] * 17
         ],
-        # 2) Pure checkbox option (single colon, value equals prefix) -> stays in quan!
+        # 2a) Single-colon checkbox with "(Please specify)" -> routed to qual per explicit policy
         "Prefer to self-describe (Please specify):What is your gender identity?": [
             "Prefer to self-describe (Please specify)", None, "Prefer to self-describe (Please specify)", *[None] * 17
+        ],
+        # 2b) Pure checkbox option WITHOUT "please specify" -> stays in quan!
+        "Self-describe:What is your gender identity?": [
+            "Self-describe", None, "Self-describe", *[None] * 17
         ],
         # 3) Arbitrary free text (>10 unique values, neutral header with no "specify" cue) -> routed to qual!
         "Campus improvement idea": [f"Idea number {i} for campus life" for i in range(1, 21)],
@@ -337,8 +341,9 @@ def test_enhanced_qual_detection_and_double_colon_cleanup():
     assert "Prefer to self-describe, e.g., Questioning, Queer or Pansexual (Please specify)::What is your sexual orientation?Definition: An enduring attraction." in qual.columns
     assert "Campus improvement idea" in qual.columns
     assert "Anything you want us to know" in qual.columns
-    # Checkbox option, closed major, and numeric column stay in quan
-    assert "Prefer to self-describe (Please specify):What is your gender identity?" in quan.columns
+    # Option with "(Please specify)" goes to qual; pure checkbox without please specify stays in quan
+    assert "Prefer to self-describe (Please specify):What is your gender identity?" in qual.columns
+    assert "Self-describe:What is your gender identity?" in quan.columns
     assert "Academic Major" in quan.columns
     assert "Weekly study hours" in quan.columns
 

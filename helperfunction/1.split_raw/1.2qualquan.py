@@ -26,7 +26,10 @@ QUAL_CONTAINS_PATTERNS = (
     r"(?:请说明|请具体说明|请注明|请填写|补充说明|其他[（(]请)",
 )
 
-_ALWAYS_WRITEIN_RE = re.compile(r"::|\bwrite[\s-]*in\b", re.IGNORECASE)
+_ALWAYS_WRITEIN_RE = re.compile(
+    r"::|\bwrite[\s-]*in\b|\bplease\s+specify\b|\(\s*(?:please\s*)?specify\s*\)|请(?:具体)?说明|请注明",
+    re.IGNORECASE,
+)
 
 
 def _is_pure_checkbox_column(col: str, non_null: pd.Series) -> bool:
@@ -100,7 +103,7 @@ def classify_qual_column(
         if re.match(expr, col):
             return True, f"header_prefix:{expr}", stats
 
-    # 规则 3B：题干含自由填写/自述语气或 Alchemer 双冒号 write-in
+    # 规则 3B：题干/选项含自由填写/自述语气、Please specify 或 Alchemer 双冒号 write-in
     if "::" in col:
         return True, "header_writein:double_colon(::)", stats
     for expr in QUAL_CONTAINS_PATTERNS:
@@ -108,6 +111,9 @@ def classify_qual_column(
             if _is_pure_checkbox_column(col, s):
                 return False, "quan_checkbox_exempt", stats
             return True, f"header_phrase:{expr}", stats
+    # 若单选项勾选列的唯一非空值本身含 "please specify"（如 "Other (please specify)"），同样归入 qual
+    if unique_n == 1 and _ALWAYS_WRITEIN_RE.search(str(s.iloc[0])):
+        return True, "option_value:please_specify", stats
 
     if non_null_n == 0:
         return False, "empty_quan", stats

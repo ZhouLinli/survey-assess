@@ -22,12 +22,16 @@ DEFAULT_NA_PATTERNS = (
 
 # 共享替换规则（通用李克特量表、满意度、认同度、意愿、期望、重要性、频率、担忧度、收入分段等）。
 # 由 1.3rename_values.rename_values 使用；保留 FIS_RULES 导出名以兼容历史项目。
-# 说明：默认按 Top-2-Box 合并通用态度量表以保持跨年/跨群体对比口径一致；
-#       若个别核心题需保留原始强度分布，将该列名加入项目 0_1.3recode_options.py 的 RECODE_EXCLUDE 即可；
-#       第 12 步回归准备默认直接读取重编码前的 1.2quan.csv，不受此处合并影响。
+# 方法论说明（二元 Recode 的适用边界）：
+# - 适合：双极/有序态度与评价量表（认同度、满意度、重要性、质量评价、意愿、期望、纯 1–5/1–6 评分量表）；
+# - 不适合：计数/数量分布题（如 "How many faculty..." 的 None / 1 / 2 / 3 / 4 or more）、区间分段与分类题；
+#   因此纯数字 1–6 的二元折叠不再放入盲目全局正则，而是交由 1.3recode_value.py 在列级上下文确认
+#   “整列全部为 1–6 纯数字且非计数题” 后才执行，彻底避免误将 1/2/3 改为 No 后被 3.5 过滤。
+# - 若个别核心态度题需保留原始多级分布，将其加入项目 0_1.3recode_options.py 的 RECODE_EXCLUDE 即可；
+# - 第 12 步回归准备默认直接读取重编码前的 1.2quan.csv，不受此处合并影响。
 FIS_RULES = {
-    '^(4.0|5.0|6.0|4|5|6|Quite a bit|Very much)$': 'Yes',
-    '^(1.0|2.0|3.0|1|2|3|Very little|Very Little|Some)$': 'No',
+    '^(Quite a bit|Very much)$': 'Yes',
+    '^(Very little|Very Little|Some)$': 'No',
     (
         '^(Somewhat Important|Very Important|Very Clear to Understand|Clear to Understand|'
         'Registered|Visited|Excellent|Good|Very Influential|Somewhat Influential|'
@@ -36,7 +40,7 @@ FIS_RULES = {
         'More Valuable|Very Familiar|Somewhat Familiar|Yes|Positively Impacted|'
         'More than I preferred|Significantly more than I preferred|Just about right|'
         'Yes, an increase in financial aid would have made me more likely to enroll\.|'
-        '4.0|5.0|6.0|4|5|6|Quite a bit|Very much)$'
+        'Quite a bit|Very much)$'
     ): 'Yes',
     (
         '^(Not Important|Not Clear to Understand|Cancelled|Have Not Visited|Poor|Fair|'
@@ -45,7 +49,7 @@ FIS_RULES = {
         'Not Familiar|No|Negatively Impacted|No Impact|'
         'Less than I preferred|Significantly less than I preferred|'
         'No, an increase in financial aid would not have made me more likely to enroll\.|'
-        '1.0|2.0|3.0|1|2|3|Very little|Some)$'
+        'Very little|Some)$'
     ): 'No',
     # 通用满意度 / 认同度 / 意愿 / 质量评价 / 期望 / 兴趣 / 舒适度默认合并（独立键值，不会被 local_overrides 旧大正则键覆盖）
     '^(Strongly Agree|Agree|Somewhat Agree)$': 'Agree',

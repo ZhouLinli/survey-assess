@@ -219,12 +219,12 @@ Runs a read-only scan and writes a column profile and setup draft to `output/` (
 | `src/0.setup/0_1.1kept_col.py` | Step 1.1 | Column selection, exclusions & ID renaming | Use `0_setup_draft.txt` to set `RENAME`, `EXCLUDE`, or `FIRST_QUESTION`; override `PPID_VALUE_PATTERN` if needed. |
 | `src/0.setup/0_1.2name_qual.py` | Step 1.2 | Manual overrides for open-ended vs. quant routing | Usually leave empty; add columns to `QUAL_COLUMNS` or `QUANT_COLUMNS` only if misrouted. |
 | `src/0.setup/0_1.3recode_options.py` | Step 1.3–1.5 | Value recoding, patch maps, Auto-NA exemptions & stem renames | Set `RECODE` / `RECODE_BY_QUESTION`, `RECODE_MAP_FILE`, `NA_KEEP_VALUES`, `RECODE_EXCLUDE`, `COLUMN_RENAME`, `LOGIC_PATTERNS`. |
-| `src/0.setup/0_2population.py` | Step 2 | *Optional:* merge institutional demographic roster on `ppid` | Drop roster into `data/`; set `POP_FILE`, `POP_KEY = "ppid"`, `SURVEY_KEY = "ppid"`, `EMAIL_KEY = False`, `POP_RENAME`, `POP_COLUMNS` (plus optional `POP_VALUES`, `LOOKUP_FILE`, `GROUP_COLUMNS`). |
+| `src/0.setup/0_2population.py` | Step 2 | *Optional:* dynamically detect & merge demographic roster on `ppid` | Drop roster into `data/` and set `POP_FILE = "population_2026.xlsx"` (or `"auto"`); auto-detects `^P0000` `ppid`, standard demographic columns, and 3-layer `major_to_school` lookup (`POP_RENAME`/`POP_COLUMNS`/`GROUP_COLUMNS` optional). |
 | `src/0.setup/0_3.0setup_questions.py` | Step 3 | Multi-select groups & continuous numeric items | Fill `MULTI` and `NUMERIC` using `0_setup_draft.txt` and `data/3.0numeric_candidates.csv` (all others auto-single). |
 | `src/0.setup/0_4history.py` | Step 4 | *Optional:* prior-year table, year filters & QA map | Configure after Step 1–3 stabilizes: `HISTORY_FILE`, `HISTORY_LAYOUT = "auto"`, `QA_MAP_FILE`, `HISTORY_RECENT_YEARS`, `HISTORY_EXCLUDE_YEARS`. |
 | `src/0.setup/0_5.1nameOrder_sec.py` | Step 5 | Report `SECTIONS` & custom display sort orders | Add keyword rules to `SECTIONS`; answer/group orders inherit shared defaults unless overridden. |
 | `src/0.setup/0_6.2renameRegp_Q.py` | Step 6 | Shorten verbose labels via regex | Add `QUESTION_PATTERNS` or `ANSWER_PATTERNS` if labels wrap awkwardly. |
-| `src/0.setup/0_7tableau.py` | Step 7 | Privacy masking, significance/practical tests & group labels | Set `TEST_GROUPS` (mutually exclusive subgroups only), `PRACTICAL_GROUPS`, `GROUP_LABELS` (case/underscore/space-insensitive); `MASK_N` defaults to `5`. |
+| `src/0.setup/0_7tableau.py` | Step 7 | Privacy masking, significance/practical tests & group labels | Defaults to `TEST_GROUPS = "auto"`, `PRACTICAL_GROUPS = "auto"`, and `USE_DEFAULT_GROUP_LABELS = True` (case/underscore/space-insensitive); switch to an explicit list if any group is non-mutually-exclusive; `MASK_N` defaults to `5`. |
 | `src/0.setup/0_8viz.py` | Step 8 | Grouped PNGs, stale-image cleanup & Word chart books | `AUTO_CHART_DEMO_GROUPS = True` and `CHART_DOC = True` by default; optionally restrict to significant/high-gap items via `SIG_CHARTS_ONLY`. |
 | `step_options.py` | 2/3/6–10/12 | Advanced options (derived scores, rollups, templates, PCA) | Leave defaults for standard surveys; edit `DERIVED_ITEMS`, `POSITIVE_ANSWERS`, `REG_COMPOSITES`, etc. when needed. |
 | `src/9pdf/9.1_2dynamic.ipynb` | Step 9 | *Optional:* Quarto formal report source | Auto-populated by Step 8 if untouched; or upload `data/9.0_ai_report_prompt.txt` to AI, drop downloaded notebook here, and run `--through 9`. |
@@ -251,7 +251,7 @@ survey run --through 1    # Step 1: clean, split, strip HTML & non-substantive N
 survey run --through 3    # Step 2–3: roster merge, derived vars & all current-year percentages (before history)
 ```
 
-> **Built-In Safeguards:** ① Step 1.3 automatically strips cell HTML tags (e.g., `<strong>Not Applicable</strong>`) and converts non-substantive options (`Not Applicable`, `N/A`, `Does not apply`, `Prefer not to say`, `Don't know`, `Unsure`, etc.) to `NA` so they never inflate denominators—while preserving substantive answers (`"None"`, `"No"`, `"Never"`, `"0"`, and 5-point `"Neutral"`). ② Before every high-risk step, `survey-assess` writes a **`data/*_prep.xlsx` diagnostic workbook** (`ERROR` rows sorted to the top with copy-pasteable fixes).
+> **Built-In Safeguards:** ① Step 1.3 automatically strips cell HTML tags (e.g., `<strong>Not Applicable</strong>`) and converts non-substantive options (`Not Applicable`, `N/A`, `Does not apply`, `Prefer not to say`, `Don't know`, `Unsure`, etc.) to `NA` so they never inflate denominators—while preserving substantive answers (`"None"`, `"No"`, `"Never"`, `"0"`, and 5-point `"Neutral"`), protecting count/bucket distributions like `None / 1 / 2 / 3 / 4 or more` from accidental binary recoding, and auto-sorting numeric/range buckets in natural ascending order in Step 5.3. ② Before every high-risk step, `survey-assess` writes a **`data/*_prep.xlsx` diagnostic workbook** (`ERROR` rows sorted to the top with copy-pasteable fixes).
 
 <details>
 <summary><strong>Click to expand: Built-In Diagnostic Prep Checkpoints (<code>data/*_prep.xlsx</code>) &amp; Privacy Best Practice</strong></summary>
@@ -259,9 +259,10 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 | Diagnostic Table (in `data/`) | Runs Before | What It Checks & Suggests (`flag` + `suggestion`) |
 |---|---|---|
 | **`1.1_0select_col_prep.xlsx`** | `1.1select_col` | Auto-detects `ppid` (`PPID_VALUE_PATTERN`, default `^P0000`), drops platform metadata (`Time Started`, `IP Address`, `Country`, `Is Manager`, `Job Title`, `Source`, etc.) & redundant IDs, and flags candidate `EXCLUDE` columns. |
-| **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | Quant/qual routing audit (`decision`, `reason`, `unique_n`, `unique_ratio`); routes write-in cues (`Please specify`, `self-describe`, `Write In`, `::`), long text, and free-text to `1.2qual.csv` while protecting pure checkboxes & numeric items. |
+| **`1.2_0qualquan_prep.xlsx`** | `1.2qualquan` | Quant/qual routing audit (`decision`, `reason`, `unique_n`, `unique_ratio`); routes any option/column containing `Please specify`, `Write In`, `::`, or free-text to `1.2qual.csv` (override via `QUANT_COLUMNS` if needed) while protecting regular checkboxes & numeric items. |
 | **`1.3_0recode_prep.xlsx`** | `1.3recode_value` | 3-sheet recode audit (`Column_Recode_Audit` incl. `dropped_to_na_n` count + `Active_Rule_Sources` + `Active_Rules_Detail`); flags **incomplete binary recodes** (`ERROR: PARTIAL_BINARY_RECODE`) and **uncollapsed ordinal scales** (`WARN: UNCOLLAPSED_SCALE`), and writes `data/1.3_0ai_recode_prompt.txt`. |
 | **`1.4_0rename_col_prep.xlsx`** | `1.4rename_col` | Full `old_name` → `after_exact_rename` → `new_name` table with `sample_values`; flags duplicate cleaned stems (e.g., two `"Other"` columns) or empty stems with `QUAL_COLUMNS` / `COLUMN_RENAME` fixes. |
+| **`2.1_1_0pop_prep.xlsx`** | `2.1_1pop_gp` | 3-sheet dynamic roster audit (`Column_Auto_Detect` for `ppid`, demographics & PII skip + **`Unmapped_Majors` listing unmapped curricula with `guessed_school` ready to copy-paste into `major_to_school`** + `Active_Major_Sources` coverage). |
 | **`2.1_2_0merge_gp_prep.xlsx`** | `2.1_2merge_gp` | Flags roster-survey column overlaps, duplicate roster keys, missing merge keys, Excel `.0`/whitespace key normalization counts, leading-zero mismatches (`LEADING_ZERO_MISMATCH`), `EMAIL_KEY` misconfiguration, and match rates/unmatched samples (runs when `POP_FILE` is set). |
 | **`3.0_0setup_prep.xlsx`** | `3.0_1SETUP_Q` | Flags missing `MULTI`/`NUMERIC` column names (with fuzzy suggestions from `1.5clear_q.csv`), non-numeric strings in `NUMERIC`, null `ID`s, and duplicate respondent counts. |
 | **`4.1_2map_fullqa.xlsx`** | `4.2update_history` | Flags current-year missed recodes (`RECODE_MISMATCH_WITH_HISTORY`), unmatched historical keys (`UNMATCHED_HISTORY_QA`), invalid mapped targets (`INVALID_MAPPED_CURRENT_QA`), and same-year collisions (`DUPLICATE_TARGET_SAME_YEAR`). |
@@ -285,49 +286,45 @@ survey run --through 3    # Step 2–3: roster merge, derived vars & all current
 </details>
 
 <details>
-<summary><strong>Click to expand: Step-by-Step Guide to Merging a Population File (on <code>ppid</code>) &amp; Auditing Match Quality</strong></summary>
+<summary><strong>Click to expand: Zero-Hardcoding Guide to Merging a Population File (<code>ppid</code> Auto-Detect + Growing <code>major_to_school</code>)</strong></summary>
 
-1. **Place your institutional roster in `data/`:** Drop your population file (e.g., `population_2026.xlsx` or `.csv`) into the project's **`data/`** folder alongside `raw.xlsx` (gitignored by default). If you also map majors to schools, place that lookup table (e.g., `major_to_school.xlsx`) in `data/` as well.
-2. **Configure `src/0.setup/0_2population.py` on `ppid`** (aligned with `ID = "ppid"` in `0_0filepath.py`; merge key normalization safely strips whitespace and Excel trailing `.0` floats while preserving leading zeros like `001042` and prefixes like `P0000123`):
+1. **Drop your institutional roster into `data/`:** Place your population file (e.g., `population_2026.xlsx` or `.csv`) into the project's **`data/`** folder alongside `raw.xlsx` (gitignored by default).
+2. **Minimal setup in `src/0.setup/0_2population.py` (works out of the box without hardcoding every column):**
+   - With **`AUTO_DETECT_POP = True`** and **`USE_BUILTIN_MAJOR_MAP = True`** enabled by default, just set `POP_FILE` (or `"auto"` to auto-discover `population*`/`roster*` in `data/`):
    ```python
-   POP_FILE = "population_2026.xlsx"
-   POP_KEY = "ppid"              # Roster join key AFTER POP_RENAME
-   SURVEY_KEY = "ppid"           # Survey join key AFTER Step 1.5 (see data/1.5clear_q.csv)
-   EMAIL_KEY = False             # Keep False for ppid merges; True only for same-domain email prefixes
+   POP_FILE = "population_2026.xlsx"   # Or "auto" to auto-discover a single roster file in data/
+   POP_KEY = "ppid"                    # Auto-detects ^P0000 (or standard ID header); handles .0 floats & leading zeros
+   SURVEY_KEY = "ppid"                 # Survey join key after Step 1.5
+   EMAIL_KEY = False                   # Keep False for ppid merges; True only for same-domain email prefixes
 
-   POP_RENAME = {                # Rename raw roster headers to clean short names (key + analysis cols)
-       "Student PPID": "ppid",
-       "Class Level": "class",
-       "Gender": "gender",
-       "Residency": "res_comm",
-       "Major Code": "curriculum",
-   }
-   POP_COLUMNS = ["class", "gender", "res_comm", "school"]  # Explicit analysis fields only (never include ppid/name/email)
-   POP_VALUES = {                # Custom value labels overlaid on top of USE_POP_DEFAULTS
-       "class": {"FR": "Freshman", "SO": "Sophomore", "JR": "Junior", "SR": "Senior"},
-   }
-   LOOKUP_FILE = "major_to_school.xlsx"  # Optional second lookup table (e.g., major -> school)
+   # Leave blank for automatic detection: auto-renames & includes class level, gender, res_comm/residency,
+   # ethnicity/race, major/curriculum, school/college, first_gen, international, transfer, pell, etc.
+   # Automatically skips direct PII (First Name, Last Name, Email, Phone, Address)!
+   POP_RENAME = {}                     # Optional overrides only when needed, e.g. {"Banner Dept": "school"}
+   POP_COLUMNS = []                    # Blank = use auto-detected demographic columns; explicit list overrides
+   POP_VALUES = {}                     # Custom code labels overlaid on top of USE_POP_DEFAULTS
+   LOOKUP_FILE = None                  # Blank = auto-load 3-layer major_to_school; or point to a project file
    LOOKUP_KEY = "curriculum"
 
-   # Optional: also copy survey items (cleaned Step 1.5 names) as demo_ grouping variables
-   GROUP_COLUMNS = ["First gen status"]
-   SKIP_QUESTIONS = []           # Add item here if you want it ONLY as a group, not as a standalone question
-
-   from helperfunction import USE_POP_DEFAULTS  # True applies shared default labels for class/gender/res_comm/ethnicity
-   POP_DERIVED = {}              # Optional derived roster flags, e.g. {"athlete": lambda r: ...}
+   # Optional: copy cleaned Step 1.5 survey items as demo_ grouping variables
+   GROUP_COLUMNS = []                  # e.g., ["First gen status"]; add to SKIP_QUESTIONS to use only as a group
+   SKIP_QUESTIONS = []
    ```
-   > If your raw survey ID header is not `ppid` and does not match `PPID_VALUE_PATTERN` (default `^P0000`), rename it first in `src/0.setup/0_1.1kept_col.py` via `RENAME = {"Student ID": "ppid"}`.
 3. **Validate and run through Step 3:**
    ```bash
    survey check
    survey run --through 3
    ```
-4. **Inspect `data/2.1_2_0merge_gp_prep.xlsx` to confirm zero conflicts and high match rate:**
-   - `column_overlap`: Must be `OK` (if `ERROR: COLUMN_OVERLAP`, rename colliding roster fields in `POP_RENAME` and update `POP_COLUMNS`).
-   - `roster_key_uniqueness`: Must be `OK` (if `ERROR: DUPLICATE_ROSTER_KEY`, deduplicate the roster so `many_to_one` merge succeeds).
-   - `key_format_normalization`: Shows how many float `.0`/whitespace keys were auto-cleaned; if `WARN: LEADING_ZERO_MISMATCH` appears, one file lost numeric leading zeros in Excel—pad both sides to the same width and re-run.
-   - `survey_roster_match_rate`: Reviews matched count, percentage (`<70%` triggers `WARN: LOW_MATCH_RATE`), and unmatched samples (left join preserves all survey respondents, leaving unmatched demographics blank).
-   - Spot-check `data/2.1_1pop_gp.csv` (verify `demo_*` recoding & `LOOKUP_FILE` joins) and `data/3.0_1question_roles.csv` (confirm all `demo_*` columns have role `group`).
+4. **Review both prep workbooks before moving on (confirm zero `ERROR` rows):**
+   - **`data/2.1_1_0pop_prep.xlsx` (Dynamic detection + growing `major_to_school` loop):**
+     - **`Column_Auto_Detect`:** Verify `ppid_key`, `auto_demo` selections, and that PII columns are marked `skipped_pii`.
+     - **`Unmapped_Majors` (copy-paste ready):** Lists every unmapped curriculum sorted by student count, with **`curriculum` | `guessed_school`** as the first two columns (automatically learns your institution's school naming style such as `School of Business` from existing mappings before falling back to discipline keywords). Review and **copy-paste the first two columns** into:
+       - **Institutional persistent map (recommended, gitignored, auto-loaded across all local projects):** **`local_overrides/major_to_school.xlsx`** (`curriculum`, `school`);
+       - **Or package built-in baseline (editable `-e` install updates everywhere):** **`helperfunction/0.setup/major_to_school.csv`**.
+       Re-run `survey run --through 3` until `Unmapped_Majors` is empty (100% coverage)!
+     - **`Active_Major_Sources`:** Shows active 3-layer precedence (① project `LOOKUP_FILE` > ② `local_overrides/major_to_school.xlsx` > ③ built-in `helperfunction/0.setup/major_to_school.csv`) and student coverage rate.
+   - **`data/2.1_2_0merge_gp_prep.xlsx` (Join quality audit):**
+     - Verify `column_overlap`, `roster_key_uniqueness`, `key_format_normalization` (auto-cleaned float `.0`/whitespace counts and any `WARN: LEADING_ZERO_MISMATCH`), and `survey_roster_match_rate`.
 
 </details>
 
@@ -387,24 +384,20 @@ survey status             # Check completed milestones, generated deliverables &
 
 1. **Enable statistical & practical significance and clean labels in `src/0.setup/0_7tableau.py`** (`TEST_GROUPS`, `PRACTICAL_GROUPS`, `INCLUDE_GROUPS`, and `GROUP_LABELS` are all **case-, underscore-, and space-insensitive**—writing `"class"`, `"Class"`, `"res_comm"`, `"Res Comm"`, or `"Res comm"` all match reliably even after Step 6.5 title/space formatting):
    ```python
-   from helperfunction import MASK_N, WILSON_UNSTABLE_PP, USE_FISHER_FALLBACK
+   from helperfunction import MASK_N, WILSON_UNSTABLE_PP, USE_FISHER_FALLBACK, USE_DEFAULT_GROUP_LABELS
 
-   # 1) Statistical significance: include mutually exclusive subgroups ONLY.
-   #    Auto-excludes masked tiny cells (total_n < MASK_N); runs Pearson chi-square (chi2) when all
-   #    observed & expected counts >= 5, and automatically falls back to Fisher's exact (fisher_exact / fisher_mc) otherwise.
-   TEST_GROUPS = ["class", "gender", "res_comm", "first gen status"]
+   # 1) Statistical significance: "auto" tests every non-Overall/Year group automatically
+   #    (switch to an explicit list if any group has non-mutually-exclusive categories).
+   #    Auto-excludes masked tiny cells (total_n < MASK_N); runs chi2 when all observed & expected >= 5,
+   #    and automatically falls back to Fisher's exact (fisher_exact / fisher_mc) otherwise.
+   TEST_GROUPS = "auto"          # Or explicit list: ["class", "gender", "res_comm", "school"]
 
-   # 2) Practical difference: computes max-minus-min percentage-point gap across unmasked subgroups
-   #    (>=3 / >=5 / >=10pp flagged as ' / '' / ''').
-   PRACTICAL_GROUPS = ["class", "gender", "res_comm", "first gen status"]
+   # 2) Practical difference: "auto" computes max-minus-min pp gap across unmasked subgroups (>=3/5/10pp -> ' / '' / ''')
+   PRACTICAL_GROUPS = "auto"
 
-   # 3) Export filter & Tableau display labels (leave INCLUDE_GROUPS empty to export every group)
+   # 3) Export filter & Tableau display labels (defaults map class->Class Level, res_comm->Residency, school->School / College, etc.)
    INCLUDE_GROUPS = []
-   GROUP_LABELS = {
-       "class": "Class Level",
-       "res_comm": "Residency",
-       "first gen status": "First-Gen Status",
-   }
+   GROUP_LABELS = {}             # Add only custom overrides, e.g. {"first gen status": "First-Gen Status"}
    ```
    > After `survey run --through 7`, inspect **`output/7.1tableau.xlsx`**: check `group_sec`, `group_detail`, `total_n`, `percent_txt` (`masked` when `< MASK_N`), `wilson_ci_txt` / `unstable_ci`, `test_method` (`chi2` / `fisher_exact` / `fisher_mc`), `p_value`, `statistical significance` (`p < 0.001` / `p < 0.01` / `p ≥ 0.01` / `Not tested`), `range_pp`, and `practical significance`.
 2. **Review grouped PNGs & Word chart books in Step 8:**
@@ -581,6 +574,7 @@ Precedence is strictly **Project `src/0.setup/` & `step_options.py` > `local_ove
 | **PowerPoint Slide Master** | `local_overrides/assets/reference.pptx` | `REFERENCE_PPTX` in `step_options.py` |
 | **Institutional Recode Rules & Persistent Map** | **`local_overrides/recode_map.xlsx`** (no-code Excel) or `local_overrides/recode_rules.py` | `RECODE_MAP_FILE` / `RECODE` in `0_1.3recode_options.py` |
 | **Private Internal Notes & Prompts** | `local_overrides/notes/` (never tracked by Git) | Public neutral notes live in `helperfunction/` |
+| **Grow Persistent Major-to-School Map** | Institutional private map in `local_overrides/major_to_school.xlsx` (gitignored, auto-loaded everywhere); shared baseline in `helperfunction/0.setup/major_to_school.csv` | `LOOKUP_FILE` in project `src/0.setup/0_2population.py` |
 | **Extend Default Answer & Group Display Orders** | `ANSWER_ORDER` / `GROUP_ORDER` / `SUBANSWER_ORDER` in `helperfunction/0.setup/0_5.1nameOrder_sec.py` (instant under `-e`) | Comment out import in project `0_5.1nameOrder_sec.py` and override |
 | **Override Any Single Pipeline Step** | Create `src/<step_path>.py` in a project defining `def run(p): ...` | Runs automatically with a `[local]` tag |
 

@@ -282,6 +282,20 @@ _MODULES['build_ai_report_prompt'] = '9pdf/9.0prep_report.py'
 _MODULES['build_ai_ppt_prompt'] = '9pdf/9.0prep_report.py'
 _MODULES['run_prep_report_draft'] = '9pdf/9.0prep_report.py'
 
+# 动态名册自动识别、3 层专业→学院映射与默认分组显示名
+_MODULES['AUTO_DETECT_POP'] = '0.setup/0_2population.py'
+_MODULES['USE_BUILTIN_MAJOR_MAP'] = '0.setup/0_2population.py'
+_MODULES['POP_AUTO_RENAME_PATTERNS'] = '0.setup/0_2population.py'
+_MODULES['auto_detect_population_schema'] = '2.add_var/2.1_1pop_gp.py'
+_MODULES['guess_school_for_major'] = '2.add_var/2.1_1pop_gp.py'
+_MODULES['load_merged_major_lookup'] = '2.add_var/2.1_1pop_gp.py'
+_MODULES['prepare_population_with_audit'] = '2.add_var/2.1_1pop_gp.py'
+_MODULES['find_local_major_to_school_path'] = 'local_overrides.py'
+_MODULES['load_local_major_to_school'] = 'local_overrides.py'
+_MODULES['load_builtin_major_to_school'] = 'local_overrides.py'
+_MODULES['USE_DEFAULT_GROUP_LABELS'] = '0.setup/0_7tableau.py'
+_MODULES['DEFAULT_GROUP_LABELS'] = '0.setup/0_7tableau.py'
+
 def __getattr__(name):
     """支持 from helperfunction import single_pct 等普通导入；名称对应 _MODULES 的步骤文件。"""
     if name not in _MODULES:

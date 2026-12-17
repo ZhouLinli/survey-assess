@@ -61,5 +61,10 @@ def run_tableau_output(p, remove_single_detail):
     下列调用使用项目设置，并按所示文件名保存中间表或更新 p，返回 None。
     各算法参数、注意事项和原始文件见本模块的 tableau_output 说明。
     """
-    p.table = p.record("7.1tableau.xlsx", tableau_output(p.table, p.INCLUDE_GROUPS, p.GROUP_LABELS, remove_single_detail))
+    from helperfunction import DEFAULT_GROUP_LABELS, USE_DEFAULT_GROUP_LABELS
+
+    use_defaults = getattr(p, "USE_DEFAULT_GROUP_LABELS", USE_DEFAULT_GROUP_LABELS)
+    base_labels = dict(DEFAULT_GROUP_LABELS) if use_defaults else {}
+    merged_labels = {**base_labels, **(getattr(p, "GROUP_LABELS", None) or {})}
+    p.table = p.record("7.1tableau.xlsx", tableau_output(p.table, p.INCLUDE_GROUPS, merged_labels, remove_single_detail))
     p.export("7.1tableau.xlsx", p.table)
